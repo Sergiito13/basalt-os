@@ -1,0 +1,2 @@
+add_executable(basalt_simulator main.cpp)
+target_link_libraries(basalt_simulator PRIVATE basalt_core)

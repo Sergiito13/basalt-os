@@ -1,0 +1,4 @@
+add_library(basalt_core STATIC src/system_identity.cpp)
+target_include_directories(basalt_core PUBLIC include)
+target_compile_features(basalt_core PUBLIC cxx_std_17)
+target_compile_definitions(basalt_core PRIVATE BASALT_VERSION="${PROJECT_VERSION}")

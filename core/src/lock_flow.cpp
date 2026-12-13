@@ -76,6 +76,8 @@ bool LockFlow::press(LockKey key) noexcept {
     }
     if (screen_ == LockScreen::terminal) {
         switch (key) {
+        case LockKey::up: return shell_.recall(true);
+        case LockKey::down: return shell_.recall(false);
         case LockKey::backspace: return shell_.backspace();
         case LockKey::help: shell_.show(ShellOutput::help); return true;
         case LockKey::commands: shell_.show(ShellOutput::commands); return true;

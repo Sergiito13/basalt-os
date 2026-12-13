@@ -625,30 +625,40 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
     };
     if (*session.submitted()) prompt(37, session.submitted());
     switch (output) {
+    case ShellOutput::error:
+    case ShellOutput::text:
     case ShellOutput::listing: {
-        constexpr const char* names[] = {"apps/", "sd/", "data/", "logs/", "conf/", "readme.txt"};
-        for (int i = 0; i < 6; ++i) {
-            const int x = 10 + (i % 2) * 59, y = 46 + (i / 2) * 9;
-            if (i == 5) {
-                row.box(x, y - 1, 7, 9, white);
-                row.fill(x + 2, y + 2, 3, 1, white);
-                row.fill(x + 2, y + 4, 3, 1, white);
+        static_assert(25 + 6 * Card::name_limit <= screen_width);
+        int y = 47;
+        for (const auto& line : session.lines()) {
+            constexpr int x = 10;
+            if (!line.entry) {
+                text(row, x, y, line.value.data(), output == ShellOutput::error ? accent : white);
             } else {
-                row.fill(x, y, 4, 2, white);
-                row.box(x, y + 1, 10, 6, white);
+                if (line.entry->directory()) {
+                    row.fill(x, y, 4, 2, white);
+                    row.box(x, y + 1, 10, 6, white);
+                } else {
+                    row.box(x, y - 1, 7, 9, white);
+                    row.fill(x + 2, y + 2, 3, 1, white);
+                    row.fill(x + 2, y + 4, 3, 1, white);
+                }
+                text(row, x + 15, y, line.entry->name(), white);
             }
-            text(row, x + 15, y, names[i], white);
+            y += 9;
         }
         break;
     }
     case ShellOutput::help:
-        text(row, 8, 60, "help   Muestra esta ayuda", white);
-        text(row, 8, 71, "ls     Lista nombres virtuales", white);
-        text(row, 8, 82, "clear  Limpia la pantalla", white);
-        text(row, 8, 93, "exit   Vuelve al inicio", white);
+        text(row, 8, 48, "pwd         Ruta actual", white);
+        text(row, 8, 57, "cd ruta     Cambia directorio", white);
+        text(row, 8, 66, "ls o ls ruta: lista directorio", white);
+        text(row, 8, 75, "cat ruta    Lee texto", white);
+        text(row, 8, 84, "Arriba/Abajo: historial", white);
+        text(row, 8, 93, "clear: limpiar    exit: salir", white);
         break;
     case ShellOutput::commands:
-        text(row, 8, 48, "help    ls    clear    exit", white);
+        text(row, 8, 48, "help  pwd  cd  ls  cat  clear  exit", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);

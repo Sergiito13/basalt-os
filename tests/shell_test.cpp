@@ -43,14 +43,56 @@ int main() {
     };
     CHECK(run(u"ls") && shell.output() == ShellOutput::listing);
     CHECK(std::string_view(shell.submitted()) == "ls" && !shell.length());
-    for (int y : {47, 56, 65}) {
-        const auto pixels = row(state, y);
-        for (int x : {10, 69}) {
-            CHECK(pixels[x] == 0xffff);
-            CHECK(std::count(pixels.begin() + x + 15, pixels.begin() + x + 45, 0xffff));
-        }
+    const auto line = [&](int i = 0) { return std::string_view(shell.lines()[i].value.data()); };
+    CHECK(shell.lines()[0].entry && std::string_view(shell.lines()[0].entry->name()) == "sd");
+    CHECK(!shell.lines()[1].entry && row(state, 48)[10] == 0xffff);
+    CHECK(row(state, 104)[32] == orange);
+    CHECK(run(u"pwd") && line() == "/");
+    CHECK(run(u"ls /sd") && shell.lines()[1].entry && !shell.lines()[1].entry->directory());
+    CHECK(row(state, 57)[10] == 0xffff);
+    CHECK(run(u"pwd") && line() == "/");
+    CHECK(run(u"cd //sd/./docs/") && line() == "/sd/docs");
+    CHECK(run(u"ls vacio") && line() == "Directorio vacio");
+    CHECK(run(u"cat nota.txt") && line() == "Hola desde Basalt.");
+    const auto pixels = row(state, 49);
+    CHECK(std::count(pixels.begin() + 10, pixels.begin() + 120, 0xffff) > 0);
+    CHECK(run(u"  cat  ../readme.txt  ") && line() == "Basalt OS" && line(1) == "Tarjeta SD simulada.");
+    CHECK(run(u"cat ../largo.txt") && line(4) == "Cinco" && line(5) == "... Salida truncada");
+    CHECK(run(u"cat ../grande.txt") && line() == "Archivo demasiado grande" && line(1).empty());
+    CHECK(run(u"cat .") && line() == "Es un directorio");
+    CHECK(run(u"cd nota.txt") && line() == "No es un directorio");
+    CHECK(run(u"ls nota.txt") && line() == "No es un directorio");
+    CHECK(run(u"cat nota.txt/..") && line() == "No es un directorio");
+    CHECK(run(u"cat nota.txt/") && line() == "No es un directorio");
+    CHECK(run(u"cat C:/demo") && line() == "Ruta no valida");
+    CHECK(run(u"cd") && line() == "Ruta no valida");
+    CHECK(run(u"cd /sdx") && line() == "No existe la ruta");
+    CHECK(run(u"clear") && run(u"pwd") && line() == "/sd/docs");
+    CHECK(run(u"cd ../../../../") && line() == "/");
+    CHECK(flow.type(u'z') && flow.press(LockKey::up));
+    CHECK(std::string_view(shell.input()) == "cd ../../../../");
+    CHECK(flow.press(LockKey::backspace) && flow.press(LockKey::down));
+    CHECK(std::string_view(shell.input()) == "z" && !flow.press(LockKey::down));
+    CHECK(flow.press(LockKey::clear));
+    for (char16_t ch = u'a'; ch <= u'j'; ++ch) CHECK(flow.type(ch) && flow.press(LockKey::enter));
+    for (int i = 0; i < Shell::history_limit; ++i) {
+        CHECK(flow.press(LockKey::up) && shell.length() == 1 && shell.input()[0] == 'j' - i);
     }
-    CHECK(row(state, 74)[32] == orange);
+    CHECK(!flow.press(LockKey::up));
+    for (int i = 0; i < Shell::history_limit; ++i) CHECK(flow.press(LockKey::down));
+    CHECK(!shell.length() && !flow.press(LockKey::down));
+
+    Shell missing{Card{false}};
+    for (auto cmd : {"ls", "cd /sd", "cat /sd/readme.txt", "ls sd"}) {
+        for (char c : std::string_view(cmd)) CHECK(missing.type(c));
+        CHECK(missing.submit() == Shell::Result::redraw);
+        CHECK(std::string_view(missing.lines()[0].value.data()) == "Sin tarjeta SD");
+        CHECK(std::string_view(missing.cwd().path) == "/");
+    }
+    Card card;
+    const Card::Entry *entry;
+    CHECK(card.resolve(card.root(), "01234567890123456789012345678901234567890123456789", entry)
+          == Card::Error::too_long && !entry);
     CHECK(run(u"ls; exit") && shell.output() == ShellOutput::unknown);
     CHECK(run(u"help") && shell.output() == ShellOutput::help);
     CHECK(run(u"clear") && shell.output() == ShellOutput::cleared);
@@ -60,6 +102,7 @@ int main() {
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));
     CHECK(flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     CHECK(flow.press(LockKey::enter) && !shell.length() && shell.output() == ShellOutput::welcome);
+    CHECK(!flow.press(LockKey::up));
     CHECK(run(u"exit") && flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     for (int i = 1; i < 8; ++i) {
         CHECK(flow.press(LockKey::down) && flow.press(LockKey::enter));

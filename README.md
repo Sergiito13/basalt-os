@@ -50,9 +50,35 @@ The display keeps the most recent result and accepts up to 32 printable ASCII
 characters per line. Backspace edits the input.
 
 - `help` or F1 shows usage. F2 lists commands.
-- `ls` displays the fixed virtual names `apps/`, `sd/`, `data/`, `logs/`, `conf/` and `readme.txt`.
-- `clear` or F3 clears the display and input.
-- `exit` or Esc returns to the same launcher selection.
+- `pwd` prints the current directory. `cd PATH` changes it.
+- `ls` lists the current directory. `ls PATH` lists another directory.
+- `cat PATH` reads a text file. Names are case-sensitive.
+- Up and Down recall the last eight nonblank commands. Down past the newest
+  restores the input you were editing.
+- `clear` or F3 clears the display and input, keeping the directory and history.
+- `exit` or Esc returns to the same launcher selection and resets the session.
 
-These names are display examples only. Nothing is mounted, including `sd/`.
-The shell has no filesystem, network, host command execution or scripting support.
+Try these commands in order, starting at the virtual root `/`.
+
+```text
+ls
+cd /sd
+pwd
+ls docs
+cat readme.txt
+cd docs
+cat ./nota.txt
+cat ../largo.txt
+cat /sd/grande.txt
+```
+
+The simulator compiles the read-only card in `core/src/card.cpp` into memory.
+The shell only sees the virtual tree under `/`, with the card mounted at `/sd`.
+It has no access to host paths, credentials, physical storage, networking or
+command execution. Use `Shell{Card{false}}` in tests to simulate an absent card.
+
+Repeated slashes and `.` are accepted. Each `..` moves up one directory and
+stops at `/`. The card API limits paths to 48 bytes and names to 34 bytes.
+The shell shows six rows of up to 34 characters. Longer results reserve the
+last row for `... Salida truncada`, as in `largo.txt`. Files over 256 bytes
+produce `Archivo demasiado grande` without displaying a prefix (`grande.txt`).

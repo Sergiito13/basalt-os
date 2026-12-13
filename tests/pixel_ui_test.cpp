@@ -48,6 +48,29 @@ bool check_mask_dot() {
     return changes == 4;
 }
 
+bool check_menu() {
+    UiState menu;
+    menu.screen = Screen::menu;
+    auto moved = menu;
+    moved.selection = 5;
+    auto minute = menu;
+    minute.clock = "19:43";
+    auto date = menu;
+    date.date = "Dom, 13 Dic 2026";
+    std::array<std::uint16_t, screen_width> a{}, b{};
+    for (int y = 0; y < screen_height; ++y) {
+        render_row(menu, y, a.data());
+        render_row(date, y, b.data());
+        if (a != b) return false;
+    }
+    for (int y : {24, 64, 109, 110, 111}) {
+        render_row(menu, y, a.data());
+        for (auto pixel : a) if (pixel != 0) return false;
+    }
+    return bounded_change(menu, moved, menu_layout::tile(0), menu_layout::tile(5)) &&
+           bounded_change(menu, minute, menu_layout::clock);
+}
+
 bool check_regions() {
     using namespace lock_layout;
     UiState base, typed, blurred, wrong, minute, date, help, power;
@@ -109,7 +132,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_regions() || !check_mask_dot()) {
+    if (!check_regions() || !check_mask_dot() || !check_menu()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

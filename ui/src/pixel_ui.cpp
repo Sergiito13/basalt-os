@@ -20,9 +20,7 @@ constexpr Color orange = rgb(255, 157, 77);
 constexpr Color error = rgb(255, 116, 95);
 constexpr Color navy = rgb(13, 19, 40);
 constexpr Color panel = rgb(8, 12, 24);
-constexpr Color tile = rgb(23, 31, 57);
 constexpr Color edge = rgb(47, 57, 91);
-constexpr Color selected = rgb(55, 38, 48);
 
 constexpr int palette_bytes = 32;
 constexpr int packed_row_bytes = screen_width / 2;
@@ -466,24 +464,42 @@ void shell(const Row& row, const UiState& state) noexcept {
 }
 
 void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
-    shell(row, state);
-    const int grid_y = row.y - 30;
-    if (grid_y >= 0 && grid_y < 82) {
-        const int band = grid_y / 42;
-        const int top = 30 + band * 42;
-        for (int col = 0; col < 4; ++col) {
-            const int category = band * 4 + col;
-            const int left = 5 + col * 58;
-            const bool active = category == selection;
-            row.fill(left, top, 56, 38, active ? selected : tile);
-            row.box(left, top, 56, 38, active ? orange : edge);
-            icon(row, category, left + 18, top + 5, active ? orange : muted);
-            text(row, left + 28, top + 26, categories[category], active ? cream : muted, 1, true);
+    constexpr Color black = rgb(0, 0, 0);
+    constexpr Color rule = rgb(56, 55, 60);
+    row.fill(0, 0, screen_width, screen_height, black);
+    text(row, 8, 4, "Basalt", ivory, 2);
+    text(row, 90, 4, "OS", orange, 2);
+    text(row, menu_layout::clock.left, menu_layout::clock.top, state.clock, muted);
+    status(row);
+    row.fill(8, 21, 224, 1, rule);
+
+    for (int category = 0; category <= last_category; ++category) {
+        const auto bounds = menu_layout::tile(category);
+        const int center = (bounds.left + bounds.right) / 2;
+        if (row.y >= bounds.top && row.y < bounds.bottom) {
+            if (category == selection) {
+                // Pixel-stepped corners; the interior stays black on every tile.
+                const int d = std::min(row.y - bounds.top, bounds.bottom - 1 - row.y);
+                if (d == 0) {
+                    row.fill(bounds.left + 2, row.y, 28, 1, orange);
+                } else {
+                    const int inset = d == 1 ? 1 : 0;
+                    row.fill(bounds.left + inset, row.y, 1, 1, orange);
+                    row.fill(bounds.right - 1 - inset, row.y, 1, 1, orange);
+                }
+            }
+            icon(row, category, center - 10, bounds.top + 5, ivory);
         }
+        text(row, center, bounds.bottom + 5, categories[category], ivory, 1, true);
     }
-    text(row, 120, 124, "\xe2\x86\x90\xe2\x86\x91\xe2\x86\x93\xe2\x86\x92"
-                       " Mover / Enter Abrir / Esc",
-         muted, 1, true);
+
+    row.fill(8, 117, 224, 1, rule);
+    text(row, 8, 124, "Enter", orange);
+    text(row, 42, 124, "Abrir", ivory);
+    text(row, 87, 124, "\xe2\x86\x90\xe2\x86\x91\xe2\x86\x93\xe2\x86\x92", orange);
+    text(row, 115, 124, "Mover", ivory);
+    text(row, 158, 124, "Esc", orange);
+    text(row, 181, 124, "Bloquear", ivory);
 }
 
 void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {

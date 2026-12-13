@@ -191,15 +191,12 @@ class Preview {
         if (flow_.screen() == LockScreen::lock) {
             invalidate(window, lock_layout::clock_date);
         } else {
-            invalidate(window, 151, 8, 180, 15);
+            invalidate(window, menu_layout::clock);
         }
     }
 
-    // These bounds mirror the layout in the shared renderer.
     static void invalidate_tile(HWND window, int selection) {
-        const int left = 5 + selection % 4 * 58;
-        const int top = 30 + selection / 4 * 42;
-        invalidate(window, left, top, left + 56, top + 38);
+        invalidate(window, menu_layout::tile(selection));
     }
 
     void refresh(HWND window) {

@@ -19,6 +19,16 @@ inline constexpr Bounds guidance{50, 103, 187, 111};
 inline constexpr Bounds overlay{26, 66, 210, 120};
 } // namespace lock_layout
 
+namespace menu_layout {
+inline constexpr lock_layout::Bounds clock{151, 8, 180, 15};
+
+constexpr lock_layout::Bounds tile(int selection) noexcept {
+    const int left = 14 + (selection % 4) * 60;
+    const int top = 26 + (selection / 4) * 44;
+    return {left, top, left + 32, top + 26};
+}
+} // namespace menu_layout
+
 struct UiState {
     Screen screen = Screen::lock;
     int selection = 0;

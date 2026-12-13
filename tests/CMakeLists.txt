@@ -9,3 +9,20 @@ add_test(
         "-DEXPECTED_VERSION=${PROJECT_VERSION}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/simulator_smoke.cmake"
 )
+add_executable(basalt_lock_flow_test lock_flow_test.cpp)
+target_link_libraries(basalt_lock_flow_test PRIVATE basalt_core)
+add_test(NAME core.lock_flow COMMAND basalt_lock_flow_test)
+
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_pixel_ui_test pixel_ui_test.cpp)
+    target_link_libraries(basalt_pixel_ui_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.asset_rows COMMAND basalt_pixel_ui_test
+        "${PROJECT_SOURCE_DIR}/assets/basalt-teide-stars-4bpp.bin")
+endif()
+
+if(TARGET basalt_preview_credentials)
+    add_executable(basalt_preview_test windows_preview_test.cpp)
+    target_compile_definitions(basalt_preview_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(basalt_preview_test PRIVATE basalt_preview_credentials basalt_pixel_ui)
+    add_test(NAME simulator.preview_flow COMMAND basalt_preview_test)
+endif()

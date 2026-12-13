@@ -1,0 +1,646 @@
+#include "basalt/pixel_ui.hpp"
+
+#include "teide_asset.hpp"
+
+#include <algorithm>
+
+namespace basalt {
+namespace {
+
+using Color = std::uint16_t;
+
+constexpr Color rgb(unsigned r, unsigned g, unsigned b) noexcept {
+    return static_cast<Color>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+
+constexpr Color cream = rgb(255, 233, 193);
+constexpr Color muted = rgb(165, 173, 202);
+constexpr Color dim = rgb(128, 138, 171);
+constexpr Color orange = rgb(255, 157, 77);
+constexpr Color error = rgb(255, 116, 95);
+constexpr Color navy = rgb(13, 19, 40);
+constexpr Color panel = rgb(8, 12, 24);
+constexpr Color edge = rgb(47, 57, 91);
+
+constexpr int palette_bytes = 32;
+constexpr int packed_row_bytes = screen_width / 2;
+static_assert(sizeof(detail::teide_asset) == palette_bytes + packed_row_bytes * screen_height);
+
+constexpr Color palette(unsigned index) noexcept {
+    return static_cast<Color>(detail::teide_asset[2 * index] |
+                              (detail::teide_asset[2 * index + 1] << 8));
+}
+
+struct Row {
+    int y;
+    Color* out;
+
+    void fill(int x, int top, int width, int height, Color color) const noexcept {
+        if (y < top || y >= top + height) {
+            return;
+        }
+        const int left = std::max(0, x);
+        const int right = std::min(screen_width, x + width);
+        if (left < right) {
+            std::fill(out + left, out + right, color);
+        }
+    }
+
+    void box(int x, int top, int width, int height, Color color) const noexcept {
+        fill(x, top, width, 1, color);
+        fill(x, top + height - 1, width, 1, color);
+        fill(x, top + 1, 1, height - 2, color);
+        fill(x + width - 1, top + 1, 1, height - 2, color);
+    }
+
+    void line(int x, int top, int end_x, int end_y, Color color) const noexcept {
+        if (y < std::min(top, end_y) || y > std::max(top, end_y)) {
+            return;
+        }
+        if (top == end_y) {
+            fill(std::min(x, end_x), top, std::max(x, end_x) - std::min(x, end_x) + 1, 1, color);
+            return;
+        }
+        const int dx = std::max(x, end_x) - std::min(x, end_x);
+        const int dy = std::min(top, end_y) - std::max(top, end_y);
+        const int sx = x < end_x ? 1 : -1;
+        const int sy = top < end_y ? 1 : -1;
+        int balance = dx + dy;
+        while (true) {
+            fill(x, top, 1, 1, color);
+            if (x == end_x && top == end_y) {
+                return;
+            }
+            const int twice = 2 * balance;
+            if (twice >= dy) {
+                balance += dy;
+                x += sx;
+            }
+            if (twice <= dx) {
+                balance += dx;
+                top += sy;
+            }
+        }
+    }
+};
+
+using Glyph = std::uint8_t[7];
+
+// Each value is one row of five pixels, with the left pixel in bit 4.
+constexpr Glyph uppercase[] = {
+    {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30}, {14,17,16,16,16,17,14},
+    {30,17,17,17,17,17,30}, {31,16,16,30,16,16,31}, {31,16,16,30,16,16,16},
+    {14,17,16,23,17,17,15}, {17,17,17,31,17,17,17}, {14,4,4,4,4,4,14},
+    {7,2,2,2,18,18,12}, {17,18,20,24,20,18,17}, {16,16,16,16,16,16,31},
+    {17,27,21,21,17,17,17}, {17,25,21,19,17,17,17}, {14,17,17,17,17,17,14},
+    {30,17,17,30,16,16,16}, {14,17,17,17,21,18,13}, {30,17,17,30,20,18,17},
+    {15,16,16,14,1,1,30}, {31,4,4,4,4,4,4}, {17,17,17,17,17,17,14},
+    {17,17,17,17,17,10,4}, {17,17,17,21,21,21,10}, {17,17,10,4,10,17,17},
+    {17,17,10,4,4,4,4}, {31,1,2,4,8,16,31},
+};
+constexpr Glyph lowercase[] = {
+    {0,0,14,1,15,17,15}, {16,16,30,17,17,17,30}, {0,0,14,17,16,17,14},
+    {1,1,15,17,17,17,15}, {0,0,14,17,31,16,14}, {6,9,8,28,8,8,8},
+    {0,0,15,17,15,1,14}, {16,16,30,17,17,17,17}, {4,0,12,4,4,4,14},
+    {2,0,6,2,2,18,12}, {16,16,18,20,24,20,18}, {12,4,4,4,4,4,14},
+    {0,0,26,21,21,21,21}, {0,0,30,17,17,17,17}, {0,0,14,17,17,17,14},
+    {0,0,30,17,30,16,16}, {0,0,15,17,15,1,1}, {0,0,22,25,16,16,16},
+    {0,0,15,16,14,1,30}, {8,8,28,8,8,9,6}, {0,0,17,17,17,17,15},
+    {0,0,17,17,17,10,4}, {0,0,17,17,21,21,10}, {0,0,17,10,4,10,17},
+    {0,0,17,17,15,1,14}, {0,0,31,2,4,8,31},
+};
+constexpr Glyph digits[] = {
+    {14,17,17,17,17,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31},
+    {30,1,1,14,1,1,30}, {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30},
+    {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8}, {14,17,17,14,17,17,14},
+    {14,17,17,15,1,1,14},
+};
+constexpr Glyph percent{24,25,2,4,8,19,3};
+constexpr Glyph blank{}, colon{0,0,4,0,4,0,0}, comma{0,0,0,0,0,4,8},
+    dot{0,0,0,0,0,0,4}, star{0,4,21,14,21,4,0}, slash{1,1,2,4,8,16,16},
+    question{14,17,1,2,4,0,4}, enye{13,22,30,17,17,17,17},
+    capital_enye{13,22,17,25,21,19,17}, acute_a{2,4,14,1,15,17,15},
+    acute_e{2,4,14,17,31,16,14}, acute_i{2,4,12,4,4,4,14}, inverted_question{4,0,4,8,16,17,14},
+    left_arrow{0,4,8,31,8,4,0}, right_arrow{0,4,2,31,2,4,0},
+    up_arrow{0,4,14,21,4,4,0}, down_arrow{0,4,4,21,14,4,0};
+
+const Glyph& glyph(unsigned ch) noexcept {
+    if (ch >= 'A' && ch <= 'Z') {
+        return uppercase[ch - 'A'];
+    }
+    if (ch >= 'a' && ch <= 'z') {
+        return lowercase[ch - 'a'];
+    }
+    if (ch >= '0' && ch <= '9') {
+        return digits[ch - '0'];
+    }
+    switch (ch) {
+    case ' ': return blank;
+    case ':': return colon;
+    case ',': return comma;
+    case '.': return dot;
+    case '*': return star;
+    case '/': return slash;
+    case '%': return percent;
+    case 0x00bf: return inverted_question;
+    case 0x00e9: return acute_e;
+    case 0x00ed: return acute_i;
+    case 0x00e1: return acute_a;
+    case 0x00f1: return enye;
+    case 0x00d1: return capital_enye;
+    case 0x2190: return left_arrow;
+    case 0x2191: return up_arrow;
+    case 0x2192: return right_arrow;
+    case 0x2193: return down_arrow;
+    default: return question;
+    }
+}
+
+unsigned next_character(const char*& text) noexcept {
+    const auto first = static_cast<unsigned char>(*text++);
+    if (first < 0x80) {
+        return first;
+    }
+    if (first < 0xc2 || first > 0xf4) {
+        return '?';
+    }
+    const int tails = first < 0xe0 ? 1 : (first < 0xf0 ? 2 : 3);
+    unsigned value = first & (0x7f >> (tails + 1));
+    for (int i = 0; i < tails; ++i) {
+        const auto next = static_cast<unsigned char>(*text);
+        if ((next & 0xc0) != 0x80) {
+            return '?';
+        }
+        ++text;
+        value = (value << 6) | (next & 0x3f);
+    }
+    return value;
+}
+
+void draw_glyph(const Row& row, int x, int top, int scale, unsigned ch, Color color) noexcept {
+    const int glyph_y = (row.y - top) / scale;
+    const unsigned bits = glyph(ch)[glyph_y];
+    for (int col = 0; col < 5; ++col) {
+        if (bits & (16u >> col)) {
+            row.fill(x + col * scale, row.y, scale, 1, color);
+        }
+    }
+}
+
+void text(const Row& row, int x, int top, const char* value, Color color, int scale = 1,
+          bool centered = false) noexcept {
+    if (row.y < top || row.y >= top + 7 * scale || !value) {
+        return;
+    }
+    if (centered) {
+        int count = 0;
+        for (const char* scan = value; *scan; ++count) {
+            next_character(scan);
+        }
+        x -= (count * 6 - 1) * scale / 2;
+    }
+    for (; *value && x < screen_width; x += 6 * scale) {
+        draw_glyph(row, x, top, scale, next_character(value), color);
+    }
+}
+
+void status(const Row& row) noexcept {
+    if (row.y < 6 || row.y > 15) {
+        return;
+    }
+    // Outlines and question mark indicate that live readings are unavailable.
+    row.line(189, 9, 192, 7, dim);
+    row.line(192, 7, 196, 7, dim);
+    row.line(196, 7, 199, 9, dim);
+    row.line(191, 11, 193, 10, dim);
+    row.line(193, 10, 195, 10, dim);
+    row.line(195, 10, 197, 11, dim);
+    row.fill(194, 13, 1, 1, dim);
+
+    row.line(207, 6, 207, 14, dim);
+    row.line(207, 6, 210, 8, dim);
+    row.line(210, 8, 204, 13, dim);
+    row.line(204, 7, 210, 12, dim);
+    row.line(210, 12, 207, 14, dim);
+
+    row.box(216, 6, 14, 9, dim);
+    row.fill(230, 9, 2, 3, dim);
+    text(row, 221, 7, "?", dim);
+}
+
+void teide(const Row& row) noexcept {
+    const auto* packed = detail::teide_asset + palette_bytes + row.y * packed_row_bytes;
+    for (int i = 0; i < packed_row_bytes; ++i) {
+        row.out[2 * i] = palette(packed[i] >> 4);
+        row.out[2 * i + 1] = palette(packed[i] & 15);
+    }
+}
+
+constexpr Color ivory = rgb(255, 246, 224);
+constexpr Color lavender = rgb(201, 202, 235);
+
+// Eight bits per row, doubled in both directions. The colon uses two columns.
+constexpr std::uint8_t clock_digits[][10] = {
+    {0x3c,0x7e,0xe7,0xc3,0xc3,0xc3,0xc3,0xe7,0x7e,0x3c},
+    {0x18,0x38,0x78,0x18,0x18,0x18,0x18,0x18,0x7e,0x7e},
+    {0x7c,0xfe,0xc7,0x03,0x0e,0x3c,0x70,0xe0,0xff,0xff},
+    {0xfe,0xff,0x03,0x06,0x3c,0x3e,0x07,0x03,0xff,0xfe},
+    {0x0e,0x1e,0x36,0x66,0xc6,0xff,0xff,0x06,0x06,0x06},
+    {0xff,0xff,0xc0,0xfc,0xfe,0x07,0x03,0xc7,0xfe,0x7c},
+    {0x3e,0x7e,0xe0,0xc0,0xfc,0xfe,0xc3,0xe7,0x7e,0x3c},
+    {0xff,0xff,0x03,0x06,0x0c,0x18,0x30,0x30,0x30,0x30},
+    {0x3c,0x7e,0xc3,0xe7,0x7e,0x7e,0xe7,0xc3,0x7e,0x3c},
+    {0x3c,0x7e,0xe7,0xc3,0x7f,0x3f,0x03,0x07,0x7e,0x7c},
+};
+
+void clock_face(const Row& row, const char* time, int offset, Color color) noexcept {
+    const int dy = row.y - lock_layout::clock_date.top - offset;
+    if (!time || dy < 0 || dy >= 20) return;
+    int x = 74 + offset;
+    for (int i = 0; i < 5 && time[i]; ++i) {
+        if (time[i] == ':') {
+            row.fill(x, 18 + offset, 4, 4, color);
+            row.fill(x, 26 + offset, 4, 4, color);
+            x += 8;
+        } else if (time[i] >= '0' && time[i] <= '9') {
+            const unsigned bits = clock_digits[time[i] - '0'][dy / 2];
+            for (int j = 0; j < 8; ++j) {
+                if (bits & (128u >> j)) row.fill(x + 2 * j, row.y, 2, 1, color);
+            }
+            x += 20;
+        }
+    }
+}
+
+void stepped_box(const Row& row, lock_layout::Bounds b, Color border) noexcept {
+    if (row.y < b.top || row.y >= b.bottom) return;
+    const int d = std::min(row.y - b.top, b.bottom - 1 - row.y);
+    const int inset = d == 0 ? 2 : d == 1 ? 1 : 0;
+    const int width = b.right - b.left - 2 * inset;
+    row.fill(b.left + inset, row.y, width, 1, border);
+    if (d) row.fill(b.left + inset + 1, row.y, width - 2, 1, navy);
+}
+
+void lock_panel(const Row& row, LockOverlay mode) noexcept {
+    const bool help = mode == LockOverlay::help;
+    stepped_box(row, lock_layout::overlay, lavender);
+    text(row, 118, 72, help ? "Ayuda" : "\xc2\xbf" "Cerrar la vista previa?", ivory, 1, true);
+    row.fill(34, 82, 168, 1, edge);
+    text(row, 118, 86, help ? "Escribe tu contrase\xc3\xb1" "a" : "Solo se cerrar\xc3\xa1 Basalt.", lavender, 1, true);
+    text(row, 118, 96, help ? "y pulsa Enter para entrar" : "Apagado f\xc3\xadsico pendiente", lavender, 1, true);
+    text(row, 118, 108, help ? "Ctrl o Esc para volver" : "Enter cerrar / Esc cancelar", ivory, 1, true);
+}
+
+constexpr unsigned small_glyph(char ch) noexcept {
+    switch (ch) {
+    case 'C': return 0b111100100100111;
+    case 'E': return 0b111100110100111;
+    case 'A': return 0b010101111101101;
+    case 't': return 0b010111010010011;
+    case 'r': return 0b000000110101100;
+    case 'l': return 0b110010010010111;
+    case 'y': return 0b000101101011110;
+    case 'u': return 0b000000101101011;
+    case 'd': return 0b001001011101011;
+    case 'a': return 0b000110001111111;
+    case 's': return 0b000111110001110;
+    case 'c': return 0b000000111100111;
+    case 'p': return 0b000110101110100;
+    case 'g': return 0b000011101011110;
+    default: return 0;
+    }
+}
+
+void small_hint(const Row& row, int x, int top, const char* label, Color ink) noexcept {
+    if (row.y < top || row.y >= top + 5) return;
+    const auto shift = static_cast<unsigned>(4 - (row.y - top)) * 3;
+    for (; *label; ++label, x += 4) {
+        const auto bits = small_glyph(*label) >> shift;
+        for (int col = 0; col < 3; ++col) {
+            if (bits & (4u >> col)) row.fill(x + col, row.y, 1, 1, ink);
+        }
+    }
+}
+
+void lock_screen(const Row& row, const UiState& state) noexcept {
+    using namespace lock_layout;
+    teide(row);
+    status(row);
+    clock_face(row, state.clock, 1, panel);
+    clock_face(row, state.clock, 0, ivory);
+    for (int i : {1, 0}) {
+        const Color ink = i ? panel : ivory;
+        row.box(63 + i, 41 + i, 9, 6, ink);
+        row.fill(65 + i, 40 + i, 1, 2, ink);
+        row.fill(69 + i, 40 + i, 1, 2, ink);
+        row.fill(64 + i, 43 + i, 7, 1, ink);
+        text(row, 123 + i, 40 + i, state.date, ink, 1, true);
+    }
+
+    if (state.overlay != LockOverlay::none && row.y >= overlay.top && row.y < overlay.bottom) {
+        lock_panel(row, state.overlay);
+        return;
+    }
+    if (row.y >= field.top && row.y < field.bottom) {
+        const Color border = state.invalid ? error : lavender;
+        stepped_box(row, field, border);
+        row.box(71, field.top + 3, 5, 6, border);
+        row.fill(70, field.top + 7, 7, 5, border);
+        row.fill(73, field.top + 8, 1, 2, navy);
+        row.fill(81, field.top + 3, 1, 9, dim);
+        const int count = std::clamp(state.password_length, 0, 19);
+        if (row.y == field.top + 7 || row.y == field.top + 8) {
+            for (int i = 0; i < count; ++i) row.fill(86 + 4 * i, row.y, 2, 1, ivory);
+        }
+        if (state.cursor) row.fill(86 + 4 * count, field.top + 3, 1, 9, border);
+    }
+
+    const char* hint = state.invalid ? "Contrase\xc3\xb1" "a incorrecta" : "Enter para desbloquear";
+    text(row, 119, guidance.top + 1, hint, panel, 1, true);
+    text(row, 118, guidance.top, hint, state.invalid ? error : ivory, 1, true);
+
+    constexpr Color hint_key = rgb(177, 175, 200);
+    constexpr Color hint_label = rgb(141, 145, 172);
+    for (int shadow : {1, 0}) {
+        small_hint(row, 8 + shadow, 126 + shadow, "Ctrl", shadow ? panel : hint_key);
+        small_hint(row, 28 + shadow, 126 + shadow, "Ayuda", shadow ? panel : hint_label);
+        small_hint(row, 193 + shadow, 126 + shadow, "Esc", shadow ? panel : hint_key);
+        small_hint(row, 209 + shadow, 126 + shadow, "Apagar", shadow ? panel : hint_label);
+    }
+}
+
+constexpr const char* categories[] = {
+    "Terminal", "Archivos", "Apps", "Ajustes", "Radio", "Hardware", "Extras", "Acerca de",
+};
+constexpr int last_category = static_cast<int>(sizeof(categories) / sizeof(*categories)) - 1;
+
+void icon(const Row& row, int category, int x, int y, Color color) noexcept {
+    if (row.y < y || row.y >= y + 16) {
+        return;
+    }
+    // Each icon is drawn in a 20 by 16 pixel area.
+    const auto line = [&](int x1, int y1, int x2, int y2) {
+        row.line(x + x1, y + y1, x + x2, y + y2, color);
+    };
+    const auto box = [&](int left, int top, int w, int h) {
+        row.box(x + left, y + top, w, h, color);
+    };
+    switch (category) {
+    case 0:
+        box(0, 1, 20, 14);
+        line(4, 5, 7, 8);
+        line(7, 8, 4, 11);
+        line(10, 11, 15, 11);
+        break;
+    case 1:
+        line(0, 4, 7, 4);
+        line(7, 4, 9, 6);
+        line(9, 6, 19, 6);
+        line(0, 4, 0, 14);
+        line(0, 14, 18, 14);
+        line(18, 14, 19, 6);
+        line(1, 9, 16, 9);
+        break;
+    case 2:
+        box(3, 1, 6, 6);
+        box(11, 1, 6, 6);
+        box(3, 9, 6, 6);
+        box(11, 9, 6, 6);
+        break;
+    case 3:
+        line(3, 3, 16, 3);
+        line(3, 8, 16, 8);
+        line(3, 13, 16, 13);
+        line(6, 1, 6, 5);
+        line(13, 6, 13, 10);
+        line(8, 11, 8, 15);
+        break;
+    case 4:
+        box(1, 6, 18, 9);
+        line(4, 6, 15, 1);
+        box(4, 9, 4, 4);
+        line(11, 9, 16, 9);
+        line(11, 12, 16, 12);
+        break;
+    case 5:
+        box(4, 3, 12, 10);
+        box(8, 6, 4, 4);
+        for (int pin = 5; pin <= 11; pin += 3) {
+            line(1, pin, 3, pin);
+            line(16, pin, 18, pin);
+        }
+        line(7, 1, 7, 2);
+        line(12, 1, 12, 2);
+        line(7, 13, 7, 14);
+        line(12, 13, 12, 14);
+        break;
+    case 6:
+        box(1, 6, 18, 9);
+        box(6, 2, 8, 5);
+        line(1, 9, 18, 9);
+        line(9, 8, 9, 11);
+        line(10, 8, 10, 11);
+        break;
+    case 7:
+        line(6, 1, 13, 1);
+        line(13, 1, 16, 4);
+        line(16, 4, 16, 11);
+        line(16, 11, 13, 14);
+        line(13, 14, 6, 14);
+        line(6, 14, 3, 11);
+        line(3, 11, 3, 4);
+        line(3, 4, 6, 1);
+        line(9, 4, 9, 4);
+        line(9, 7, 9, 11);
+        break;
+    }
+}
+
+void shell(const Row& row, const UiState& state) noexcept {
+    row.fill(0, 0, screen_width, screen_height, navy);
+    text(row, 8, 7, "Basalt OS", cream, 2);
+    text(row, 151, 8, state.clock, muted);
+    status(row);
+    row.fill(8, 24, 224, 1, edge);
+    row.fill(8, 117, 224, 1, edge);
+}
+
+constexpr const char* descriptions[] = {
+    "Consola del sistema", "Explora la microSD", "Lanzador de aplicaciones",
+    "Configuraci\xc3\xb3" "n del sistema", "Herramientas de radio",
+    "Estado del dispositivo", "Utilidades adicionales", "Informaci\xc3\xb3" "n del sistema",
+};
+static_assert(sizeof(descriptions) / sizeof(*descriptions) == last_category + 1);
+
+constexpr std::uint16_t menu_symbols[][12] = {
+    {0b00000000000000, 0b00110000000000, 0b00011000000000, 0b00001100000000, 0b00000110000000, 0b00001100000000, 0b00011000000000, 0b00110001111110, 0b00000000000000, 0b00000000000000, 0b00000000000000, 0b00000000000000},
+    {0b00000000000000, 0b01111100000000, 0b11000111111110, 0b11000000000011, 0b11000000000011, 0b11000000000011, 0b11000000000011, 0b11000000000011, 0b11000000000011, 0b01111111111110, 0b00000000000000, 0b00000000000000},
+    {0x0f3c, 0x1122, 0x1122, 0x1122, 0x0f3c, 0, 0, 0x0f3c, 0x1122, 0x1122, 0x1122, 0x0f3c},
+    {0b00000111000000, 0b00110111011000, 0b00111111111000, 0b00011101110000, 0b01111000111100, 0b01110000011100, 0b01110000011100, 0b01111000111100, 0b00011101110000, 0b00111111111000, 0b00110111011000, 0b00000111000000},
+};
+
+void launcher_icon(const Row& row, int category, int x, int top, Color ink) noexcept {
+    if (category >= 4) {
+        icon(row, category, x - 3, top - 2, ink);
+        return;
+    }
+    const int y = row.y - top;
+    if (y < 0 || y >= 12) return;
+    const auto bits = menu_symbols[category][y];
+    for (int col = 0; col < 14; ++col) {
+        if (bits & (1u << (13 - col))) row.fill(x + col, row.y, 1, 1, ink);
+    }
+}
+
+unsigned compact_glyph(unsigned ch) noexcept {
+    // Additional 3x5 glyphs for descriptions; the original lock hints are unchanged.
+    switch (ch) {
+    case 'K': return 0b101110100110101;
+    case 'B': return 0b110101110101110;
+    case 'G': return 0b111100101101111;
+    case 'I': return 0b111010010010111;
+    case 'L': return 0b100100100100111;
+    case 'N': return 0b101111111111101;
+    case 'O': return 0b111101101101111;
+    case 'P': return 0b110101110100100;
+    case 'R': return 0b110101110101101;
+    case 'S': return 0b111100111001111;
+    case 'T': return 0b111010010010010;
+    case 'V': return 0b101101101101010;
+    case 'D': return 0b110101101101110;
+    case 'F': return 0b111100110100100;
+    case 'b': return 0b100110101101110;
+    case 'e': return 0b000111110100111;
+    case 'f': return 0b011010111010010;
+    case 'h': return 0b100110101101101;
+    case 'i': return 0b010000110010111;
+    case 'j': return 0b001000001101111;
+    case 'm': return 0b000111111101101;
+    case 'n': return 0b000110101101101;
+    case 'o': return 0b000111101101111;
+    case 'q': return 0b000011101011001;
+    case 'v': return 0b000101101101010;
+    case 'x': return 0b000101010101101;
+    case 'z': return 0b000111010100111;
+    case 0x00f3: return 0b001010111101111;
+    default: return ch < 128 ? small_glyph(static_cast<char>(ch)) : 0;
+    }
+}
+
+void description(const Row& row, int x, int top, const char* label, Color ink) noexcept {
+    if (row.y < top || row.y >= top + 5) return;
+    const int shift = (4 - (row.y - top)) * 3;
+    while (*label) {
+        const auto bits = compact_glyph(next_character(label)) >> shift;
+        for (int col = 0; col < 3; ++col) {
+            if (bits & (4u >> col)) row.fill(x + col, row.y, 1, 1, ink);
+        }
+        x += 4;
+    }
+}
+
+void outline(const Row& row, lock_layout::Bounds b, Color ink) noexcept {
+    if (row.y < b.top || row.y >= b.bottom) return;
+    const int d = std::min(row.y - b.top, b.bottom - 1 - row.y);
+    if (d == 0) {
+        row.fill(b.left + 2, row.y, b.right - b.left - 4, 1, ink);
+    } else {
+        const int inset = d == 1 ? 1 : 0;
+        row.fill(b.left + inset, row.y, 1, 1, ink);
+        row.fill(b.right - 1 - inset, row.y, 1, 1, ink);
+    }
+}
+
+void launcher_status(const Row& row, bool demo, Color white, Color accent) noexcept {
+    const auto ink = demo ? white : muted;
+    row.fill(180, 3, 1, 7, white);
+    row.fill(193, 3, 1, 7, white);
+    row.line(167, 6, 170, 3, ink);
+    row.line(170, 3, 174, 3, ink);
+    row.line(174, 3, 177, 6, ink);
+    row.line(169, 7, 171, 5, ink);
+    row.line(171, 5, 173, 5, ink);
+    row.line(173, 5, 175, 7, ink);
+    row.line(171, 8, 173, 8, ink);
+    row.fill(172, 9, 1, 1, ink);
+    row.line(187, 2, 187, 10, ink);
+    row.line(187, 2, 190, 5, ink);
+    row.line(190, 5, 185, 9, ink);
+    row.line(185, 3, 190, 7, ink);
+    row.line(190, 7, 187, 10, ink);
+    row.box(197, 3, 14, 7, ink);
+    row.fill(211, 5, 1, 3, ink);
+    if (demo) {
+        for (int bar = 0; bar < 5; ++bar) row.fill(199 + bar * 2, 5, 1, 3, accent);
+    }
+    text(row, demo ? 217 : 229, 3, demo ? "92%" : "?", ink);
+}
+
+void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
+    constexpr Color black = rgb(0, 0, 0);
+    constexpr Color white = rgb(255, 255, 255);
+    constexpr Color accent = rgb(255, 133, 0);
+    constexpr Color gray = rgb(183, 183, 183);
+    row.fill(0, 0, screen_width, screen_height, black);
+    text(row, 9, 3, "Basalt", white);
+    text(row, 47, 3, "OS", accent);
+    launcher_status(row, state.menu_demo_status, white, accent);
+    row.fill(4, 13, 232, 1, white);
+
+    const int first = menu_layout::first_visible(selection);
+    for (int slot = 0; slot < menu_layout::visible_rows; ++slot) {
+        const int category = first + slot;
+        const auto bounds = menu_layout::card(slot);
+        if (row.y < bounds.top || row.y >= bounds.bottom) continue;
+        const int top = bounds.top;
+        outline(row, bounds, category == selection ? accent : white);
+        launcher_icon(row, category, 50, top + 4, white);
+        row.fill(72, top + 4, 1, 12, white);
+        text(row, 80, top + 3, categories[category], white);
+        description(row, 80, top + 12, descriptions[category], gray);
+        for (int dx : {0, 1}) {
+            row.line(187 + dx, top + 6, 190 + dx, top + 9, white);
+            row.line(190 + dx, top + 9, 187 + dx, top + 12, white);
+        }
+    }
+
+    row.fill(8, 117, 224, 1, white);
+    outline(row, {13, 122, 26, 131}, accent);
+    description(row, 16, 124, "OK", accent);
+    description(row, 32, 124, "Abrir", white);
+    const int y = row.y - 124;
+    if (y >= 0 && y < 4) {
+        row.fill(93 - y, row.y, 1 + 2 * y, 1, accent);
+        row.fill(99 + y, row.y, 7 - 2 * y, 1, accent);
+    }
+    description(row, 111, 124, "Navegar", white);
+    outline(row, {174, 122, 191, 131}, accent);
+    description(row, 177, 124, "ESC", accent);
+    description(row, 198, 124, "Bloquear", white);
+}
+
+void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {
+    shell(row, state);
+    icon(row, selection, 110, 36, orange);
+    text(row, 120, 62, categories[selection], cream, 2, true);
+    text(row, 120, 88, "No implementada", muted, 1, true);
+    text(row, 120, 124, "Esc Volver", muted, 1, true);
+}
+
+} // namespace
+
+void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
+    if (y < 0 || y >= screen_height || !out) {
+        return;
+    }
+    const Row row{y, out};
+    switch (state.screen) {
+    case Screen::lock: lock_screen(row, state); break;
+    case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
+    case Screen::unavailable:
+        unavailable_screen(row, state, std::clamp(state.selection, 0, last_category));
+        break;
+    }
+}
+
+} // namespace basalt

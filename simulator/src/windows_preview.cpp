@@ -1,0 +1,418 @@
+#include "preview_state.hpp"
+#include "windows_credential.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cwchar>
+#include <optional>
+
+namespace {
+using namespace basalt;
+using namespace basalt::preview;
+
+constexpr int scale = 3;
+constexpr int client_width = screen_width * scale;
+constexpr int client_height = screen_height * scale;
+constexpr UINT_PTR clock_timer = 1;
+constexpr wchar_t window_class[] = L"BasaltOSPreview";
+
+enum class Setup { none, choose, confirm };
+
+std::optional<LockKey> lock_key(WPARAM key) noexcept {
+    switch (key) {
+    case VK_BACK:
+        return LockKey::backspace;
+    case VK_RETURN:
+        return LockKey::enter;
+    case VK_ESCAPE:
+        return LockKey::escape;
+    case VK_LEFT:
+        return LockKey::left;
+    case VK_RIGHT:
+        return LockKey::right;
+    case VK_UP:
+        return LockKey::up;
+    case VK_DOWN:
+        return LockKey::down;
+    default:
+        return std::nullopt;
+    }
+}
+
+class Preview {
+  public:
+    Preview() {
+        switch (load_credential(path_, credential_)) {
+        case CredentialStatus::missing:
+            setup_ = Setup::choose;
+            break;
+        case CredentialStatus::invalid:
+        case CredentialStatus::ready:
+            break;
+        }
+        dib_.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        dib_.bmiHeader.biWidth = screen_width;
+        dib_.bmiHeader.biHeight = -1;
+        dib_.bmiHeader.biPlanes = 1;
+        dib_.bmiHeader.biBitCount = 32;
+        dib_.bmiHeader.biCompression = BI_RGB;
+    }
+
+    LRESULT dispatch(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+        switch (message) {
+        case WM_CREATE:
+            if (!SetTimer(window, clock_timer, 1000, nullptr)) {
+                return -1;
+            }
+            update_clock();
+            refresh(window);
+            if (!credential_.valid && setup_ == Setup::none) {
+                MessageBoxW(
+                    window,
+                    L"The simulator credential could not be read. The preview will stay locked.",
+                    L"BasaltOS Preview", MB_OK | MB_ICONERROR);
+            }
+            return 0;
+        case WM_TIMER:
+            if (wparam == clock_timer) refresh_clock(window);
+            return 0;
+        case WM_TIMECHANGE:
+            refresh_clock(window);
+            return 0;
+        case WM_SIZE:
+            if (wparam != SIZE_MINIMIZED) refresh_clock(window);
+            return DefWindowProcW(window, message, wparam, lparam);
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            focused_ = message == WM_SETFOCUS;
+            control_pending_ = false;
+            if (focused_) refresh_clock(window);
+            if (setup_ == Setup::none && flow_.screen() == LockScreen::lock) {
+                refresh(window);
+            }
+            return 0;
+        case WM_SYSKEYDOWN:
+            control_pending_ = false;
+            return DefWindowProcW(window, message, wparam, lparam);
+        case WM_KEYUP:
+            // Toggle on a standalone release so AltGr and Ctrl chords still work.
+            if (wparam == VK_CONTROL && control_pending_ && focused_) {
+                control_pending_ = false;
+                key_down(window, VK_CONTROL);
+            }
+            return 0;
+        case WM_KEYDOWN:
+            if (!focused_) return 0;
+            if (wparam == VK_CONTROL) {
+                if (!(lparam & (1L << 30))) {
+                    control_pending_ = setup_ == Setup::none && flow_.screen() == LockScreen::lock;
+                }
+                return 0;
+            }
+            control_pending_ = false;
+            if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2) &&
+                (lparam & (1L << 30))) {
+                return 0;
+            }
+            key_down(window, wparam);
+            return 0;
+        case WM_CHAR:
+            if (!focused_ || overlay_ != LockOverlay::none) return 0;
+            if (setup_ != Setup::none) {
+                if (setup_input().append(static_cast<char16_t>(wparam))) {
+                    invalidate_setup(window);
+                }
+            } else if (flow_.type(static_cast<char16_t>(wparam))) {
+                refresh(window);
+            }
+            return 0;
+        case WM_PAINT:
+            paint(window);
+            return 0;
+        case WM_DESTROY:
+            KillTimer(window, clock_timer);
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcW(window, message, wparam, lparam);
+        }
+    }
+
+  private:
+    static bool verify_current(const void *context, std::u16string_view password) noexcept {
+        Credential current;
+        const auto &path = *static_cast<const std::filesystem::path *>(context);
+        return load_credential(path, current) == CredentialStatus::ready &&
+               verify_credential(&current, password);
+    }
+    bool update_clock() {
+        SYSTEMTIME local{};
+        GetLocalTime(&local);
+        if (local.wYear == shown_time_.wYear && local.wMonth == shown_time_.wMonth &&
+            local.wDay == shown_time_.wDay && local.wHour == shown_time_.wHour &&
+            local.wMinute == shown_time_.wMinute) {
+            return false;
+        }
+        shown_time_ = local;
+        constexpr const char *days[] = {"Dom", "Lun", "Mar", "Mi\xc3\xa9", "Jue", "Vie", "S\xc3\xa1" "b"};
+        constexpr const char *months[] = {"Ene", "Feb", "Mar", "Abr", "May", "Jun",
+                                          "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"};
+        std::snprintf(clock_.data(), clock_.size(), "%02u:%02u", static_cast<unsigned>(local.wHour),
+                      static_cast<unsigned>(local.wMinute));
+        std::snprintf(date_.data(), date_.size(), "%s, %02u %s %04u", days[local.wDayOfWeek],
+                      static_cast<unsigned>(local.wDay), months[local.wMonth - 1],
+                      static_cast<unsigned>(local.wYear));
+        return true;
+    }
+
+    UiState current_state() const {
+        auto state = ui_state(flow_);
+        state.clock = clock_.data();
+        state.date = date_.data();
+        state.cursor = focused_;
+        state.overlay = overlay_;
+        return state;
+    }
+
+    static void invalidate(HWND window, int left, int top, int right, int bottom) {
+        const RECT region{left * scale, top * scale, right * scale, bottom * scale};
+        InvalidateRect(window, &region, FALSE);
+    }
+
+    static void invalidate(HWND window, lock_layout::Bounds b) {
+        invalidate(window, b.left, b.top, b.right, b.bottom);
+    }
+
+    void refresh_clock(HWND window) {
+        if (!update_clock() || setup_ != Setup::none) return;
+        if (flow_.screen() == LockScreen::lock) {
+            invalidate(window, lock_layout::clock_date);
+        } else if (flow_.screen() == LockScreen::unavailable) {
+            invalidate(window, 151, 8, 180, 15);
+        }
+    }
+
+    void refresh(HWND window) {
+        if (setup_ != Setup::none) {
+            painted_state_.reset();
+            InvalidateRect(window, nullptr, FALSE);
+            return;
+        }
+        const auto state = current_state();
+        if (!painted_state_ || painted_state_->screen != state.screen) {
+            InvalidateRect(window, nullptr, FALSE);
+        } else if (state.screen == Screen::lock) {
+            const auto &prior = *painted_state_;
+            if (prior.overlay != state.overlay) {
+                invalidate(window, lock_layout::overlay);
+            } else if (state.overlay == LockOverlay::none &&
+                       (prior.password_length != state.password_length || prior.invalid != state.invalid ||
+                        prior.cursor != state.cursor)) {
+                invalidate(window, lock_layout::field);
+            }
+            if (prior.invalid != state.invalid) {
+                invalidate(window, lock_layout::guidance);
+            }
+        } else if (state.screen == Screen::menu && painted_state_->selection != state.selection) {
+            const int prior = painted_state_->selection;
+            const int first = menu_layout::first_visible(state.selection);
+            if (menu_layout::first_visible(prior) != first) {
+                invalidate(window, menu_layout::list);
+            } else {
+                invalidate(window, menu_layout::card(prior - first));
+                invalidate(window, menu_layout::card(state.selection - first));
+            }
+        }
+        painted_state_ = state;
+    }
+
+    LockInput &setup_input() { return setup_ == Setup::choose ? chosen_ : confirmation_; }
+
+    void invalidate_setup(HWND window) {
+        const RECT field{32, 99, client_width - 32, 149};
+        InvalidateRect(window, &field, FALSE);
+    }
+
+    void key_down(HWND window, WPARAM key) {
+        if (setup_ != Setup::none) {
+            if (key == VK_BACK && setup_input().backspace()) {
+                invalidate_setup(window);
+            } else if (key == VK_ESCAPE) {
+                chosen_.clear();
+                confirmation_.clear();
+                if (credential_.valid) {
+                    setup_ = Setup::none;
+                    refresh(window);
+                } else {
+                    DestroyWindow(window);
+                }
+            } else if (key == VK_RETURN && !setup_input().value().empty()) {
+                submit_setup(window);
+            }
+            return;
+        }
+        if (flow_.screen() == LockScreen::lock) {
+            const auto button = key == VK_CONTROL ? PanelKey::control
+                              : key == VK_ESCAPE  ? PanelKey::escape
+                              : key == VK_RETURN  ? PanelKey::enter : PanelKey::other;
+            switch (handle_panel(overlay_, button)) {
+            case PanelAction::close_preview:
+                DestroyWindow(window);
+                return;
+            case PanelAction::consume:
+                refresh(window);
+                return;
+            case PanelAction::pass:
+                break;
+            }
+        }
+        if (key == VK_F2 && flow_.screen() == LockScreen::menu) {
+            setup_ = Setup::choose;
+            setup_status_ = L"";
+            painted_state_.reset();
+            refresh(window);
+            return;
+        }
+        if (const auto action = lock_key(key); action && flow_.press(*action)) {
+            refresh(window);
+        }
+    }
+
+    void submit_setup(HWND window) {
+        if (setup_ == Setup::choose) {
+            setup_ = Setup::confirm;
+            setup_status_ = L"";
+        } else {
+            if (chosen_.value() != confirmation_.value()) {
+                setup_status_ = L"Passwords differ. Choose a password again.";
+            } else {
+                Credential next;
+                if (create_credential(chosen_.value(), next) &&
+                    save_credential(path_, next, credential_.valid)) {
+                    credential_ = next;
+                    flow_.press(LockKey::escape);
+                    setup_ = Setup::none;
+                } else {
+                    setup_status_ = L"The credential could not be saved. Try again.";
+                }
+            }
+            chosen_.clear();
+            confirmation_.clear();
+            if (setup_ != Setup::none) {
+                setup_ = Setup::choose;
+            }
+        }
+        refresh(window);
+    }
+
+    void paint(HWND window) {
+        PAINTSTRUCT paint{};
+        const HDC dc = BeginPaint(window, &paint);
+        if (setup_ == Setup::none) {
+            SetStretchBltMode(dc, COLORONCOLOR);
+            const auto state = current_state();
+            const int first =
+                std::clamp(static_cast<int>(paint.rcPaint.top) / scale, 0, screen_height);
+            const int last = std::clamp(
+                (static_cast<int>(paint.rcPaint.bottom) + scale - 1) / scale, first, screen_height);
+            const int left =
+                std::clamp(static_cast<int>(paint.rcPaint.left) / scale, 0, screen_width);
+            const int right = std::clamp(
+                (static_cast<int>(paint.rcPaint.right) + scale - 1) / scale, left, screen_width);
+            std::array<std::uint16_t, screen_width> row{};
+            std::array<std::uint32_t, screen_width> rgb_row{};
+            for (int y = first; y < last && left < right; ++y) {
+                render_row(state, y, row.data());
+                for (int x = left; x < right; ++x) {
+                    const std::uint32_t color = row[x];
+                    rgb_row[x] = ((color >> 11) * 255 / 31 << 16) |
+                                 (((color >> 5) & 63) * 255 / 63 << 8) | ((color & 31) * 255 / 31);
+                }
+                StretchDIBits(dc, left * scale, y * scale, (right - left) * scale, scale, left, 0,
+                              right - left, 1, rgb_row.data(), &dib_, DIB_RGB_COLORS, SRCCOPY);
+            }
+        } else {
+            FillRect(dc, &paint.rcPaint, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(240, 240, 240));
+            const auto line = [dc](int y, const wchar_t *text) {
+                TextOutW(dc, 40, y, text, static_cast<int>(std::wcslen(text)));
+            };
+            line(42, setup_ == Setup::choose ? L"Choose a simulator password"
+                                             : L"Confirm the simulator password");
+            std::array<wchar_t, LockInput::capacity + 1> mask{};
+            std::fill_n(mask.begin(), setup_input().value().size(), L'*');
+            line(114, mask.data());
+            line(175, setup_status_);
+            line(217, credential_.valid ? L"Enter continues   Esc cancels"
+                                        : L"Enter continues   Esc closes");
+        }
+        EndPaint(window, &paint);
+    }
+
+    std::filesystem::path path_ = credential_path();
+    Credential credential_;
+    LockFlow flow_{verify_current, &path_};
+    LockInput chosen_;
+    LockInput confirmation_;
+    Setup setup_ = Setup::none;
+    const wchar_t *setup_status_ = L"";
+    LockOverlay overlay_ = LockOverlay::none;
+    bool control_pending_ = false;
+    bool focused_ = false;
+    SYSTEMTIME shown_time_{};
+    std::array<char, 6> clock_{};
+    std::array<char, 24> date_{};
+    std::optional<UiState> painted_state_;
+    BITMAPINFO dib_{};
+};
+
+LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_NCCREATE) {
+        const auto *create = reinterpret_cast<const CREATESTRUCTW *>(lparam);
+        SetWindowLongPtrW(window, GWLP_USERDATA,
+                          reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+    }
+    auto *preview = reinterpret_cast<Preview *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    return preview ? preview->dispatch(window, message, wparam, lparam)
+                   : DefWindowProcW(window, message, wparam, lparam);
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    SetProcessDPIAware();
+    WNDCLASSW type{};
+    type.lpfnWndProc = window_proc;
+    type.hInstance = instance;
+    type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    type.lpszClassName = window_class;
+    if (!RegisterClassW(&type)) {
+        return 1;
+    }
+
+    Preview preview;
+    constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT size{0, 0, client_width, client_height};
+    if (!AdjustWindowRect(&size, style, FALSE)) {
+        return 1;
+    }
+    const HWND window = CreateWindowExW(
+        0, window_class, L"BasaltOS Preview", style, CW_USEDEFAULT, CW_USEDEFAULT,
+        size.right - size.left, size.bottom - size.top, nullptr, nullptr, instance, &preview);
+    if (!window) {
+        return 1;
+    }
+    ShowWindow(window, show);
+    MSG message{};
+    BOOL result;
+    while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return result < 0 ? 1 : static_cast<int>(message.wParam);
+}

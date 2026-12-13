@@ -6,6 +6,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_subdirectory(core)
+target_sources(basalt_core PRIVATE core/src/lock_flow.cpp)
+
+option(BASALT_BUILD_PIXEL_UI "Build the shared pixel UI and desktop preview" ON)
+if(BASALT_BUILD_PIXEL_UI)
+    add_subdirectory(ui)
+endif()
 add_subdirectory(simulator)
 
 include(CTest)

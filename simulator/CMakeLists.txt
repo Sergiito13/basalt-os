@@ -1,2 +1,16 @@
 add_executable(basalt_simulator main.cpp)
 target_link_libraries(basalt_simulator PRIVATE basalt_core)
+
+if(WIN32 AND TARGET basalt_pixel_ui)
+    add_library(basalt_preview_credentials STATIC src/windows_credential.cpp)
+    target_include_directories(basalt_preview_credentials PUBLIC src)
+    target_link_libraries(basalt_preview_credentials PUBLIC basalt_core PRIVATE bcrypt shell32 ole32 uuid)
+    target_compile_definitions(basalt_preview_credentials PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+    add_executable(basalt_preview WIN32 src/windows_preview.cpp)
+    target_link_libraries(basalt_preview PRIVATE basalt_preview_credentials basalt_pixel_ui gdi32 user32)
+    target_compile_definitions(basalt_preview PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MINGW)
+        target_link_options(basalt_preview PRIVATE -municode -static)
+    endif()
+endif()

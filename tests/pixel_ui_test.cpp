@@ -1,0 +1,155 @@
+#include "basalt/pixel_ui.hpp"
+
+#include <array>
+#include <fstream>
+#include <iostream>
+
+namespace {
+using namespace basalt;
+
+bool bounded_change(UiState before, UiState after, lock_layout::Bounds bounds,
+                    lock_layout::Bounds extra = {}) {
+    bool changed = false, secondary = false;
+    std::array<std::uint16_t, screen_width + 2> a{}, b{};
+    for (int y = 0; y < screen_height; ++y) {
+        render_row(before, y, a.data() + 1);
+        render_row(after, y, b.data() + 1);
+        if (a.front() || a.back() || b.front() || b.back()) return false;
+        for (int x = 0; x < screen_width; ++x) {
+            if (a[x + 1] == b[x + 1]) continue;
+            const auto inside = [=](lock_layout::Bounds r) {
+                return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+            };
+            if (inside(bounds)) changed = true;
+            else if (inside(extra)) secondary = true;
+            else return false;
+        }
+    }
+    return changed && (!extra.right || secondary);
+}
+
+bool check_mask_dot() {
+    UiState empty;
+    empty.cursor = false;
+    auto masked = empty;
+    masked.password_length = 1;
+    std::array<std::uint16_t, screen_width> a{}, b{};
+    int changes = 0;
+    for (int y = lock_layout::field.top; y < lock_layout::field.bottom; ++y) {
+        render_row(empty, y, a.data());
+        render_row(masked, y, b.data());
+        for (int x = 0; x < screen_width; ++x) {
+            if (a[x] == b[x]) continue;
+            if (x < 86 || x > 87 || y < lock_layout::field.top + 7 ||
+                y > lock_layout::field.top + 8) return false;
+            ++changes;
+        }
+    }
+    return changes == 4;
+}
+
+bool check_menu() {
+    UiState menu;
+    menu.screen = Screen::menu;
+    auto moved = menu;
+    moved.selection = 1;
+    auto before_scroll = menu;
+    before_scroll.selection = 3;
+    auto scrolled = menu;
+    scrolled.selection = 4;
+    auto minute = menu;
+    minute.clock = "19:43";
+    auto demo = menu;
+    demo.menu_demo_status = true;
+    std::array<std::uint16_t, screen_width> a{}, b{};
+    for (int y = 0; y < screen_height; ++y) {
+        render_row(menu, y, a.data());
+        render_row(minute, y, b.data());
+        if (a != b) return false;
+    }
+    for (int y : {18, 19, 20, 42, 43, 110, 111}) {
+        render_row(menu, y, a.data());
+        for (auto pixel : a) if (pixel != 0) return false;
+    }
+    for (int y = 2; y <= 10; ++y) {
+        render_row(demo, y, a.data());
+        for (int x = screen_width - 6; x < screen_width; ++x) {
+            if (a[x] != 0) return false;
+        }
+    }
+    for (int y : {120, 121, 131, 132, 133, 134}) {
+        render_row(menu, y, a.data());
+        for (auto pixel : a) if (pixel != 0) return false;
+    }
+    return bounded_change(menu, moved, menu_layout::card(0), menu_layout::card(1)) &&
+           bounded_change(before_scroll, scrolled, menu_layout::list) &&
+           bounded_change(menu, demo, {167, 2, 234, 11});
+}
+
+bool check_regions() {
+    using namespace lock_layout;
+    UiState base, typed, blurred, wrong, minute, date, help, power;
+    typed.password_length = 19;
+    auto shorter = typed;
+    shorter.password_length = 18;
+    blurred.cursor = false;
+    wrong.invalid = true;
+    minute.clock = "19:43";
+    date.date = "Dom, 13 Dic 2026";
+    help.overlay = LockOverlay::help;
+    power.overlay = LockOverlay::power;
+    return bounded_change(base, typed, field) && bounded_change(shorter, typed, field) &&
+           bounded_change(base, blurred, field) && bounded_change(typed, wrong, field, guidance) &&
+           bounded_change(base, minute, clock_date) && bounded_change(base, date, clock_date) &&
+           bounded_change(typed, help, overlay) && bounded_change(help, power, overlay) &&
+           bounded_change(power, base, overlay);
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    using namespace basalt;
+    if (argc != 2) {
+        return 1;
+    }
+    constexpr int palette_size = 16 * 2;
+    constexpr int row_size = screen_width / 2;
+    std::array<unsigned char, palette_size + row_size * screen_height> asset{};
+    std::ifstream input(argv[1], std::ios::binary);
+    if (!input.read(reinterpret_cast<char *>(asset.data()), asset.size()) ||
+        input.peek() != std::char_traits<char>::eof()) {
+        std::cerr << "Unexpected packed asset size\n";
+        return 1;
+    }
+    UiState state;
+    constexpr std::uint16_t sentinel = 0x1234;
+    std::array<std::uint16_t, screen_width + 2> row{};
+    row.fill(sentinel);
+    for (int y : {-1, screen_height}) {
+        render_row(state, y, row.data() + 1);
+    }
+    for (auto pixel : row) {
+        if (pixel != sentinel) {
+            return 1;
+        }
+    }
+    for (int y : {0, 36, 49, 60, 77, 84, 101, 120, screen_height - 1}) {
+        render_row(state, y, row.data() + 1);
+        if (row.front() != sentinel || row.back() != sentinel) {
+            return 1;
+        }
+        for (int x = 0; x < screen_width; ++x) {
+            const unsigned packed = asset[palette_size + y * row_size + x / 2];
+            const unsigned palette = (x % 2 ? packed & 15 : packed >> 4) * 2;
+            const auto expected = asset[palette] | (asset[palette + 1] << 8);
+            if (row[x + 1] != expected) {
+                std::cerr << "Packed wallpaper mismatch at " << x << ", " << y << '\n';
+                return 1;
+            }
+        }
+    }
+    if (!check_regions() || !check_mask_dot() || !check_menu()) {
+        std::cerr << "Missing pixel change or change beyond dirty bounds\n";
+        return 1;
+    }
+    return 0;
+}

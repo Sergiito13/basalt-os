@@ -1,0 +1,45 @@
+#pragma once
+
+#include "basalt/lock_flow.hpp"
+#include "basalt/pixel_ui.hpp"
+
+namespace basalt::preview {
+
+enum class PanelKey { control, escape, enter, other };
+enum class PanelAction { pass, consume, close_preview };
+
+inline PanelAction handle_panel(LockOverlay &panel, PanelKey key) noexcept {
+    if (panel == LockOverlay::power && key == PanelKey::enter) {
+        return PanelAction::close_preview;
+    }
+    if (key == PanelKey::escape) {
+        panel = panel == LockOverlay::none ? LockOverlay::power : LockOverlay::none;
+    } else if (key == PanelKey::control && panel != LockOverlay::power) {
+        panel = panel == LockOverlay::none ? LockOverlay::help : LockOverlay::none;
+    } else if (panel == LockOverlay::none) {
+        return PanelAction::pass;
+    }
+    return PanelAction::consume;
+}
+
+inline UiState ui_state(const LockFlow &flow) noexcept {
+    UiState state;
+    switch (flow.screen()) {
+    case LockScreen::lock:
+        state.screen = Screen::lock;
+        break;
+    case LockScreen::menu:
+        state.screen = Screen::menu;
+        state.menu_demo_status = true;
+        break;
+    case LockScreen::unavailable:
+        state.screen = Screen::unavailable;
+        break;
+    }
+    state.selection = flow.selection();
+    state.password_length = flow.password_length();
+    state.invalid = flow.invalid();
+    return state;
+}
+
+} // namespace basalt::preview

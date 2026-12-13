@@ -82,8 +82,7 @@ bool run(const std::filesystem::path &path) {
         return false;
     }
     const auto menu = render(flow);
-    flow.press(LockKey::right);
-    flow.press(LockKey::down);
+    for (int i = 0; i < 5; ++i) flow.press(LockKey::down);
     if (flow.selection() != 5 || render(flow) == menu) {
         return false;
     }

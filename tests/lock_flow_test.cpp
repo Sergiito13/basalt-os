@@ -33,15 +33,19 @@ bool check_flow() {
         flow.password_length() || flow.selection() != 0 || flow.type(u'x')) {
         return false;
     }
-    if (flow.press(LockKey::left) || flow.press(LockKey::up) || !flow.press(LockKey::right) ||
-        !flow.press(LockKey::right) || !flow.press(LockKey::right) || flow.press(LockKey::right) ||
-        flow.selection() != 3 || !flow.press(LockKey::down) || flow.press(LockKey::down) ||
-        flow.selection() != 7 || !flow.press(LockKey::enter) ||
-        flow.screen() != LockScreen::unavailable || flow.press(LockKey::left) ||
-        !flow.press(LockKey::escape) || flow.screen() != LockScreen::menu ||
-        flow.selection() != 7 || !flow.press(LockKey::left) || !flow.press(LockKey::up) ||
-        flow.selection() != 2 || !flow.press(LockKey::escape) ||
-        flow.screen() != LockScreen::lock) {
+    if (flow.press(LockKey::left) || flow.press(LockKey::right) ||
+        !flow.press(LockKey::up) || flow.selection() != 7 ||
+        !flow.press(LockKey::down) || flow.selection() != 0) {
+        return false;
+    }
+    for (int item = 1; item <= 7; ++item) {
+        if (!flow.press(LockKey::down) || flow.selection() != item) return false;
+    }
+    if (!flow.press(LockKey::enter) || flow.screen() != LockScreen::unavailable ||
+        flow.press(LockKey::up) || !flow.press(LockKey::escape) ||
+        flow.screen() != LockScreen::menu || flow.selection() != 7 ||
+        !flow.press(LockKey::up) || flow.selection() != 6 ||
+        !flow.press(LockKey::escape) || flow.screen() != LockScreen::lock) {
         return false;
     }
     flow.press(LockKey::enter);

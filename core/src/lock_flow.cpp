@@ -89,24 +89,13 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::unavailable;
         return true;
     case LockKey::left:
-        if (selection_ % 4 != 0) {
-            --selection_;
-        }
-        break;
     case LockKey::right:
-        if (selection_ % 4 != 3) {
-            ++selection_;
-        }
         break;
     case LockKey::up:
-        if (selection_ >= 4) {
-            selection_ -= 4;
-        }
+        selection_ = (selection_ + 7) % 8;
         break;
     case LockKey::down:
-        if (selection_ < 4) {
-            selection_ += 4;
-        }
+        selection_ = (selection_ + 1) % 8;
         break;
     case LockKey::backspace:
         break;

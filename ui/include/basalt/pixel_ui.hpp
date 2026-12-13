@@ -20,12 +20,16 @@ inline constexpr Bounds overlay{26, 66, 210, 120};
 } // namespace lock_layout
 
 namespace menu_layout {
-inline constexpr lock_layout::Bounds clock{151, 8, 180, 15};
+inline constexpr int visible_rows = 4;
+inline constexpr lock_layout::Bounds list{41, 22, 200, 109};
 
-constexpr lock_layout::Bounds tile(int selection) noexcept {
-    const int left = 14 + (selection % 4) * 60;
-    const int top = 26 + (selection / 4) * 44;
-    return {left, top, left + 32, top + 26};
+constexpr int first_visible(int selection) noexcept {
+    return selection < visible_rows ? 0 : selection - visible_rows + 1;
+}
+
+constexpr lock_layout::Bounds card(int slot) noexcept {
+    const int top = list.top + slot * 22;
+    return {list.left, top, list.right, top + 20};
 }
 } // namespace menu_layout
 
@@ -38,6 +42,7 @@ struct UiState {
     const char* clock = "19:42";
     const char* date = "S\xc3\xa1" "b, 12 Dic 2026";
     LockOverlay overlay = LockOverlay::none;
+    bool menu_demo_status = false;
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;

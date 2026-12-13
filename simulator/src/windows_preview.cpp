@@ -190,13 +190,9 @@ class Preview {
         if (!update_clock() || setup_ != Setup::none) return;
         if (flow_.screen() == LockScreen::lock) {
             invalidate(window, lock_layout::clock_date);
-        } else {
-            invalidate(window, menu_layout::clock);
+        } else if (flow_.screen() == LockScreen::unavailable) {
+            invalidate(window, 151, 8, 180, 15);
         }
-    }
-
-    static void invalidate_tile(HWND window, int selection) {
-        invalidate(window, menu_layout::tile(selection));
     }
 
     void refresh(HWND window) {
@@ -221,8 +217,14 @@ class Preview {
                 invalidate(window, lock_layout::guidance);
             }
         } else if (state.screen == Screen::menu && painted_state_->selection != state.selection) {
-            invalidate_tile(window, painted_state_->selection);
-            invalidate_tile(window, state.selection);
+            const int prior = painted_state_->selection;
+            const int first = menu_layout::first_visible(state.selection);
+            if (menu_layout::first_visible(prior) != first) {
+                invalidate(window, menu_layout::list);
+            } else {
+                invalidate(window, menu_layout::card(prior - first));
+                invalidate(window, menu_layout::card(state.selection - first));
+            }
         }
         painted_state_ = state;
     }

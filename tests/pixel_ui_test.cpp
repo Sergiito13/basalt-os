@@ -52,23 +52,28 @@ bool check_menu() {
     UiState menu;
     menu.screen = Screen::menu;
     auto moved = menu;
-    moved.selection = 5;
+    moved.selection = 1;
+    auto before_scroll = menu;
+    before_scroll.selection = 3;
+    auto scrolled = menu;
+    scrolled.selection = 4;
     auto minute = menu;
     minute.clock = "19:43";
-    auto date = menu;
-    date.date = "Dom, 13 Dic 2026";
+    auto demo = menu;
+    demo.menu_demo_status = true;
     std::array<std::uint16_t, screen_width> a{}, b{};
     for (int y = 0; y < screen_height; ++y) {
         render_row(menu, y, a.data());
-        render_row(date, y, b.data());
+        render_row(minute, y, b.data());
         if (a != b) return false;
     }
-    for (int y : {24, 64, 109, 110, 111}) {
+    for (int y : {18, 19, 20, 42, 43, 110, 111}) {
         render_row(menu, y, a.data());
         for (auto pixel : a) if (pixel != 0) return false;
     }
-    return bounded_change(menu, moved, menu_layout::tile(0), menu_layout::tile(5)) &&
-           bounded_change(menu, minute, menu_layout::clock);
+    return bounded_change(menu, moved, menu_layout::card(0), menu_layout::card(1)) &&
+           bounded_change(before_scroll, scrolled, menu_layout::list) &&
+           bounded_change(menu, demo, {167, 2, 240, 11});
 }
 
 bool check_regions() {

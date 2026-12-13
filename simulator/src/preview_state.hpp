@@ -30,6 +30,7 @@ inline UiState ui_state(const LockFlow &flow) noexcept {
         break;
     case LockScreen::menu:
         state.screen = Screen::menu;
+        state.menu_demo_status = true;
         break;
     case LockScreen::unavailable:
         state.screen = Screen::unavailable;

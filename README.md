@@ -42,3 +42,17 @@ ctest --preset desktop-debug
 ```
 
 See the [architecture](docs/architecture.md) and [roadmap](ROADMAP.md).
+
+## Basalt Shell v0.1.0
+
+Open Terminal with Enter in the launcher. Type a lowercase command and press Enter.
+The display keeps the most recent result and accepts up to 32 printable ASCII
+characters per line. Backspace edits the input.
+
+- `help` or F1 shows usage. F2 lists commands.
+- `ls` displays the fixed virtual names `apps/`, `sd/`, `data/`, `logs/`, `conf/` and `readme.txt`.
+- `clear` or F3 clears the display and input.
+- `exit` or Esc returns to the same launcher selection.
+
+These names are display examples only. Nothing is mounted, including `sd/`.
+The shell has no filesystem, network, host command execution or scripting support.

@@ -14,6 +14,7 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/teide_asset.hpp"
     @ONLY)
 
 add_library(basalt_pixel_ui STATIC src/pixel_ui.cpp)
+target_link_libraries(basalt_pixel_ui PUBLIC basalt_core)
 target_compile_features(basalt_pixel_ui PUBLIC cxx_std_17)
 target_include_directories(basalt_pixel_ui
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"

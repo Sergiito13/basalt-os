@@ -116,6 +116,7 @@ constexpr Glyph digits[] = {
     {14,17,17,15,1,1,14},
 };
 constexpr Glyph percent{24,25,2,4,8,19,3};
+constexpr Glyph greater{16,8,4,2,4,8,16}, quote{4,4,8,0,0,0,0};
 constexpr Glyph blank{}, colon{0,0,4,0,4,0,0}, comma{0,0,0,0,0,4,8},
     dot{0,0,0,0,0,0,4}, star{0,4,21,14,21,4,0}, slash{1,1,2,4,8,16,16},
     question{14,17,1,2,4,0,4}, enye{13,22,30,17,17,17,17},
@@ -142,6 +143,8 @@ const Glyph& glyph(unsigned ch) noexcept {
     case '*': return star;
     case '/': return slash;
     case '%': return percent;
+    case '>': return greater;
+    case 39: return quote;
     case 0x00bf: return inverted_question;
     case 0x00e9: return acute_e;
     case 0x00ed: return acute_i;
@@ -509,6 +512,9 @@ unsigned compact_glyph(unsigned ch) noexcept {
     case 'V': return 0b101101101101010;
     case 'D': return 0b110101101101110;
     case 'F': return 0b111100110100100;
+    case '1': return 0b010110010010111;
+    case '2': return 0b111001111100111;
+    case '3': return 0b111001111001111;
     case 'b': return 0b100110101101110;
     case 'e': return 0b000111110100111;
     case 'f': return 0b011010111010010;
@@ -576,16 +582,86 @@ void launcher_status(const Row& row, bool demo, Color white, Color accent) noexc
     text(row, demo ? 217 : 229, 3, demo ? "92%" : "?", ink);
 }
 
-void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
-    constexpr Color black = rgb(0, 0, 0);
-    constexpr Color white = rgb(255, 255, 255);
-    constexpr Color accent = rgb(255, 133, 0);
-    constexpr Color gray = rgb(183, 183, 183);
-    row.fill(0, 0, screen_width, screen_height, black);
+constexpr Color white = rgb(255, 255, 255);
+constexpr Color accent = rgb(255, 133, 0);
+constexpr Color gray = rgb(183, 183, 183);
+
+void launcher_header(const Row& row, bool demo) noexcept {
+    row.fill(0, 0, screen_width, screen_height, 0);
     text(row, 9, 3, "Basalt", white);
     text(row, 47, 3, "OS", accent);
-    launcher_status(row, state.menu_demo_status, white, accent);
+    launcher_status(row, demo, white, accent);
     row.fill(4, 13, 232, 1, white);
+}
+
+void terminal_screen(const Row& row, const Shell& session) noexcept {
+    launcher_header(row, true);
+    if (row.y < 14) return;
+    if (row.y >= 119) {
+        row.fill(4, 119, 232, 1, white);
+        const auto key = [&](int x, int w, const char* cap, const char* label) {
+            outline(row, {x, 122, x + w, 133}, accent);
+            description(row, x + 3, 125, cap, accent);
+            description(row, x + w + 4, 125, label, white);
+        };
+        key(8, 13, "F1", "Ayuda");
+        key(59, 13, "F2", "Comandos");
+        key(122, 13, "F3", "Limpiar");
+        key(181, 17, "ESC", "Salir");
+        return;
+    }
+
+    const auto output = session.output();
+    if (output != ShellOutput::cleared) {
+        text(row, 8, 19, "Basalt Shell", white);
+        text(row, 83, 19, "v0.1.0", gray);
+        text(row, 8, 27, "Escribe '", gray);
+        text(row, 62, 27, "help", accent);
+        text(row, 86, 27, "' para ver los comandos.", gray);
+    }
+    const auto prompt = [&](int y, const char* value) {
+        text(row, 8, y, "bs>", accent);
+        text(row, 32, y, value, white);
+    };
+    if (*session.submitted()) prompt(37, session.submitted());
+    switch (output) {
+    case ShellOutput::listing: {
+        constexpr const char* names[] = {"apps/", "sd/", "data/", "logs/", "conf/", "readme.txt"};
+        for (int i = 0; i < 6; ++i) {
+            const int x = 10 + (i % 2) * 59, y = 46 + (i / 2) * 9;
+            if (i == 5) {
+                row.box(x, y - 1, 7, 9, white);
+                row.fill(x + 2, y + 2, 3, 1, white);
+                row.fill(x + 2, y + 4, 3, 1, white);
+            } else {
+                row.fill(x, y, 4, 2, white);
+                row.box(x, y + 1, 10, 6, white);
+            }
+            text(row, x + 15, y, names[i], white);
+        }
+        break;
+    }
+    case ShellOutput::help:
+        text(row, 8, 60, "help   Muestra esta ayuda", white);
+        text(row, 8, 71, "ls     Lista nombres virtuales", white);
+        text(row, 8, 82, "clear  Limpia la pantalla", white);
+        text(row, 8, 93, "exit   Vuelve al inicio", white);
+        break;
+    case ShellOutput::commands:
+        text(row, 8, 48, "help    ls    clear    exit", white);
+        break;
+    case ShellOutput::unknown:
+        text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
+        break;
+    default: break;
+    }
+    const int top = terminal_layout::prompt_top(output);
+    prompt(top, session.input());
+    row.fill(32 + 6 * session.length(), top, 5, 8, accent);
+}
+
+void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
+    launcher_header(row, state.menu_demo_status);
 
     const int first = menu_layout::first_visible(selection);
     for (int slot = 0; slot < menu_layout::visible_rows; ++slot) {
@@ -635,6 +711,11 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     }
     const Row row{y, out};
     switch (state.screen) {
+    case Screen::terminal: {
+        static constexpr Shell welcome{};
+        terminal_screen(row, state.terminal ? *state.terminal : welcome);
+        break;
+    }
     case Screen::lock: lock_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
     case Screen::unavailable:

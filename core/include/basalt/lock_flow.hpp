@@ -1,5 +1,7 @@
 #pragma once
 
+#include "basalt/shell.hpp"
+
 #include <array>
 #include <cstddef>
 #include <string_view>
@@ -26,8 +28,8 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable };
-enum class LockKey { backspace, enter, escape, left, right, up, down };
+enum class LockScreen { lock, menu, unavailable, terminal };
+enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear };
 
 class LockFlow {
   public:
@@ -43,11 +45,13 @@ class LockFlow {
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
+    const Shell &shell() const noexcept { return shell_; }
 
   private:
     Verify verify_;
     const void *credential_;
     LockInput input_;
+    Shell shell_;
     LockScreen screen_ = LockScreen::lock;
     int selection_ = 0;
     bool invalid_ = false;

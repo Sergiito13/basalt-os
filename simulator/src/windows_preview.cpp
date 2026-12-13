@@ -23,6 +23,9 @@ enum class Setup { none, choose, confirm };
 
 std::optional<LockKey> lock_key(WPARAM key) noexcept {
     switch (key) {
+    case VK_F1: return LockKey::help;
+    case VK_F2: return LockKey::commands;
+    case VK_F3: return LockKey::clear;
     case VK_BACK:
         return LockKey::backspace;
     case VK_RETURN:
@@ -126,7 +129,7 @@ class Preview {
                     invalidate_setup(window);
                 }
             } else if (flow_.type(static_cast<char16_t>(wparam))) {
-                refresh(window);
+                refresh(window, true);
             }
             return 0;
         case WM_PAINT:
@@ -195,7 +198,7 @@ class Preview {
         }
     }
 
-    void refresh(HWND window) {
+    void refresh(HWND window, bool editing = false) {
         if (setup_ != Setup::none) {
             painted_state_.reset();
             InvalidateRect(window, nullptr, FALSE);
@@ -204,6 +207,9 @@ class Preview {
         const auto state = current_state();
         if (!painted_state_ || painted_state_->screen != state.screen) {
             InvalidateRect(window, nullptr, FALSE);
+        } else if (state.screen == Screen::terminal) {
+            const int top = terminal_layout::prompt_top(state.terminal->output());
+            invalidate(window, 8, editing ? top : 14, 232, editing ? top + 8 : 119);
         } else if (state.screen == Screen::lock) {
             const auto &prior = *painted_state_;
             if (prior.overlay != state.overlay) {
@@ -277,7 +283,7 @@ class Preview {
             return;
         }
         if (const auto action = lock_key(key); action && flow_.press(*action)) {
-            refresh(window);
+            refresh(window, key == VK_BACK);
         }
     }
 

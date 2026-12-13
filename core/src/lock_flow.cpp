@@ -48,6 +48,7 @@ void LockInput::clear() noexcept {
 }
 
 bool LockFlow::type(char16_t character) noexcept {
+    if (screen_ == LockScreen::terminal) return shell_.type(character);
     if (screen_ != LockScreen::lock || !input_.append(character)) {
         return false;
     }
@@ -73,6 +74,24 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         return false;
     }
+    if (screen_ == LockScreen::terminal) {
+        switch (key) {
+        case LockKey::backspace: return shell_.backspace();
+        case LockKey::help: shell_.show(ShellOutput::help); return true;
+        case LockKey::commands: shell_.show(ShellOutput::commands); return true;
+        case LockKey::clear: shell_.clear(); return true;
+        case LockKey::enter: {
+            const auto result = shell_.submit();
+            if (result != Shell::Result::exit) return result == Shell::Result::redraw;
+            break;
+        }
+        case LockKey::escape: break;
+        default: return false;
+        }
+        shell_ = {};
+        screen_ = LockScreen::menu;
+        return true;
+    }
     if (screen_ == LockScreen::unavailable) {
         if (key != LockKey::escape) {
             return false;
@@ -86,7 +105,7 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
-        screen_ = LockScreen::unavailable;
+        screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
         return true;
     case LockKey::left:
     case LockKey::right:
@@ -98,6 +117,9 @@ bool LockFlow::press(LockKey key) noexcept {
         selection_ = (selection_ + 1) % 8;
         break;
     case LockKey::backspace:
+    case LockKey::help:
+    case LockKey::commands:
+    case LockKey::clear:
         break;
     }
     return previous != selection_;

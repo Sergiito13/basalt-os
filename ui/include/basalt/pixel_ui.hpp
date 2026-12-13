@@ -1,12 +1,28 @@
 #pragma once
 
+#include "basalt/shell.hpp"
+
 #include <cstdint>
 
 namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable };
+enum class Screen { lock, menu, unavailable, terminal };
+
+namespace terminal_layout {
+constexpr int prompt_top(ShellOutput output) noexcept {
+    switch (output) {
+    case ShellOutput::welcome: return 37;
+    case ShellOutput::cleared: return 20;
+    case ShellOutput::unknown: return 76;
+    case ShellOutput::commands: return 64;
+    case ShellOutput::listing: return 74;
+    case ShellOutput::help: return 108;
+    }
+    return 20;
+}
+} // namespace terminal_layout
 
 enum class LockOverlay { none, help, power };
 
@@ -43,6 +59,7 @@ struct UiState {
     const char* date = "S\xc3\xa1" "b, 12 Dic 2026";
     LockOverlay overlay = LockOverlay::none;
     bool menu_demo_status = false;
+    const Shell *terminal = nullptr;
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;

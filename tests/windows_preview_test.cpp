@@ -11,6 +11,23 @@ namespace {
 using namespace basalt;
 using namespace basalt::preview;
 
+bool check_panels() {
+    LockOverlay panel = LockOverlay::none;
+    const auto press = [&](PanelKey key, PanelAction result, LockOverlay expected) {
+        return handle_panel(panel, key) == result && panel == expected;
+    };
+    return press(PanelKey::control, PanelAction::consume, LockOverlay::help) &&
+           press(PanelKey::enter, PanelAction::consume, LockOverlay::help) &&
+           press(PanelKey::other, PanelAction::consume, LockOverlay::help) &&
+           press(PanelKey::control, PanelAction::consume, LockOverlay::none) &&
+           press(PanelKey::escape, PanelAction::consume, LockOverlay::power) &&
+           press(PanelKey::control, PanelAction::consume, LockOverlay::power) &&
+           press(PanelKey::escape, PanelAction::consume, LockOverlay::none) &&
+           press(PanelKey::enter, PanelAction::pass, LockOverlay::none) &&
+           press(PanelKey::escape, PanelAction::consume, LockOverlay::power) &&
+           press(PanelKey::enter, PanelAction::close_preview, LockOverlay::power);
+}
+
 using Frame = std::array<std::uint16_t, screen_width * screen_height>;
 
 Frame render(const LockFlow &flow) {
@@ -123,7 +140,7 @@ int main() {
     const bool passed = run(path);
     std::filesystem::remove(path);
     std::filesystem::remove(directory);
-    if (!passed) {
+    if (!passed || !check_panels()) {
         std::cerr << "Preview credential, navigation or rendering invariant failed\n";
     }
     return passed ? 0 : 1;

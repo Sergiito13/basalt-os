@@ -5,6 +5,23 @@
 
 namespace basalt::preview {
 
+enum class PanelKey { control, escape, enter, other };
+enum class PanelAction { pass, consume, close_preview };
+
+inline PanelAction handle_panel(LockOverlay &panel, PanelKey key) noexcept {
+    if (panel == LockOverlay::power && key == PanelKey::enter) {
+        return PanelAction::close_preview;
+    }
+    if (key == PanelKey::escape) {
+        panel = panel == LockOverlay::none ? LockOverlay::power : LockOverlay::none;
+    } else if (key == PanelKey::control && panel != LockOverlay::power) {
+        panel = panel == LockOverlay::none ? LockOverlay::help : LockOverlay::none;
+    } else if (panel == LockOverlay::none) {
+        return PanelAction::pass;
+    }
+    return PanelAction::consume;
+}
+
 inline UiState ui_state(const LockFlow &flow) noexcept {
     UiState state;
     switch (flow.screen()) {

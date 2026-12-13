@@ -77,22 +77,42 @@ class Preview {
             }
             return 0;
         case WM_TIMER:
-            if (wparam == clock_timer && update_clock() && setup_ == Setup::none) {
-                if (flow_.screen() == LockScreen::lock) {
-                    invalidate(window, 0, 27, screen_width, 78);
-                } else {
-                    invalidate(window, 145, 6, 185, 19);
-                }
-            }
+            if (wparam == clock_timer) refresh_clock(window);
             return 0;
+        case WM_TIMECHANGE:
+            refresh_clock(window);
+            return 0;
+        case WM_SIZE:
+            if (wparam != SIZE_MINIMIZED) refresh_clock(window);
+            return DefWindowProcW(window, message, wparam, lparam);
         case WM_SETFOCUS:
         case WM_KILLFOCUS:
             focused_ = message == WM_SETFOCUS;
+            control_pending_ = false;
+            if (focused_) refresh_clock(window);
             if (setup_ == Setup::none && flow_.screen() == LockScreen::lock) {
                 refresh(window);
             }
             return 0;
+        case WM_SYSKEYDOWN:
+            control_pending_ = false;
+            return DefWindowProcW(window, message, wparam, lparam);
+        case WM_KEYUP:
+            // Toggle on a standalone release so AltGr and Ctrl chords still work.
+            if (wparam == VK_CONTROL && control_pending_ && focused_) {
+                control_pending_ = false;
+                key_down(window, VK_CONTROL);
+            }
+            return 0;
         case WM_KEYDOWN:
+            if (!focused_) return 0;
+            if (wparam == VK_CONTROL) {
+                if (!(lparam & (1L << 30))) {
+                    control_pending_ = setup_ == Setup::none && flow_.screen() == LockScreen::lock;
+                }
+                return 0;
+            }
+            control_pending_ = false;
             if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2) &&
                 (lparam & (1L << 30))) {
                 return 0;
@@ -100,6 +120,7 @@ class Preview {
             key_down(window, wparam);
             return 0;
         case WM_CHAR:
+            if (!focused_ || overlay_ != LockOverlay::none) return 0;
             if (setup_ != Setup::none) {
                 if (setup_input().append(static_cast<char16_t>(wparam))) {
                     invalidate_setup(window);
@@ -136,7 +157,7 @@ class Preview {
             return false;
         }
         shown_time_ = local;
-        constexpr const char *days[] = {"Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"};
+        constexpr const char *days[] = {"Dom", "Lun", "Mar", "Mi\xc3\xa9", "Jue", "Vie", "S\xc3\xa1" "b"};
         constexpr const char *months[] = {"Ene", "Feb", "Mar", "Abr", "May", "Jun",
                                           "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"};
         std::snprintf(clock_.data(), clock_.size(), "%02u:%02u", static_cast<unsigned>(local.wHour),
@@ -152,12 +173,26 @@ class Preview {
         state.clock = clock_.data();
         state.date = date_.data();
         state.cursor = focused_;
+        state.overlay = overlay_;
         return state;
     }
 
     static void invalidate(HWND window, int left, int top, int right, int bottom) {
         const RECT region{left * scale, top * scale, right * scale, bottom * scale};
         InvalidateRect(window, &region, FALSE);
+    }
+
+    static void invalidate(HWND window, lock_layout::Bounds b) {
+        invalidate(window, b.left, b.top, b.right, b.bottom);
+    }
+
+    void refresh_clock(HWND window) {
+        if (!update_clock() || setup_ != Setup::none) return;
+        if (flow_.screen() == LockScreen::lock) {
+            invalidate(window, lock_layout::clock_date);
+        } else {
+            invalidate(window, 151, 8, 180, 15);
+        }
     }
 
     // These bounds mirror the layout in the shared renderer.
@@ -178,12 +213,15 @@ class Preview {
             InvalidateRect(window, nullptr, FALSE);
         } else if (state.screen == Screen::lock) {
             const auto &prior = *painted_state_;
-            if (prior.password_length != state.password_length || prior.invalid != state.invalid ||
-                prior.cursor != state.cursor) {
-                invalidate(window, 42, 87, 200, 113);
+            if (prior.overlay != state.overlay) {
+                invalidate(window, lock_layout::overlay);
+            } else if (state.overlay == LockOverlay::none &&
+                       (prior.password_length != state.password_length || prior.invalid != state.invalid ||
+                        prior.cursor != state.cursor)) {
+                invalidate(window, lock_layout::field);
             }
             if (prior.invalid != state.invalid) {
-                invalidate(window, 39, 117, 201, 132);
+                invalidate(window, lock_layout::guidance);
             }
         } else if (state.screen == Screen::menu && painted_state_->selection != state.selection) {
             invalidate_tile(window, painted_state_->selection);
@@ -216,6 +254,21 @@ class Preview {
                 submit_setup(window);
             }
             return;
+        }
+        if (flow_.screen() == LockScreen::lock) {
+            const auto button = key == VK_CONTROL ? PanelKey::control
+                              : key == VK_ESCAPE  ? PanelKey::escape
+                              : key == VK_RETURN  ? PanelKey::enter : PanelKey::other;
+            switch (handle_panel(overlay_, button)) {
+            case PanelAction::close_preview:
+                DestroyWindow(window);
+                return;
+            case PanelAction::consume:
+                refresh(window);
+                return;
+            case PanelAction::pass:
+                break;
+            }
         }
         if (key == VK_F2 && flow_.screen() == LockScreen::menu) {
             setup_ = Setup::choose;
@@ -309,6 +362,8 @@ class Preview {
     LockInput confirmation_;
     Setup setup_ = Setup::none;
     const wchar_t *setup_status_ = L"";
+    LockOverlay overlay_ = LockOverlay::none;
+    bool control_pending_ = false;
     bool focused_ = false;
     SYSTEMTIME shown_time_{};
     std::array<char, 6> clock_{};

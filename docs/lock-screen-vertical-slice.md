@@ -20,11 +20,13 @@ The `basalt_simulator` console target runs separately. On Linux, the normal CMak
 ## Controls
 
 - On the first run, choose a password and re-enter it in the second masked prompt. Each field accepts up to 19 UTF-16 code units, including spaces. Enter advances or saves and Backspace removes the last character. Esc closes first-run setup.
-- At the lock screen, type the password and press Enter. Backspace edits the fixed-capacity buffer. The screen displays asterisks and a cursor. An incorrect submission clears the buffer, shows an error, and stays locked.
+- At the lock screen, type the password and press Enter. Backspace edits the fixed-capacity buffer. The screen displays one square per UTF-16 code unit (up to 19) and a steady cursor while focused. An incorrect submission clears the buffer, shows an error, and stays locked.
+- Tap and release Ctrl alone to toggle Ayuda. Esc also dismisses help. Ctrl combinations, including AltGr input, do not toggle help.
+- Esc from the lock screen opens Apagar. Press Esc again to cancel or Enter to close only the preview window. Physical shutdown is pending. No system shutdown command runs. Both panels preserve the typed password and block edits and password submission. Holding Enter or Esc does not repeat the action.
 - After unlocking, use the arrows to move within the 4 × 2 menu. Enter opens the selected category's unavailable screen. Esc returns from there to the same selection, or locks the preview when used from the menu.
 - Press F2 in the unlocked menu to change the preview password. Enter and confirm the new password. A successful save returns to the lock screen. Esc cancels the change.
 
-Screen transitions invalidate the full client area. Input and focus invalidate the password field, an error change updates the feedback, and menu navigation invalidates the old and new tiles. The clock polls once per second and updates its region only when the displayed minute or date changes. The renderer draws rows intersecting the paint bounds, and GDI clips the transfer to the update region.
+Screen transitions invalidate the full client area. On the lock screen, input and focus invalidate the 106 × 15 field, error changes also update the guidance, panels invalidate their fixed bounds, and menu navigation invalidates the old and new tiles. The clock uses hand-drawn 8 × 10 digits at 2× scale. Windows checks local time once per second and on time changes, focus gain and restore, and updates its region only when the displayed minute or date changes. The renderer draws rows intersecting the paint bounds, and GDI clips the transfer to the update region.
 
 ## Credential storage
 
@@ -34,10 +36,10 @@ This credential gates the desktop simulator's menu. A user with access to the Wi
 
 ## Automated verification
 
-`core.lock_flow` exercises the portable controller with an injected verifier. `ui.asset_rows` checks the packed palette and high-nibble-first pixel order against unobstructed rendered rows. On Windows, `simulator.preview_flow` runs the credential store, BCrypt, lock controller, and shared renderer together. It checks wrong and correct submissions, masking, menu navigation, unavailable screens, manual locking, replacement, and malformed records. It uses synthetic inputs and a disposable credential file in the test build directory. It does not open the preview window or access the LocalAppData credential.
+`core.lock_flow` exercises the portable controller with an injected verifier. `ui.asset_rows` checks the packed palette and high-nibble-first pixel order against unobstructed rendered rows. It also compares scanlines for typing, focus, errors, time, date and panels against the shared invalidation bounds. On Windows, `simulator.preview_flow` runs the credential store, BCrypt, lock controller, and shared renderer together. It checks help toggling, modal input routing, preview close confirmation and cancellation, wrong and correct submissions, masking, menu navigation, unavailable screens, manual locking, replacement, and malformed records. It uses synthetic inputs and a disposable credential file in the test build directory. It does not open the preview window or access the LocalAppData credential.
 
 ## Resource measurements and scope
 
 The original asset is 16,232 bytes in read-only data: a 32-byte RGB565 palette plus 16,200 bytes of 4-bit pixels. The reference PNG and decoded BIN match across all 32,400 pixels after conversion to RGB565. The shared renderer requires a single caller-supplied 480-byte RGB565 row. The Windows preview uses that row plus a 960-byte 32-bit GDI conversion row on the stack (1,440 bytes total in pixel buffers); it does not allocate a full framebuffer. It recomputes only rows that intersect the invalidated paint bounds and lets GDI clip the destination. These numbers do not include the CNG library, Windows windowing, or stack overhead and are not measurements of Cardputer heap, timings or power.
 
-Windows verification: Clang 23.1.7, CMake 4.5.1, Ninja 1.13.2; 5/5 CTest checks passed after the region-limited drawing change. This build's Windows debug executable is 2,302,976 bytes and is not an ESP32 firmware size. No ESP-IDF project was built or flashed. Firmware size and actual display latency, free RAM, PBKDF2 time, and power usage remain to be measured with the ESP32-S3 build and Cardputer ADV.
+Windows verification: Clang 23.1.7, CMake 4.5.1, Ninja 1.13.2; 5/5 CTest checks passed in `build/lock-polish-verify`. Automated checks do not exercise native window messages, focus transitions or live status readings. No ESP-IDF project was built or flashed. Firmware size and actual display latency, free RAM, PBKDF2 time, and power usage remain to be measured with the ESP32-S3 build and Cardputer ADV.

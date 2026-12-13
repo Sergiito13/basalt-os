@@ -121,6 +121,7 @@ constexpr Glyph blank{}, colon{0,0,4,0,4,0,0}, comma{0,0,0,0,0,4,8},
     dot{0,0,0,0,0,0,4}, star{0,4,21,14,21,4,0}, slash{1,1,2,4,8,16,16},
     question{14,17,1,2,4,0,4}, enye{13,22,30,17,17,17,17},
     capital_enye{13,22,17,25,21,19,17}, acute_a{2,4,14,1,15,17,15},
+    acute_e{2,4,14,17,31,16,14}, acute_i{2,4,12,4,4,4,14}, inverted_question{4,0,4,8,16,17,14},
     left_arrow{0,4,8,31,8,4,0}, right_arrow{0,4,2,31,2,4,0},
     up_arrow{0,4,14,21,4,4,0}, down_arrow{0,4,4,21,14,4,0};
 
@@ -141,6 +142,9 @@ const Glyph& glyph(unsigned ch) noexcept {
     case '.': return dot;
     case '*': return star;
     case '/': return slash;
+    case 0x00bf: return inverted_question;
+    case 0x00e9: return acute_e;
+    case 0x00ed: return acute_i;
     case 0x00e1: return acute_a;
     case 0x00f1: return enye;
     case 0x00d1: return capital_enye;
@@ -232,43 +236,137 @@ void teide(const Row& row) noexcept {
     }
 }
 
-void padlock(const Row& row, int x, int y, Color color) noexcept {
-    row.fill(x + 3, y, 5, 1, color);
-    row.fill(x + 2, y + 1, 1, 4, color);
-    row.fill(x + 8, y + 1, 1, 4, color);
-    row.box(x, y + 4, 11, 8, color);
-    row.fill(x + 5, y + 7, 1, 2, color);
+constexpr Color ivory = rgb(255, 246, 224);
+constexpr Color lavender = rgb(201, 202, 235);
+
+// Eight bits per row, doubled in both directions. The colon uses two columns.
+constexpr std::uint8_t clock_digits[][10] = {
+    {0x3c,0x7e,0xe7,0xc3,0xc3,0xc3,0xc3,0xe7,0x7e,0x3c},
+    {0x18,0x38,0x78,0x18,0x18,0x18,0x18,0x18,0x7e,0x7e},
+    {0x7c,0xfe,0xc7,0x03,0x0e,0x3c,0x70,0xe0,0xff,0xff},
+    {0xfe,0xff,0x03,0x06,0x3c,0x3e,0x07,0x03,0xff,0xfe},
+    {0x0e,0x1e,0x36,0x66,0xc6,0xff,0xff,0x06,0x06,0x06},
+    {0xff,0xff,0xc0,0xfc,0xfe,0x07,0x03,0xc7,0xfe,0x7c},
+    {0x3e,0x7e,0xe0,0xc0,0xfc,0xfe,0xc3,0xe7,0x7e,0x3c},
+    {0xff,0xff,0x03,0x06,0x0c,0x18,0x30,0x30,0x30,0x30},
+    {0x3c,0x7e,0xc3,0xe7,0x7e,0x7e,0xe7,0xc3,0x7e,0x3c},
+    {0x3c,0x7e,0xe7,0xc3,0x7f,0x3f,0x03,0x07,0x7e,0x7c},
+};
+
+void clock_face(const Row& row, const char* time, int offset, Color color) noexcept {
+    const int dy = row.y - lock_layout::clock_date.top - offset;
+    if (!time || dy < 0 || dy >= 20) return;
+    int x = 74 + offset;
+    for (int i = 0; i < 5 && time[i]; ++i) {
+        if (time[i] == ':') {
+            row.fill(x, 18 + offset, 4, 4, color);
+            row.fill(x, 26 + offset, 4, 4, color);
+            x += 8;
+        } else if (time[i] >= '0' && time[i] <= '9') {
+            const unsigned bits = clock_digits[time[i] - '0'][dy / 2];
+            for (int j = 0; j < 8; ++j) {
+                if (bits & (128u >> j)) row.fill(x + 2 * j, row.y, 2, 1, color);
+            }
+            x += 20;
+        }
+    }
+}
+
+void stepped_box(const Row& row, lock_layout::Bounds b, Color border) noexcept {
+    if (row.y < b.top || row.y >= b.bottom) return;
+    const int d = std::min(row.y - b.top, b.bottom - 1 - row.y);
+    const int inset = d == 0 ? 2 : d == 1 ? 1 : 0;
+    const int width = b.right - b.left - 2 * inset;
+    row.fill(b.left + inset, row.y, width, 1, border);
+    if (d) row.fill(b.left + inset + 1, row.y, width - 2, 1, navy);
+}
+
+void lock_panel(const Row& row, LockOverlay mode) noexcept {
+    const bool help = mode == LockOverlay::help;
+    stepped_box(row, lock_layout::overlay, lavender);
+    text(row, 118, 72, help ? "Ayuda" : "\xc2\xbf" "Cerrar la vista previa?", ivory, 1, true);
+    row.fill(34, 82, 168, 1, edge);
+    text(row, 118, 86, help ? "Escribe tu contrase\xc3\xb1" "a" : "Solo se cerrar\xc3\xa1 Basalt.", lavender, 1, true);
+    text(row, 118, 96, help ? "y pulsa Enter para entrar" : "Apagado f\xc3\xadsico pendiente", lavender, 1, true);
+    text(row, 118, 108, help ? "Ctrl o Esc para volver" : "Enter cerrar / Esc cancelar", ivory, 1, true);
+}
+
+constexpr unsigned small_glyph(char ch) noexcept {
+    switch (ch) {
+    case 'C': return 0b111100100100111;
+    case 'E': return 0b111100110100111;
+    case 'A': return 0b010101111101101;
+    case 't': return 0b010111010010011;
+    case 'r': return 0b000000110101100;
+    case 'l': return 0b110010010010111;
+    case 'y': return 0b000101101011110;
+    case 'u': return 0b000000101101011;
+    case 'd': return 0b001001011101011;
+    case 'a': return 0b000110001111111;
+    case 's': return 0b000111110001110;
+    case 'c': return 0b000000111100111;
+    case 'p': return 0b000110101110100;
+    case 'g': return 0b000011101011110;
+    default: return 0;
+    }
+}
+
+void small_hint(const Row& row, int x, int top, const char* label, Color ink) noexcept {
+    if (row.y < top || row.y >= top + 5) return;
+    const auto shift = static_cast<unsigned>(4 - (row.y - top)) * 3;
+    for (; *label; ++label, x += 4) {
+        const auto bits = small_glyph(*label) >> shift;
+        for (int col = 0; col < 3; ++col) {
+            if (bits & (4u >> col)) row.fill(x + col, row.y, 1, 1, ink);
+        }
+    }
 }
 
 void lock_screen(const Row& row, const UiState& state) noexcept {
+    using namespace lock_layout;
     teide(row);
-    text(row, 121, 30, state.clock, panel, 5, true);
-    text(row, 120, 29, state.clock, cream, 5, true);
-    text(row, 121, 69, state.date, panel, 1, true);
-    text(row, 120, 68, state.date, cream, 1, true);
     status(row);
+    clock_face(row, state.clock, 1, panel);
+    clock_face(row, state.clock, 0, ivory);
+    for (int i : {1, 0}) {
+        const Color ink = i ? panel : ivory;
+        row.box(63 + i, 41 + i, 9, 6, ink);
+        row.fill(65 + i, 40 + i, 1, 2, ink);
+        row.fill(69 + i, 40 + i, 1, 2, ink);
+        row.fill(64 + i, 43 + i, 7, 1, ink);
+        text(row, 123 + i, 40 + i, state.date, ink, 1, true);
+    }
 
-    constexpr int field_x = 42, field_y = 87, field_width = 156, field_height = 24;
-    const Color border = state.invalid ? error : orange;
-    row.fill(field_x + 2, field_y + 2, field_width, field_height, panel);
-    row.fill(field_x, field_y, field_width, field_height, panel);
-    row.box(field_x, field_y, field_width, field_height, border);
-    padlock(row, 50, 93, border);
-    row.fill(67, 93, 1, 12, edge);
-    const int count = std::clamp(state.password_length, 0, 19);
-    if (row.y >= 95 && row.y < 102) {
-        for (int i = 0; i < count; ++i) {
-            draw_glyph(row, 73 + i * 6, 95, 1, '*', cream);
+    if (state.overlay != LockOverlay::none && row.y >= overlay.top && row.y < overlay.bottom) {
+        lock_panel(row, state.overlay);
+        return;
+    }
+    if (row.y >= field.top && row.y < field.bottom) {
+        const Color border = state.invalid ? error : lavender;
+        stepped_box(row, field, border);
+        row.box(71, field.top + 3, 5, 6, border);
+        row.fill(70, field.top + 7, 7, 5, border);
+        row.fill(73, field.top + 8, 1, 2, navy);
+        row.fill(81, field.top + 3, 1, 9, dim);
+        const int count = std::clamp(state.password_length, 0, 19);
+        if (row.y == field.top + 7 || row.y == field.top + 8) {
+            for (int i = 0; i < count; ++i) row.fill(86 + 4 * i, row.y, 2, 1, ivory);
         }
-    }
-    if (state.cursor) {
-        row.fill(73 + count * 6, 94, 1, 10, border);
+        if (state.cursor) row.fill(86 + 4 * count, field.top + 3, 1, 9, border);
     }
 
-    row.fill(39, 117, 162, 15, panel);
-    text(row, 120, 121, state.invalid ? "Contrase\xc3\xb1" "a incorrecta"
-                                     : "Introduce tu contrase\xc3\xb1" "a",
-         state.invalid ? error : cream, 1, true);
+    const char* hint = state.invalid ? "Contrase\xc3\xb1" "a incorrecta" : "Enter para desbloquear";
+    text(row, 119, guidance.top + 1, hint, panel, 1, true);
+    text(row, 118, guidance.top, hint, state.invalid ? error : ivory, 1, true);
+
+    constexpr Color hint_key = rgb(177, 175, 200);
+    constexpr Color hint_label = rgb(141, 145, 172);
+    for (int shadow : {1, 0}) {
+        small_hint(row, 8 + shadow, 126 + shadow, "Ctrl", shadow ? panel : hint_key);
+        small_hint(row, 28 + shadow, 126 + shadow, "Ayuda", shadow ? panel : hint_label);
+        small_hint(row, 193 + shadow, 126 + shadow, "Esc", shadow ? panel : hint_key);
+        small_hint(row, 209 + shadow, 126 + shadow, "Apagar", shadow ? panel : hint_label);
+    }
 }
 
 constexpr const char* categories[] = {

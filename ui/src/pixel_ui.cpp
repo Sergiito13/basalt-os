@@ -115,7 +115,7 @@ constexpr Glyph digits[] = {
     {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8}, {14,17,17,14,17,17,14},
     {14,17,17,15,1,1,14},
 };
-constexpr Glyph percent{17,2,4,8,17,0,0};
+constexpr Glyph percent{24,25,2,4,8,19,3};
 constexpr Glyph blank{}, colon{0,0,4,0,4,0,0}, comma{0,0,0,0,0,4,8},
     dot{0,0,0,0,0,0,4}, star{0,4,21,14,21,4,0}, slash{1,1,2,4,8,16,16},
     question{14,17,1,2,4,0,4}, enye{13,22,30,17,17,17,17},
@@ -495,6 +495,8 @@ void launcher_icon(const Row& row, int category, int x, int top, Color ink) noex
 unsigned compact_glyph(unsigned ch) noexcept {
     // Additional 3x5 glyphs for descriptions; the original lock hints are unchanged.
     switch (ch) {
+    case 'K': return 0b101110100110101;
+    case 'B': return 0b110101110101110;
     case 'G': return 0b111100101101111;
     case 'I': return 0b111010010010111;
     case 'L': return 0b100100100100111;
@@ -552,7 +554,7 @@ void outline(const Row& row, lock_layout::Bounds b, Color ink) noexcept {
 void launcher_status(const Row& row, bool demo, Color white, Color accent) noexcept {
     const auto ink = demo ? white : muted;
     row.fill(180, 3, 1, 7, white);
-    row.fill(195, 3, 1, 7, white);
+    row.fill(193, 3, 1, 7, white);
     row.line(167, 6, 170, 3, ink);
     row.line(170, 3, 174, 3, ink);
     row.line(174, 3, 177, 6, ink);
@@ -566,12 +568,12 @@ void launcher_status(const Row& row, bool demo, Color white, Color accent) noexc
     row.line(190, 5, 185, 9, ink);
     row.line(185, 3, 190, 7, ink);
     row.line(190, 7, 187, 10, ink);
-    row.box(201, 3, 14, 7, ink);
-    row.fill(215, 5, 1, 3, ink);
+    row.box(197, 3, 14, 7, ink);
+    row.fill(211, 5, 1, 3, ink);
     if (demo) {
-        for (int bar = 0; bar < 5; ++bar) row.fill(203 + bar * 2, 5, 1, 3, accent);
+        for (int bar = 0; bar < 5; ++bar) row.fill(199 + bar * 2, 5, 1, 3, accent);
     }
-    text(row, demo ? 221 : 227, 3, demo ? "92%" : "?", ink);
+    text(row, demo ? 217 : 229, 3, demo ? "92%" : "?", ink);
 }
 
 void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
@@ -603,18 +605,18 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
     }
 
     row.fill(8, 117, 224, 1, white);
-    outline(row, {13, 121, 29, 131}, accent);
-    text(row, 15, 123, "OK", accent);
-    text(row, 35, 123, "Abrir", white);
-    const int y = row.y - 123;
-    if (y >= 0 && y < 5) {
+    outline(row, {13, 122, 26, 131}, accent);
+    description(row, 16, 124, "OK", accent);
+    description(row, 32, 124, "Abrir", white);
+    const int y = row.y - 124;
+    if (y >= 0 && y < 4) {
         row.fill(93 - y, row.y, 1 + 2 * y, 1, accent);
-        row.fill(99 + y, row.y, 9 - 2 * y, 1, accent);
+        row.fill(99 + y, row.y, 7 - 2 * y, 1, accent);
     }
-    text(row, 110, 123, "Navegar", white);
-    outline(row, {166, 121, 189, 131}, accent);
-    text(row, 169, 123, "ESC", accent);
-    text(row, 192, 123, "Bloquear", white);
+    description(row, 111, 124, "Navegar", white);
+    outline(row, {174, 122, 191, 131}, accent);
+    description(row, 177, 124, "ESC", accent);
+    description(row, 198, 124, "Bloquear", white);
 }
 
 void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {

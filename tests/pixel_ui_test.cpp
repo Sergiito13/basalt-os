@@ -71,9 +71,19 @@ bool check_menu() {
         render_row(menu, y, a.data());
         for (auto pixel : a) if (pixel != 0) return false;
     }
+    for (int y = 2; y <= 10; ++y) {
+        render_row(demo, y, a.data());
+        for (int x = screen_width - 6; x < screen_width; ++x) {
+            if (a[x] != 0) return false;
+        }
+    }
+    for (int y : {120, 121, 131, 132, 133, 134}) {
+        render_row(menu, y, a.data());
+        for (auto pixel : a) if (pixel != 0) return false;
+    }
     return bounded_change(menu, moved, menu_layout::card(0), menu_layout::card(1)) &&
            bounded_change(before_scroll, scrolled, menu_layout::list) &&
-           bounded_change(menu, demo, {167, 2, 240, 11});
+           bounded_change(menu, demo, {167, 2, 234, 11});
 }
 
 bool check_regions() {

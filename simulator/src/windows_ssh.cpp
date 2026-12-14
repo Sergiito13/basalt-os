@@ -4,6 +4,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <fstream>
 #include <memory>
 #include <system_error>
 
@@ -30,6 +31,35 @@ std::filesystem::path profile_directory() {
     std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> base(raw, CoTaskMemFree);
     if (FAILED(result) || !base) return {};
     return std::filesystem::path(base.get()) / L"BasaltOS" / L"ssh";
+}
+
+bool is_reparse(const std::filesystem::path &path) {
+    const auto attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+std::filesystem::path ssh_identity(const std::filesystem::path &directory) {
+    if (is_reparse(directory)) return {};
+    const auto pointer = directory / L"active_identity";
+    if (is_reparse(pointer)) return {};
+    if (!std::filesystem::exists(pointer)) {
+        const auto legacy = directory / L"id_ed25519";
+        return is_reparse(legacy) ? std::filesystem::path{} : legacy;
+    }
+    if (!std::filesystem::is_regular_file(pointer) ||
+        std::filesystem::file_size(pointer) > 40) return {};
+    std::ifstream input(pointer, std::ios::binary);
+    std::string name;
+    if (!std::getline(input, name) || input.peek() != std::char_traits<char>::eof()) return {};
+    if (!name.empty() && name.back() == '\r') name.pop_back();
+    if (name.size() != 36 || name.compare(0, 4, "key-") != 0 ||
+        !std::all_of(name.begin() + 4, name.end(), [](char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+        })) return {};
+    const auto slot = directory / name;
+    const auto key = slot / L"id_ed25519";
+    if (is_reparse(slot) || is_reparse(key)) return {};
+    return key;
 }
 
 } // namespace
@@ -69,7 +99,9 @@ std::wstring ssh_command(const std::filesystem::path &program, const std::filesy
     arg(L"-o");
     arg(L"UserKnownHostsFile=\"" + base + L"/known_hosts\"");
     arg(L"-i");
-    arg((directory / L"id_ed25519").wstring());
+    const auto key = ssh_identity(directory);
+    if (key.empty() || key.generic_wstring().find_first_of(L"%\\\"'\r\n") != std::wstring::npos) return {};
+    arg(key.wstring());
     arg(L"-p");
     arg(std::to_wstring(target.port));
     arg(L"-l");
@@ -90,7 +122,8 @@ SshStart WindowsSshClient::start(const SshTarget &target) noexcept {
         const auto program = system_ssh();
         if (dir.empty() || program.empty()) return SshStart::error;
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(dir / L"id_ed25519", ec)) return SshStart::missing_key;
+        const auto key = ssh_identity(dir);
+        if (key.empty() || !std::filesystem::is_regular_file(key, ec)) return SshStart::missing_key;
         if (!std::filesystem::is_regular_file(dir / L"known_hosts", ec)) return SshStart::missing_hosts;
         auto command = ssh_command(program, dir, target);
         if (command.empty()) return SshStart::error;

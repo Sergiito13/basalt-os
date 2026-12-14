@@ -5,14 +5,43 @@
 #include "windows_ssh.hpp"
 
 #include <chrono>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>
 
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 2) return 2;
     using namespace basalt;
     using namespace basalt::preview;
+
+    if (argc == 2 && std::wstring_view(argv[1]) == L"--identity") {
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() /
+            (L"basalt-ssh-identity-test-" + std::to_wstring(GetCurrentProcessId()));
+        if (!fs::create_directory(root)) return 1;
+        struct Cleanup {
+            fs::path root;
+            ~Cleanup() {
+                std::error_code ec;
+                fs::remove(root / L"active_identity", ec);
+                fs::remove(root, ec);
+            }
+        } cleanup{root};
+        const auto program = system_ssh();
+        const SshTarget target{{'b','a','s','a','l','t'}, {127,0,0,1}, 22229};
+        const auto command = [&] { return ssh_command(program, root, target, true); };
+        const auto pointer = root / L"active_identity";
+        if (command().find((root / L"id_ed25519").wstring()) == std::wstring::npos) return 1;
+        const auto slot = "key-" + std::string(32, '1');
+        { std::ofstream out(pointer, std::ios::binary); out << slot << "\r\n"; }
+        if (command().find((root / slot / L"id_ed25519").wstring()) == std::wstring::npos) return 1;
+        { std::ofstream out(pointer, std::ios::binary); out << "..\\other\n"; }
+        if (!command().empty()) return 1;
+        { std::ofstream out(pointer, std::ios::binary); out << slot << "\nother\n"; }
+        if (!command().empty()) return 1;
+        return 0;
+    }
+    if (argc != 2) return 2;
     const SshTarget target{{'b','a','s','a','l','t'}, {127,0,0,1}, 22229};
     const auto program = system_ssh();
     const auto run = [&](const wchar_t *profile, bool success) -> bool {

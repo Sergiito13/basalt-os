@@ -1,4 +1,4 @@
-# Cliente SSH de Basalt Shell, fase 1
+# Cliente SSH de Basalt Shell
 
 Solo en la vista previa de Windows:
 
@@ -35,3 +35,37 @@ Basalt y no se ejecuta un servidor SSH en el dispositivo.
 
 La prueba de integración se limita a loopback. Usa identidades desechables en
 un contenedor y perfiles de prueba; no usa las claves del usuario.
+
+## Fase 2: gestionar identidades y huellas en Windows
+
+Ejecuta estos comandos desde la raíz del proyecto con PowerShell 7. El gestor
+actúa solo sobre el perfil SSH dedicado de Basalt. No lee tus claves habituales
+de Windows, no contacta con el servidor y no cambia su configuración.
+
+```powershell
+.\tools\basalt-ssh-identity.ps1 NewKey
+.\tools\basalt-ssh-identity.ps1 ShowPublic -Identity 'key-IDENTIFICADOR'
+.\tools\basalt-ssh-identity.ps1 ActivateKey -Identity 'key-IDENTIFICADOR'
+```
+
+NewKey pide la frase de paso directamente en OpenSSH. Si la dejas vacía, la
+identidad se rechaza y no se conserva. Sustituye el identificador de ejemplo
+por el que devuelve NewKey. Instala la nueva **pública** en tu servidor antes
+de activarla. Para rotar, repite el proceso, prueba una sesión con la nueva
+clave y **retira la pública anterior del servidor**. La rotación local no
+revoca el acceso remoto. Basalt conserva la identidad anterior cifrada para
+poder recuperar el acceso; no la compartas ni la subas. Si no has activado
+una identidad nueva, sigue funcionando la identidad manual de la fase 1.
+
+```powershell
+.\tools\basalt-ssh-identity.ps1 TrustHost -Address 192.168.1.50 -Port 2222 -PublicKeyFile .\server_host_ed25519.pub -Fingerprint 'SHA256:HUELLA_VERIFICADA'
+.\tools\basalt-ssh-identity.ps1 ListHosts
+```
+
+La clave del host y su huella esperada deben obtenerse por un canal que ya
+confíes, como la consola local del servidor. El gestor solo acepta una clave
+pública Ed25519 por IPv4 y puerto. Si se cambia, comprueba la huella nueva por
+separado y usa ReplaceHost con los mismos parámetros. RemoveHost requiere
+la dirección, el puerto y la huella que tienes registrada. La retirada hace
+que la próxima conexión se rechace hasta volver a registrar una huella.
+El gestor no sobrescribe un known_hosts que tenga entradas que no entiende.

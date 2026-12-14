@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "basalt/network_diagnostics.hpp"
 #include "basalt/shell_search.hpp"
 
 #include <array>
@@ -22,8 +23,9 @@ class Shell {
         std::array<char, columns + 1> value{};
         Icon icon = Icon::none;
     };
-    constexpr Shell(Card card = {}, SystemControls *system = nullptr) noexcept
-        : card_(card), system_(system) {}
+    constexpr Shell(Card card = {}, SystemControls *system = nullptr,
+                    NetworkDiagnostics *network = nullptr) noexcept
+        : card_(card), system_(system), network_(network) {}
     const char *input() const noexcept { return input_.data(); }
     const char *submitted() const noexcept { return submitted_.data(); }
     int length() const noexcept { return length_; }
@@ -32,8 +34,11 @@ class Shell {
     ShellOutput output() const noexcept { return output_; }
     const auto &lines() const noexcept { return lines_; }
     const char *cwd() const noexcept { return cwd_.data(); }
-    bool paging() const noexcept { return paging_; }
+    bool paging() const noexcept { return paging_ || interface_page_; }
     void cancel_page() noexcept;
+    bool ping_pending() const noexcept { return ping_pending_; }
+    bool poll_network() noexcept;
+    void cancel_ping() noexcept;
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
     const Card::Path &edit_path() const noexcept { return edit_path_; }
     void cancel_remove() noexcept;
@@ -47,10 +52,10 @@ class Shell {
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
-    void reset() noexcept { *this = Shell{card_, system_}; }
+    void reset() noexcept { *this = Shell{card_, system_, network_}; }
 
     void show(ShellOutput output) noexcept {
-        paging_ = power_pending_ = false;
+        paging_ = power_pending_ = ping_pending_ = interface_page_ = false;
         search_.cancel();
         remove_path_ = {};
         submitted_ = {};
@@ -68,6 +73,7 @@ class Shell {
     void print(std::string_view text) noexcept;
     void fail(Card::Error error) noexcept;
     void search_page() noexcept;
+    void show_interfaces(std::size_t offset) noexcept;
     void show_hex(const Card::Path &, std::uint64_t offset) noexcept;
     void tail_file(const Card::Path &, std::uint64_t size) noexcept;
     void show_file(const Card::Path &, std::uint64_t offset, int rows, bool paginate) noexcept;
@@ -81,6 +87,12 @@ class Shell {
     std::array<Line, rows> lines_{};
     Card card_;
     SystemControls *system_;
+    NetworkDiagnostics *network_;
+    bool ping_pending_ = false, interface_page_ = false;
+    std::size_t interface_offset_ = 0;
+    IPv4 ping_target_{};
+    std::uint16_t ping_timeout_ = 750;
+    std::uint8_t ping_count_ = 1, ping_sent_ = 0, ping_received_ = 0;
     Card::Path cwd_{'/'}, page_path_{}, remove_path_{}, edit_path_{};
     bool remove_dir_ = false;
     std::uint64_t next_offset_ = 0;

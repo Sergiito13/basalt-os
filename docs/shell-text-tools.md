@@ -4,12 +4,17 @@ Comandos disponibles en Basalt Shell:
 
 ```text
 tail /sd/largo.txt
+hex /sd/readme.txt
 touch /sd/borrador.txt
 edit /sd/borrador.txt
 mkdir /sd/prueba
 rmdir /sd/prueba
 ```
 
+- **hex** muestra el offset, los bytes en hexadecimal y una vista ASCII.
+  Lee como máximo 20 bytes por página, incluso en archivos grandes o binarios.
+  **Enter** avanza y **Esc** vuelve al prompt sin cerrar la terminal. **Esc**
+  también cancela la lectura de `more`. Ninguno modifica archivos.
 - **tail** muestra las últimas seis filas. Lee hacia atrás desde el final, en
   bloques de hasta 96 bytes y con un límite de 4 KiB inspeccionados. Las líneas
   largas conservan su final y muestran una elipsis cuando se recortan.

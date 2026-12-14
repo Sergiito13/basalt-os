@@ -18,6 +18,7 @@ constexpr struct Command {
     {"cat", "cat ruta", "Lee un archivo de texto"},
     {"head", "head ruta", "Vista previa de un archivo"},
     {"more", "more ruta", "Lee por paginas; Enter avanza"},
+    {"hex", "hex ruta", "Inspecciona bytes en hexadecimal"},
     {"df", "df", "Espacio total y libre en /sd"},
     {"mkdir", "mkdir ruta", "Crea un directorio en /sd"},
     {"touch", "touch ruta", "Crea un archivo vacio en /sd"},
@@ -133,7 +134,7 @@ bool Shell::complete() noexcept {
         }
     } else {
         const bool reading = verb == "cat" || verb == "head" || verb == "more" ||
-                             verb == "tail" || verb == "edit";
+                             verb == "tail" || verb == "edit" || verb == "hex";
         if (!reading && verb != "cd" && verb != "ls" && verb != "rmdir") return false;
         if (verb == "ls" && starts_with(prefix, "-l ")) {
             start = full.find_first_not_of(' ', start + 3);
@@ -211,7 +212,8 @@ Shell::Result Shell::submit() noexcept {
     if (!length_) {
         if (searching()) { search_page(); return Result::redraw; }
         if (!paging_) return Result::unchanged;
-        show_file(page_path_, next_offset_, rows - 1, true);
+        if (hex_page_) show_hex(page_path_, next_offset_);
+        else show_file(page_path_, next_offset_, rows - 1, true);
         return Result::redraw;
     }
     std::string_view command(input(), length_);
@@ -261,6 +263,12 @@ Shell::Result Shell::submit() noexcept {
     return edit_path_[0] ? Result::open_editor : Result::redraw;
 }
 
+void Shell::cancel_page() noexcept {
+    clear();
+    output_ = ShellOutput::text;
+    print("Lectura cancelada");
+}
+
 void Shell::cancel_remove() noexcept {
     remove_path_ = {};
     input_ = {};
@@ -298,7 +306,7 @@ void Shell::fail(Card::Error error) noexcept {
 void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, bool paginate) noexcept {
     lines_ = {};
     output_ = ShellOutput::text;
-    paging_ = false;
+    paging_ = hex_page_ = false;
     Card::Path resolved;
     Card::Info info;
     const auto status = card_.locate(cwd_, path.data(), resolved, info);
@@ -338,7 +346,7 @@ void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, b
             paging_ = true;
             page_path_ = resolved;
             next_offset_ = offset;
-            lines_.back() = {"Enter: mas | comando: salir"};
+            lines_.back() = {"Enter: mas  ESC: cancelar"};
         } else if (limit == rows) {
             lines_.back() = {"... Salida truncada"};
         } else {
@@ -347,6 +355,49 @@ void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, b
     } else if (paginate) {
         lines_.back() = {"Fin del archivo"};
     }
+}
+
+void Shell::show_hex(const Card::Path &path, std::uint64_t offset) noexcept {
+    lines_ = {};
+    output_ = ShellOutput::text;
+    paging_ = hex_page_ = false;
+    Card::Path resolved;
+    Card::Info info;
+    const auto status = card_.locate(cwd_, path.data(), resolved, info);
+    if (status != Card::Error::none) return fail(status);
+    if (info.directory) return fail(Card::Error::is_directory);
+    if (offset >= info.bytes) return print(info.bytes ? "Fin del archivo" : "Archivo vacio");
+
+    constexpr std::size_t per_line = 4;
+    constexpr char digits[] = "0123456789ABCDEF";
+    static_assert(17 + 3 * per_line + per_line <= columns);
+    std::array<char, per_line * (rows - 1)> block{};
+    const auto amount = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), info.bytes - offset));
+    for (std::size_t read = 0; read < amount;) {
+        std::size_t count = 0;
+        const auto error = card_.read_block(resolved, offset + read, block.data() + read, amount - read, count);
+        if (error != Card::Error::none) return fail(error);
+        if (!count || count > amount - read) return fail(Card::Error::io);
+        read += count;
+    }
+
+    for (std::size_t start = 0; start < amount; start += per_line) {
+        auto &line = lines_[start / per_line].value;
+        const auto address = offset + start;
+        for (int i = 0; i < 16; ++i) line[i] = digits[(address >> (60 - 4 * i)) & 15];
+        const auto count = std::min(per_line, amount - start);
+        std::fill_n(line.begin() + 16, 1 + 3 * per_line, ' ');
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto byte = static_cast<unsigned char>(block[start + i]);
+            line[17 + 3 * i] = digits[byte >> 4];
+            line[18 + 3 * i] = digits[byte & 15];
+            line[17 + 3 * per_line + i] = byte >= 32 && byte < 127 ? static_cast<char>(byte) : '.';
+        }
+    }
+    next_offset_ = offset + amount;
+    paging_ = hex_page_ = next_offset_ < info.bytes;
+    page_path_ = resolved;
+    lines_.back() = paging_ ? Line{"Enter: mas  ESC: cancelar"} : Line{"Fin del archivo"};
 }
 
 void Shell::tail_file(const Card::Path &path, std::uint64_t size) noexcept {
@@ -588,7 +639,7 @@ void Shell::execute(std::string_view command) noexcept {
         }
         return;
     }
-    const bool reading = verb == "cat" || verb == "head" || verb == "more" || verb == "tail";
+    const bool reading = verb == "cat" || verb == "head" || verb == "more" || verb == "tail" || verb == "hex";
     if (verb != "ls" && !reading && verb != "cd") {
         output_ = ShellOutput::unknown;
         return;
@@ -619,6 +670,7 @@ void Shell::execute(std::string_view command) noexcept {
     if (reading) {
         if (info.directory) return fail(Card::Error::is_directory);
         if (verb == "tail") return tail_file(resolved, info.bytes);
+        if (verb == "hex") return show_hex(resolved, 0);
         if (verb == "cat" && info.bytes > Card::text_limit) return fail(Card::Error::too_large);
         return show_file(resolved, 0, verb == "cat" ? rows : rows - 1, verb == "more");
     }

@@ -33,6 +33,7 @@ class Shell {
     const auto &lines() const noexcept { return lines_; }
     const char *cwd() const noexcept { return cwd_.data(); }
     bool paging() const noexcept { return paging_; }
+    void cancel_page() noexcept;
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
     const Card::Path &edit_path() const noexcept { return edit_path_; }
     void cancel_remove() noexcept;
@@ -67,6 +68,7 @@ class Shell {
     void print(std::string_view text) noexcept;
     void fail(Card::Error error) noexcept;
     void search_page() noexcept;
+    void show_hex(const Card::Path &, std::uint64_t offset) noexcept;
     void tail_file(const Card::Path &, std::uint64_t size) noexcept;
     void show_file(const Card::Path &, std::uint64_t offset, int rows, bool paginate) noexcept;
     void execute(std::string_view command) noexcept;
@@ -82,7 +84,7 @@ class Shell {
     Card::Path cwd_{'/'}, page_path_{}, remove_path_{}, edit_path_{};
     bool remove_dir_ = false;
     std::uint64_t next_offset_ = 0;
-    bool paging_ = false, power_pending_ = false;
+    bool paging_ = false, hex_page_ = false, power_pending_ = false;
     ShellSearch search_{};
 };
 

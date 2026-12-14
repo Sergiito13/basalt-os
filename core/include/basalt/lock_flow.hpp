@@ -29,7 +29,7 @@ class LockInput {
 };
 
 enum class LockScreen { lock, menu, unavailable, terminal };
-enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear };
+enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab };
 
 class LockFlow {
   public:

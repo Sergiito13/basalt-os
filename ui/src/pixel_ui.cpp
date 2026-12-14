@@ -619,9 +619,12 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 62, 27, "help", accent);
         text(row, 86, 27, "' para ver los comandos.", gray);
     }
-    const auto prompt = [&](int y, const char* value) {
+    const auto prompt = [&](int y, std::string_view value) {
         text(row, 8, y, "bs>", accent);
-        text(row, 32, y, value, white);
+        if (row.y < y || row.y >= y + 7) return;
+        const auto visible = value.substr(0, Shell::visible_input);
+        for (std::size_t i = 0; i < visible.size(); ++i)
+            draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], white);
     };
     if (*session.submitted()) prompt(37, session.submitted());
     switch (output) {
@@ -654,11 +657,12 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 8, 57, "cd ruta     Cambia directorio", white);
         text(row, 8, 66, "ls o ls ruta: lista directorio", white);
         text(row, 8, 75, "cat ruta    Lee texto", white);
-        text(row, 8, 84, "Arriba/Abajo: historial", white);
-        text(row, 8, 93, "clear: limpiar    exit: salir", white);
+        text(row, 8, 84, "Tab: completar  Flechas: editar", white);
+        text(row, 8, 93, "help comando  history  clear  exit", white);
         break;
     case ShellOutput::commands:
-        text(row, 8, 48, "help  pwd  cd  ls  cat  clear  exit", white);
+        text(row, 8, 48, "help  pwd  cd  ls  cat", white);
+        text(row, 8, 56, "history  clear  exit", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
@@ -666,8 +670,11 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
     default: break;
     }
     const int top = terminal_layout::prompt_top(output);
-    prompt(top, session.input());
-    row.fill(32 + 6 * session.length(), top, 5, 8, accent);
+    prompt(top, session.input() + session.first_visible());
+    if (session.first_visible()) text(row, 26, top, "<", accent);
+    const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
+    if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, accent);
+    else row.fill(cursor_x, top + 7, 5, 1, accent);
 }
 
 void menu_screen(const Row& row, const UiState& state, int selection) noexcept {

@@ -35,6 +35,13 @@ int main() {
         if (y < 37 || y >= 45) CHECK(row(before, y) == row(state, y));
         else CHECK(row(state, y)[228] == orange);
     }
+    CHECK(shell.first_visible() == Shell::capacity - Shell::visible_input);
+    for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::left));
+    CHECK(shell.first_visible() == 0 && !flow.press(LockKey::left));
+    CHECK(!flow.press(LockKey::backspace) && !flow.type(u'y'));
+    CHECK(row(state, 44)[32] == orange);
+    for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::right));
+    CHECK(!flow.press(LockKey::right));
     CHECK(flow.press(LockKey::backspace) && shell.length() == Shell::capacity - 1);
     CHECK(flow.press(LockKey::clear) && shell.length() == 0);
     const auto run = [&](std::u16string_view command) {
@@ -95,6 +102,30 @@ int main() {
           == Card::Error::too_long && !entry);
     CHECK(run(u"ls; exit") && shell.output() == ShellOutput::unknown);
     CHECK(run(u"help") && shell.output() == ShellOutput::help);
+    CHECK(run(u"help cat") && line() == "cat ruta");
+    CHECK(run(u"help potato") && shell.output() == ShellOutput::error);
+    CHECK(run(u"history") && line(5) == "history");
+    CHECK(run(u"cat \"/sd/docs/Mis notas.txt\"") && line() == "Notas de prueba.");
+    CHECK(run(u"cat \"/sd/docs/Mis notas.txt") && shell.output() == ShellOutput::error);
+    CHECK(run(u"cat \"/sd/docs/\" \"Mis notas.txt\"") && shell.output() == ShellOutput::error);
+    for (auto ch : std::u16string_view(u"at /sd/docs/M")) CHECK(flow.type(ch));
+    while (flow.press(LockKey::left)) {}
+    CHECK(flow.type(u'c') && !flow.press(LockKey::tab));
+    while (flow.press(LockKey::right)) {}
+    CHECK(flow.press(LockKey::tab));
+    CHECK(std::string_view(shell.input()) == "cat \"/sd/docs/Mis notas.txt\"");
+    CHECK(flow.press(LockKey::enter) && line() == "Notas de prueba.");
+    CHECK(flow.type(u'l') && flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls ");
+    CHECK(flow.type(u'/') && flow.press(LockKey::tab));
+    CHECK(std::string_view(shell.input()) == "ls /sd/");
+    CHECK(flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls /sd/docs/");
+    CHECK(flow.press(LockKey::enter) && shell.output() == ShellOutput::listing);
+    CHECK(flow.type(u'c') && !flow.press(LockKey::tab));
+    CHECK(flow.type(u'x') && flow.press(LockKey::left));
+    CHECK(flow.press(LockKey::up) && flow.press(LockKey::down));
+    CHECK(shell.cursor() == 1 && std::string_view(shell.input()) == "cx");
+    CHECK(flow.press(LockKey::backspace) && std::string_view(shell.input()) == "x");
+    CHECK(flow.press(LockKey::right) && flow.press(LockKey::backspace) && !shell.length());
     CHECK(run(u"clear") && shell.output() == ShellOutput::cleared);
     CHECK(row(state, 20)[32] == orange);
     CHECK(flow.press(LockKey::commands) && shell.output() == ShellOutput::commands);

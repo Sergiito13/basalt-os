@@ -26,6 +26,7 @@ std::optional<LockKey> lock_key(WPARAM key) noexcept {
     case VK_F1: return LockKey::help;
     case VK_F2: return LockKey::commands;
     case VK_F3: return LockKey::clear;
+    case VK_TAB: return LockKey::tab;
     case VK_BACK:
         return LockKey::backspace;
     case VK_RETURN:
@@ -283,7 +284,10 @@ class Preview {
             return;
         }
         if (const auto action = lock_key(key); action && flow_.press(*action)) {
-            refresh(window, key == VK_BACK);
+            const bool editing = flow_.screen() == LockScreen::terminal &&
+                                 (key == VK_BACK || key == VK_LEFT || key == VK_RIGHT ||
+                                  key == VK_UP || key == VK_DOWN || key == VK_TAB);
+            refresh(window, key == VK_BACK || editing);
         }
     }
 

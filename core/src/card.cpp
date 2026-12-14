@@ -19,6 +19,7 @@ constexpr Card::Entry entries[] = {
     {"/sd/grande.txt", oversized.data()},
     {"/sd/docs/nota.txt", "Hola desde Basalt."},
     {"/sd/docs/vacio", nullptr},
+    {"/sd/docs/Mis notas.txt", "Notas de prueba."},
 };
 
 static_assert([] {

@@ -78,6 +78,9 @@ bool LockFlow::press(LockKey key) noexcept {
         switch (key) {
         case LockKey::up: return shell_.recall(true);
         case LockKey::down: return shell_.recall(false);
+        case LockKey::left: return shell_.move(false);
+        case LockKey::right: return shell_.move(true);
+        case LockKey::tab: return shell_.complete();
         case LockKey::backspace: return shell_.backspace();
         case LockKey::help: shell_.show(ShellOutput::help); return true;
         case LockKey::commands: shell_.show(ShellOutput::commands); return true;
@@ -122,6 +125,7 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockKey::help:
     case LockKey::commands:
     case LockKey::clear:
+    case LockKey::tab:
         break;
     }
     return previous != selection_;

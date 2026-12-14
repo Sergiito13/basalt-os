@@ -46,10 +46,15 @@ See the [architecture](docs/architecture.md) and [roadmap](ROADMAP.md).
 ## Basalt Shell v0.1.0
 
 Open Terminal with Enter in the launcher. Type a lowercase command and press Enter.
-The display keeps the most recent result and accepts up to 32 printable ASCII
-characters per line. Backspace edits the input.
+The display keeps the most recent result and accepts up to 56 printable ASCII
+characters per line. Left, Right and Backspace edit at the cursor. Long commands
+scroll horizontally without changing the layout.
 
-- `help` or F1 shows usage. F2 lists commands.
+- `help` or F1 shows usage. `help COMMAND` explains one command. F2 lists commands.
+- Tab completes a unique command or path at the end of the line, leaving
+  ambiguous prefixes untouched. Use double quotes for names with spaces,
+  e.g. `cat "/sd/docs/Mis notas.txt"`.
+- `history` lists recent commands; press Up to reach older entries.
 - `pwd` prints the current directory. `cd PATH` changes it.
 - `ls` lists the current directory. `ls PATH` lists another directory.
 - `cat PATH` reads a text file. Names are case-sensitive.

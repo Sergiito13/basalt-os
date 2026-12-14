@@ -24,6 +24,11 @@ constexpr struct Command {
     {"cp", "cp origen destino", "Copia sin sobrescribir"},
     {"mv", "mv origen destino", "Mueve sin sobrescribir"},
     {"rm", "rm ruta", "Borra un archivo con permiso"},
+    {"status", "status", "Bateria, memoria y SD"},
+    {"brightness", "brightness [10-100]", "Consulta o cambia el brillo"},
+    {"open", "open archivos", "Abre Archivos"},
+    {"lock", "lock", "Bloquea la pantalla"},
+    {"poweroff", "poweroff", "Apaga tras confirmacion"},
     {"exit", "exit", "Vuelve al menu"},
 };
 
@@ -100,7 +105,7 @@ bool Shell::move(bool right) noexcept {
 }
 
 bool Shell::complete() noexcept {
-    if (confirming_remove() || cursor_ != length_) return false;
+    if (confirming_remove() || confirming_poweroff() || cursor_ != length_) return false;
     const auto full = std::string_view(input(), length_);
     const auto first = full.find_first_not_of(' ');
     if (first == full.npos) return false;
@@ -182,7 +187,7 @@ void Shell::clear() noexcept {
 }
 
 bool Shell::recall(bool older) noexcept {
-    if (confirming_remove()) return false;
+    if (confirming_remove() || confirming_poweroff()) return false;
     if (older ? offset_ == count_ : offset_ == 0) return false;
     if (!offset_) { draft_ = input_; draft_cursor_ = cursor_; }
     offset_ += older ? 1 : -1;
@@ -216,7 +221,19 @@ Shell::Result Shell::submit() noexcept {
         }
         return Result::redraw;
     }
+    if (confirming_poweroff()) {
+        const bool confirmed = command == "si";
+        cancel_poweroff();
+        return confirmed ? Result::power_off : Result::redraw;
+    }
     if (command == "exit") return Result::exit;
+    if (command == "lock") return Result::lock;
+    if (command == "open archivos") {
+        input_ = {};
+        length_ = cursor_ = first_visible_ = offset_ = 0;
+        show(ShellOutput::cleared);
+        return Result::open_files;
+    }
     if (!command.empty()) {
         for (int i = history_limit - 1; i > 0; --i) history_[i] = history_[i - 1];
         history_[0] = input_;
@@ -238,6 +255,12 @@ void Shell::cancel_remove() noexcept {
     lines_ = {};
     output_ = ShellOutput::text;
     print("Borrado cancelado");
+}
+
+void Shell::cancel_poweroff() noexcept {
+    clear();
+    output_ = ShellOutput::text;
+    print("Apagado cancelado");
 }
 
 void Shell::print(std::string_view text) noexcept {
@@ -317,6 +340,52 @@ void Shell::execute(std::string_view command) noexcept {
     if (command == "help") { output_ = ShellOutput::help; return; }
     output_ = ShellOutput::text;
     if (command == "pwd") return print(cwd());
+    if (command == "poweroff") {
+        power_pending_ = true;
+        return print("Apagar Basalt OS?\nEscribe si y pulsa Enter\nESC: cancelar");
+    }
+    if (command == "status") {
+        if (system_ && system_->simulated) {
+            lines_[0] = {"SIMULADOR - datos de ejemplo"};
+            lines_[1] = {"Bateria: 92%"};
+            lines_[2] = {"RAM libre: 128 KiB"};
+        } else {
+            lines_[0] = {"Basalt OS"};
+            lines_[1] = {"Bateria: no disponible"};
+            lines_[2] = {"RAM: no disponible"};
+        }
+        Card::Space info;
+        if (card_.space(info) == Card::Error::none)
+            std::snprintf(lines_[3].value.data(), columns + 1, "SD libre: %llu B",
+                          static_cast<unsigned long long>(info.free));
+        else lines_[3] = {"SD: no disponible"};
+        if (system_)
+            std::snprintf(lines_[4].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
+        return;
+    }
+    if (command == "brightness" || starts_with(command, "brightness ")) {
+        if (!system_) {
+            output_ = ShellOutput::error;
+            return print("Control de brillo no disponible");
+        }
+        if (command != "brightness") {
+            auto value = command.substr(10);
+            while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
+            int level = 0;
+            bool valid = !value.empty() && value.size() <= 3;
+            for (char ch : value) {
+                if (!valid || ch < '0' || ch > '9') { valid = false; break; }
+                level = level * 10 + ch - '0';
+            }
+            if (!valid || level < 10 || level > 100) {
+                output_ = ShellOutput::error;
+                return print("Usa brillo de 10 a 100");
+            }
+            system_->brightness = level;
+        }
+        std::snprintf(lines_[0].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
+        return;
+    }
     if (command == "df" || command == "df /sd") {
         Card::Space info;
         const auto status = card_.space(info);

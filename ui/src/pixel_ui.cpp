@@ -665,6 +665,8 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 8, 56, "history  clear  exit", white);
         text(row, 8, 64, "ls -l  head  more  df", white);
         text(row, 8, 72, "mkdir  touch  cp  mv  rm", white);
+        text(row, 8, 80, "status  brightness  lock", white);
+        text(row, 8, 88, "open archivos  poweroff", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
@@ -677,6 +679,41 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
     const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
     if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, accent);
     else row.fill(cursor_x, top + 7, 5, 1, accent);
+}
+
+void files_screen(const Row& row, const UiState& state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *files = state.files;
+    if (!files) return;
+    text(row, 8, 19, "Archivos", accent);
+    text(row, 8, 30, files->path(), white);
+    if (files->error() != Card::Error::none) {
+        using Error = Card::Error;
+        const auto error = files->error();
+        text(row, 8, 54, error == Error::missing ? "Sin tarjeta SD"
+                       : error == Error::binary ? "Archivo no es texto legible"
+                       : "No se puede leer esta ruta", accent);
+    } else if (files->reading()) {
+        text(row, 8, 45, files->selected_name(), accent);
+        int y = 55;
+        for (const auto& line : files->preview()) {
+            text(row, 8, y, line.data(), white);
+            y += 11;
+        }
+    } else if (files->empty()) {
+        text(row, 8, 54, "Directorio vacio", gray);
+    } else {
+        for (int i = 0; i < FileBrowser::rows; ++i) {
+            const auto& line = files->lines()[i];
+            if (!line.name[0]) break;
+            const int y = 44 + i * 11;
+            if (i == files->selected()) outline(row, {5, y - 2, 235, y + 9}, accent);
+            text(row, 10, y, line.directory ? "/" : " ", gray);
+            text(row, 22, y, line.name.data(), white);
+        }
+    }
+    row.fill(4, 119, 232, 1, white);
+    description(row, 8, 125, "ENTER Abrir   BACK Subir   ESC Volver", white);
 }
 
 void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
@@ -735,11 +772,21 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         terminal_screen(row, state.terminal ? *state.terminal : welcome);
         break;
     }
+    case Screen::files: files_screen(row, state); break;
+    case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
     case Screen::unavailable:
         unavailable_screen(row, state, std::clamp(state.selection, 0, last_category));
         break;
+    }
+    if (state.brightness >= 100) return;
+    const auto level = static_cast<unsigned>(std::clamp(state.brightness, 10, 100));
+    // Scale only the row already being rendered; no extra framebuffer or timer.
+    for (int x = 0; x < screen_width; ++x) {
+        const unsigned color = out[x];
+        out[x] = static_cast<std::uint16_t>((((color >> 11) * level / 100) << 11) |
+                 ((((color >> 5) & 63) * level / 100) << 5) | ((color & 31) * level / 100));
     }
 }
 

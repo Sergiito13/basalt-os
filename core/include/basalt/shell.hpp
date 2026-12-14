@@ -6,6 +6,11 @@
 
 namespace basalt {
 
+struct SystemControls {
+    int brightness = 100;
+    bool simulated = false;
+};
+
 enum class ShellOutput { welcome, cleared, listing, help, commands, unknown, text, error };
 
 class Shell {
@@ -16,7 +21,8 @@ class Shell {
         std::array<char, columns + 1> value{};
         Icon icon = Icon::none;
     };
-    constexpr Shell(Card card = {}) noexcept : card_(card) {}
+    constexpr Shell(Card card = {}, SystemControls *system = nullptr) noexcept
+        : card_(card), system_(system) {}
     const char *input() const noexcept { return input_.data(); }
     const char *submitted() const noexcept { return submitted_.data(); }
     int length() const noexcept { return length_; }
@@ -28,16 +34,18 @@ class Shell {
     bool paging() const noexcept { return paging_; }
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
     void cancel_remove() noexcept;
+    bool confirming_poweroff() const noexcept { return power_pending_; }
+    void cancel_poweroff() noexcept;
 
     bool type(char16_t ch) noexcept;
     bool backspace() noexcept;
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
-    void reset() noexcept { *this = Shell{card_}; }
+    void reset() noexcept { *this = Shell{card_, system_}; }
 
     void show(ShellOutput output) noexcept {
-        paging_ = false;
+        paging_ = power_pending_ = false;
         remove_path_ = {};
         submitted_ = {};
         lines_ = {};
@@ -46,7 +54,7 @@ class Shell {
 
     void clear() noexcept;
     bool recall(bool older) noexcept;
-    enum class Result { unchanged, redraw, exit };
+    enum class Result { unchanged, redraw, exit, lock, open_files, power_off };
     Result submit() noexcept;
 
   private:
@@ -63,9 +71,10 @@ class Shell {
     ShellOutput output_ = ShellOutput::welcome;
     std::array<Line, rows> lines_{};
     Card card_;
+    SystemControls *system_;
     Card::Path cwd_{'/'}, page_path_{}, remove_path_{};
     std::uint64_t next_offset_ = 0;
-    bool paging_ = false;
+    bool paging_ = false, power_pending_ = false;
 };
 
 } // namespace basalt

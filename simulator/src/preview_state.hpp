@@ -29,6 +29,14 @@ inline UiState ui_state(const LockFlow &flow) noexcept {
         state.screen = Screen::terminal;
         state.terminal = &flow.shell();
         break;
+    case LockScreen::files:
+        state.screen = Screen::files;
+        state.files = &flow.files();
+        state.menu_demo_status = true;
+        break;
+    case LockScreen::powered_off:
+        state.screen = Screen::powered_off;
+        break;
     case LockScreen::lock:
         state.screen = Screen::lock;
         break;
@@ -40,6 +48,7 @@ inline UiState ui_state(const LockFlow &flow) noexcept {
         state.screen = Screen::unavailable;
         break;
     }
+    state.brightness = flow.brightness();
     state.selection = flow.selection();
     state.password_length = flow.password_length();
     state.invalid = flow.invalid();

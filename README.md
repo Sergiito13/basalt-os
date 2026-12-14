@@ -92,3 +92,5 @@ Use `ls -l` for sizes, `head` for a preview, `more` + Enter to page through a
 text file and `df` for storage space. See [read-only microSD](docs/shell-read-only-sd.md)
 for the Cardputer ADV serial diagnostic and its limitations. The Windows preview
 can also use [file commands](docs/shell-file-operations.md) on its simulated card.
+See [system controls](docs/shell-system-controls.md) for brightness, status,
+the Archivos browser, locking and shutdown.

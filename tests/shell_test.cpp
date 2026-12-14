@@ -115,7 +115,8 @@ int main() {
     CHECK(flow.press(LockKey::tab));
     CHECK(std::string_view(shell.input()) == "cat \"/sd/docs/Mis notas.txt\"");
     CHECK(flow.press(LockKey::enter) && line() == "Notas de prueba.");
-    CHECK(flow.type(u'l') && flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls ");
+    CHECK(flow.type(u'l') && !flow.press(LockKey::tab)); // ls and lock share the prefix.
+    CHECK(flow.type(u's') && flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls ");
     CHECK(flow.type(u'/') && flow.press(LockKey::tab));
     CHECK(std::string_view(shell.input()) == "ls /sd/");
     CHECK(flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls /sd/docs/");
@@ -137,7 +138,8 @@ int main() {
     CHECK(run(u"exit") && flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     for (int i = 1; i < 8; ++i) {
         CHECK(flow.press(LockKey::down) && flow.press(LockKey::enter));
-        CHECK(flow.screen() == LockScreen::unavailable && flow.press(LockKey::escape));
+        CHECK(flow.screen() == (i == 1 ? LockScreen::files : LockScreen::unavailable));
+        CHECK(flow.press(LockKey::escape));
         CHECK(flow.selection() == i);
     }
 }

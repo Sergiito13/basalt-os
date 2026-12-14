@@ -56,7 +56,28 @@ bool LockFlow::type(char16_t character) noexcept {
     return true;
 }
 
+void LockFlow::power_off() noexcept {
+    input_.clear();
+    shell_.reset();
+    files_.close();
+    screen_ = LockScreen::powered_off;
+}
+
 bool LockFlow::press(LockKey key) noexcept {
+    if (screen_ == LockScreen::powered_off) return false;
+    if (screen_ == LockScreen::files) {
+        switch (key) {
+        case LockKey::up: return files_.move(false);
+        case LockKey::down: return files_.move(true);
+        case LockKey::enter: return files_.enter();
+        case LockKey::backspace: return files_.back();
+        case LockKey::escape:
+            files_.close();
+            screen_ = file_return_;
+            return true;
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::lock) {
         if (key == LockKey::backspace) {
             return input_.backspace();
@@ -87,10 +108,28 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::clear: shell_.clear(); return true;
         case LockKey::enter: {
             const auto result = shell_.submit();
+            if (result == Shell::Result::power_off) { power_off(); return true; }
+            if (result == Shell::Result::lock) {
+                shell_.reset();
+                input_.clear();
+                invalid_ = false;
+                screen_ = LockScreen::lock;
+                return true;
+            }
+            if (result == Shell::Result::open_files) {
+                file_return_ = LockScreen::terminal;
+                files_.open();
+                screen_ = LockScreen::files;
+                return true;
+            }
             if (result != Shell::Result::exit) return result == Shell::Result::redraw;
             break;
         }
         case LockKey::escape:
+            if (shell_.confirming_poweroff()) {
+                shell_.cancel_poweroff();
+                return true;
+            }
             if (shell_.confirming_remove()) {
                 shell_.cancel_remove();
                 return true;
@@ -115,7 +154,13 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
-        screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
+        if (selection_ == 1) {
+            file_return_ = LockScreen::menu;
+            files_.open();
+            screen_ = LockScreen::files;
+        } else {
+            screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
+        }
         return true;
     case LockKey::left:
     case LockKey::right:

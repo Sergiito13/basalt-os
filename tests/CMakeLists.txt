@@ -22,6 +22,10 @@ target_link_libraries(basalt_lock_flow_test PRIVATE basalt_core)
 add_test(NAME core.lock_flow COMMAND basalt_lock_flow_test)
 
 if(TARGET basalt_pixel_ui)
+    add_executable(basalt_system_controls_test system_controls_test.cpp)
+    target_link_libraries(basalt_system_controls_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME ui.system_controls COMMAND basalt_system_controls_test)
+
     add_executable(basalt_shell_test shell_test.cpp)
     target_include_directories(basalt_shell_test PRIVATE ../simulator/src)
     target_link_libraries(basalt_shell_test PRIVATE basalt_pixel_ui)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/shell.hpp"
+#include "basalt/file_browser.hpp"
 
 #include <cstdint>
 
@@ -8,7 +9,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal };
+enum class Screen { lock, menu, unavailable, terminal, files, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -16,7 +17,7 @@ constexpr int prompt_top(ShellOutput output) noexcept {
     case ShellOutput::welcome: return 37;
     case ShellOutput::cleared: return 20;
     case ShellOutput::unknown: return 76;
-    case ShellOutput::commands: return 84;
+    case ShellOutput::commands: return 101;
     case ShellOutput::listing:
     case ShellOutput::text:
     case ShellOutput::error: return 104;
@@ -62,6 +63,8 @@ struct UiState {
     LockOverlay overlay = LockOverlay::none;
     bool menu_demo_status = false;
     const Shell *terminal = nullptr;
+    const FileBrowser *files = nullptr;
+    int brightness = 100;
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;

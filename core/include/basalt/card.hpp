@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace basalt {
@@ -15,7 +17,32 @@ class Card {
         bool directory() const noexcept { return !data; }
         const char *name() const noexcept;
     };
-    enum class Error { none, missing, absent, not_directory, is_directory, invalid, too_long, too_large };
+    enum class Error {
+        none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary
+    };
+    using Path = std::array<char, path_limit + 1>;
+    struct Info { bool directory = false; std::uint64_t bytes = 0; };
+    struct Space { std::uint64_t total = 0, free = 0; };
+    using Visit = bool (*)(void *, std::string_view, Info) noexcept;
+    // A provider receives normalized absolute paths rooted at /sd. It outlives Card and Shell.
+    // Indexing, opening for write and formatting are not part of this interface.
+    class Provider {
+      public:
+        virtual bool mounted() const noexcept = 0;
+        virtual Error stat(const char *, Info &) const noexcept = 0;
+        virtual Error list(const char *, Visit, void *) const noexcept = 0;
+        virtual Error read(const char *, std::uint64_t, char *, std::size_t,
+                           std::size_t &) const noexcept = 0;
+        virtual Error space(Space &) const noexcept = 0;
+      protected:
+        ~Provider() = default;
+    };
+
+    constexpr explicit Card(const Provider &provider) noexcept : provider_(&provider) {}
+    Error locate(const Path &cwd, std::string_view path, Path &result, Info &info) const noexcept;
+    Error list(const Path &, Visit, void *) const noexcept;
+    Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
+    Error space(Space &) const noexcept;
 
     constexpr Card(bool present = true) noexcept : present_(present) {}
     const Entry &root() const noexcept;
@@ -24,7 +51,10 @@ class Card {
     Error read(const Entry &file, std::string_view &text) const noexcept;
 
   private:
-    bool present_;
+    bool available() const noexcept { return provider_ ? provider_->mounted() : present_; }
+    Error stat(const Path &, Info &) const noexcept;
+    const Provider *provider_ = nullptr;
+    bool present_ = true;
 };
 
 } // namespace basalt

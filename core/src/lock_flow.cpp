@@ -93,7 +93,7 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::escape: break;
         default: return false;
         }
-        shell_ = {};
+        shell_.reset();
         screen_ = LockScreen::menu;
         return true;
     }

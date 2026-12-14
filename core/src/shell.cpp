@@ -1,6 +1,7 @@
 #include "basalt/shell.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace basalt {
@@ -12,9 +13,12 @@ constexpr struct Command {
     {"clear", "clear", "Limpia la pantalla"},
     {"history", "history", "Muestra comandos recientes"},
     {"pwd", "pwd", "Muestra la ruta actual"},
-    {"ls", "ls [ruta]", "Lista un directorio"},
+    {"ls", "ls [-l] [ruta]", "Lista un directorio"},
     {"cd", "cd ruta", "Cambia de directorio"},
     {"cat", "cat ruta", "Lee un archivo de texto"},
+    {"head", "head ruta", "Vista previa de un archivo"},
+    {"more", "more ruta", "Lee por paginas; Enter avanza"},
+    {"df", "df", "Espacio total y libre en /sd"},
     {"exit", "exit", "Vuelve al menu"},
 };
 
@@ -32,6 +36,8 @@ const char *message(Card::Error error) noexcept {
     case Error::invalid: return "Ruta no valida";
     case Error::too_long: return "Ruta demasiado larga";
     case Error::too_large: return "Archivo demasiado grande";
+    case Error::io: return "Error de lectura de la SD";
+    case Error::binary: return "Archivo no es texto legible";
     case Error::none: return "";
     }
     return "";
@@ -78,6 +84,7 @@ bool Shell::complete() noexcept {
     if (start == full.npos) start = full.size();
     auto prefix = full.substr(start);
     std::string_view match, directory;
+    std::array<char, Card::name_limit + 1> found{};
     bool quote = false, descend = false;
     const auto verb = space == full.npos ? std::string_view{} : full.substr(first, space - first);
     if (verb.empty() || verb == "help") {
@@ -87,7 +94,13 @@ bool Shell::complete() noexcept {
             match = command.name;
         }
     } else {
-        if (verb != "cd" && verb != "ls" && verb != "cat") return false;
+        const bool reading = verb == "cat" || verb == "head" || verb == "more";
+        if (!reading && verb != "cd" && verb != "ls") return false;
+        if (verb == "ls" && starts_with(prefix, "-l ")) {
+            start = full.find_first_not_of(' ', start + 3);
+            if (start == full.npos) start = full.size();
+            prefix = full.substr(start);
+        }
         quote = !prefix.empty() && prefix.front() == '"';
         if (quote) prefix.remove_prefix(1);
         if (prefix.find('"') != prefix.npos) return false;
@@ -96,17 +109,29 @@ bool Shell::complete() noexcept {
             directory = prefix.substr(0, slash + 1);
             prefix.remove_prefix(slash + 1);
         }
-        const Card::Entry *parent = &cwd();
-        if (!directory.empty() && card_.resolve(cwd(), directory, parent) != Card::Error::none)
+        Card::Path parent;
+        Card::Info info;
+        if (card_.locate(cwd_, directory.empty() ? "." : directory, parent, info) != Card::Error::none)
             return false;
-        for (std::size_t i = 0; const auto entry = card_.child(*parent, i); ++i) {
-            if (verb != "cat" && !entry->directory()) continue;
-            const std::string_view name(entry->name());
-            if (!starts_with(name, prefix)) continue;
-            if (!match.empty()) return false;
-            match = name;
-            descend = entry->directory();
-        }
+        struct Search {
+            std::string_view prefix;
+            decltype(found) &found_name;
+            bool directories_only, matched = false, ambiguous = false, directory = false;
+        } search{prefix, found, !reading};
+        const auto visit = [](void *context, std::string_view name, Card::Info entry) noexcept {
+            auto &state = *static_cast<Search *>(context);
+            if ((state.directories_only && !entry.directory) ||
+                name.size() > Card::name_limit || !starts_with(name, state.prefix)) return true;
+            if (state.matched) { state.ambiguous = true; return false; }
+            name.copy(state.found_name.data(), name.size());
+            state.matched = true;
+            state.directory = entry.directory;
+            return true;
+        };
+        if (card_.list(parent, visit, &search) != Card::Error::none || search.ambiguous)
+            return false;
+        match = found.data();
+        descend = search.directory;
         quote = quote || directory.find(' ') != directory.npos || match.find(' ') != match.npos;
     }
     if (match.empty()) return false;
@@ -143,7 +168,11 @@ bool Shell::recall(bool older) noexcept {
 }
 
 Shell::Result Shell::submit() noexcept {
-    if (!length_) return Result::unchanged;
+    if (!length_) {
+        if (!paging_) return Result::unchanged;
+        show_file(page_path_, next_offset_, rows - 1, true);
+        return Result::redraw;
+    }
     std::string_view command(input(), length_);
     while (!command.empty() && command.front() == ' ') command.remove_prefix(1);
     while (!command.empty() && command.back() == ' ') command.remove_suffix(1);
@@ -154,6 +183,7 @@ Shell::Result Shell::submit() noexcept {
         if (count_ < history_limit) ++count_;
         submitted_ = input_;
         lines_ = {};
+        paging_ = false;
         execute(command);
     }
     input_ = {};
@@ -172,11 +202,82 @@ void Shell::print(std::string_view text) noexcept {
     if (!text.empty()) lines_.back() = {"... Salida truncada"};
 }
 
+void Shell::fail(Card::Error error) noexcept {
+    lines_ = {};
+    paging_ = false;
+    output_ = ShellOutput::error;
+    print(message(error));
+}
+
+void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, bool paginate) noexcept {
+    lines_ = {};
+    output_ = ShellOutput::text;
+    paging_ = false;
+    Card::Path resolved;
+    Card::Info info;
+    const auto status = card_.locate(cwd_, path.data(), resolved, info);
+    if (status != Card::Error::none) return fail(status);
+    if (info.directory) return fail(Card::Error::is_directory);
+    if (offset >= info.bytes) {
+        print(info.bytes ? "Fin del archivo" : "Archivo vacio");
+        return;
+    }
+    const auto cutoff = offset + std::min<std::uint64_t>(512, info.bytes - offset);
+    std::array<char, 96> block{};
+    int line = 0, col = 0;
+    while (line < limit && offset < cutoff) {
+        std::size_t size = 0;
+        const auto amount = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), cutoff - offset));
+        const auto status = card_.read_block(resolved, offset, block.data(), amount, size);
+        if (status != Card::Error::none) return fail(status);
+        if (!size || size > amount) return fail(Card::Error::io);
+        for (std::size_t i = 0; i < size && line < limit;) {
+            const auto ch = static_cast<unsigned char>(block[i]);
+            if (ch == '\n') { ++line; col = 0; }
+            else if (ch != '\r') {
+                if (ch < 32 && ch != '\t') return fail(Card::Error::binary);
+                if (col == columns) {
+                    ++line;
+                    col = 0;
+                    if (line == limit) break;
+                }
+                lines_[line].value[col++] = ch == '\t' ? ' ' : ch < 127 ? static_cast<char>(ch) : '?';
+            }
+            ++i;
+            ++offset;
+        }
+    }
+    if (offset < info.bytes) {
+        if (paginate) {
+            paging_ = true;
+            page_path_ = resolved;
+            next_offset_ = offset;
+            lines_.back() = {"Enter: mas | comando: salir"};
+        } else if (limit == rows) {
+            lines_.back() = {"... Salida truncada"};
+        } else {
+            lines_.back() = {"... Usa more para seguir"};
+        }
+    } else if (paginate) {
+        lines_.back() = {"Fin del archivo"};
+    }
+}
+
 void Shell::execute(std::string_view command) noexcept {
     if (command == "clear") return clear();
     if (command == "help") { output_ = ShellOutput::help; return; }
     output_ = ShellOutput::text;
-    if (command == "pwd") return print(cwd().path);
+    if (command == "pwd") return print(cwd());
+    if (command == "df" || command == "df /sd") {
+        Card::Space info;
+        const auto status = card_.space(info);
+        if (status != Card::Error::none) return fail(status);
+        std::snprintf(lines_[0].value.data(), columns + 1, "Total: %llu B",
+                      static_cast<unsigned long long>(info.total));
+        std::snprintf(lines_[1].value.data(), columns + 1, "Libre: %llu B",
+                      static_cast<unsigned long long>(info.free));
+        return;
+    }
 
     const auto space = command.find(' ');
     const auto verb = command.substr(0, space);
@@ -207,12 +308,18 @@ void Shell::execute(std::string_view command) noexcept {
         }
         return;
     }
-    if (verb != "ls" && verb != "cat" && verb != "cd") {
+    const bool reading = verb == "cat" || verb == "head" || verb == "more";
+    if (verb != "ls" && !reading && verb != "cd") {
         output_ = ShellOutput::unknown;
         return;
     }
     auto path = command.substr(verb.size());
     while (!path.empty() && path.front() == ' ') path.remove_prefix(1);
+    const bool long_list = verb == "ls" && (path == "-l" || starts_with(path, "-l "));
+    if (long_list) {
+        path.remove_prefix(2);
+        while (!path.empty() && path.front() == ' ') path.remove_prefix(1);
+    }
     if (path.empty() && verb == "ls") path = ".";
     if (!path.empty() && path.front() == '"' && path.size() >= 2 && path.back() == '"') {
         path.remove_prefix(1);
@@ -225,33 +332,43 @@ void Shell::execute(std::string_view command) noexcept {
         output_ = ShellOutput::error;
         return print("Usa una sola ruta");
     }
-    const Card::Entry *entry;
-    auto error = card_.resolve(cwd(), path, entry);
-    if (error == Card::Error::none) {
-        if (verb == "cat") {
-            std::string_view contents;
-            error = card_.read(*entry, contents);
-            if (error == Card::Error::none) return print(contents);
-        } else if (!entry->directory()) {
-            error = Card::Error::not_directory;
-        } else if (verb == "cd") {
-            cwd_ = entry;
-            return print(entry->path);
-        } else {
-            output_ = ShellOutput::listing;
-            for (int i = 0; i < rows; ++i) {
-                const auto item = card_.child(*entry, i);
-                if (!item) {
-                    if (!i) print(entry == &card_.root() ? "Sin tarjeta SD" : "Directorio vacio");
-                    return;
-                }
-                lines_[i].entry = item;
-            }
-            if (card_.child(*entry, rows)) lines_.back() = {"... Salida truncada"};
-            return;
-        }
+    Card::Path resolved;
+    Card::Info info;
+    auto error = card_.locate(cwd_, path, resolved, info);
+    if (error != Card::Error::none) return fail(error);
+    if (reading) {
+        if (info.directory) return fail(Card::Error::is_directory);
+        if (verb == "cat" && info.bytes > Card::text_limit) return fail(Card::Error::too_large);
+        return show_file(resolved, 0, verb == "cat" ? rows : rows - 1, verb == "more");
     }
-    output_ = ShellOutput::error;
-    print(message(error));
+    if (!info.directory) return fail(Card::Error::not_directory);
+    if (verb == "cd") { cwd_ = resolved; return print(cwd()); }
+
+    output_ = ShellOutput::listing;
+    struct Listing { Shell &shell; bool detailed; int count = 0; } listing{*this, long_list};
+    const auto visit = [](void *context, std::string_view name, Card::Info entry) noexcept {
+        auto &state = *static_cast<Listing *>(context);
+        if (state.count == rows) {
+            state.shell.lines_.back() = {"... Salida truncada"};
+            return false;
+        }
+        auto &line = state.shell.lines_[state.count++];
+        if (!state.detailed) {
+            name.copy(line.value.data(), columns);
+            line.icon = entry.directory ? Icon::directory : Icon::file;
+            return true;
+        }
+        if (entry.directory) {
+            std::snprintf(line.value.data(), columns + 1, "dir  %.*s", static_cast<int>(name.size()), name.data());
+        } else {
+            const int n = std::snprintf(line.value.data(), columns + 1, "%llu B ",
+                                        static_cast<unsigned long long>(entry.bytes));
+            if (n > 0 && n < columns) name.copy(line.value.data() + n, columns - n);
+        }
+        return true;
+    };
+    error = card_.list(resolved, visit, &listing);
+    if (error != Card::Error::none) return fail(error);
+    if (!listing.count) print("Directorio vacio");
 }
 } // namespace basalt

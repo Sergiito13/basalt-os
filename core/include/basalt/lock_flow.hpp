@@ -35,8 +35,8 @@ class LockFlow {
   public:
     using Verify = bool (*)(const void *, std::u16string_view) noexcept;
 
-    LockFlow(Verify verify, const void *credential) noexcept
-        : verify_(verify), credential_(credential) {}
+    LockFlow(Verify verify, const void *credential, Card card = {}) noexcept
+        : verify_(verify), credential_(credential), shell_(card) {}
 
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;

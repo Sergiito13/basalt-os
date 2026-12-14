@@ -9,6 +9,10 @@ add_test(
         "-DEXPECTED_VERSION=${PROJECT_VERSION}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/simulator_smoke.cmake"
 )
+add_executable(basalt_card_stream_test card_stream_test.cpp)
+target_link_libraries(basalt_card_stream_test PRIVATE basalt_core)
+add_test(NAME core.card_stream COMMAND basalt_card_stream_test)
+
 add_executable(basalt_lock_flow_test lock_flow_test.cpp)
 target_link_libraries(basalt_lock_flow_test PRIVATE basalt_core)
 add_test(NAME core.lock_flow COMMAND basalt_lock_flow_test)

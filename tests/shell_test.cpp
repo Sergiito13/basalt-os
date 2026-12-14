@@ -51,11 +51,11 @@ int main() {
     CHECK(run(u"ls") && shell.output() == ShellOutput::listing);
     CHECK(std::string_view(shell.submitted()) == "ls" && !shell.length());
     const auto line = [&](int i = 0) { return std::string_view(shell.lines()[i].value.data()); };
-    CHECK(shell.lines()[0].entry && std::string_view(shell.lines()[0].entry->name()) == "sd");
-    CHECK(!shell.lines()[1].entry && row(state, 48)[10] == 0xffff);
+    CHECK(shell.lines()[0].icon == Shell::Icon::directory && line() == "sd");
+    CHECK(shell.lines()[1].icon == Shell::Icon::none && row(state, 48)[10] == 0xffff);
     CHECK(row(state, 104)[32] == orange);
     CHECK(run(u"pwd") && line() == "/");
-    CHECK(run(u"ls /sd") && shell.lines()[1].entry && !shell.lines()[1].entry->directory());
+    CHECK(run(u"ls /sd") && shell.lines()[1].icon == Shell::Icon::file);
     CHECK(row(state, 57)[10] == 0xffff);
     CHECK(run(u"pwd") && line() == "/");
     CHECK(run(u"cd //sd/./docs/") && line() == "/sd/docs");
@@ -94,7 +94,7 @@ int main() {
         for (char c : std::string_view(cmd)) CHECK(missing.type(c));
         CHECK(missing.submit() == Shell::Result::redraw);
         CHECK(std::string_view(missing.lines()[0].value.data()) == "Sin tarjeta SD");
-        CHECK(std::string_view(missing.cwd().path) == "/");
+        CHECK(std::string_view(missing.cwd()) == "/");
     }
     Card card;
     const Card::Entry *entry;

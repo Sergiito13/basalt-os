@@ -87,3 +87,7 @@ stops at `/`. The card API limits paths to 48 bytes and names to 34 bytes.
 The shell shows six rows of up to 34 characters. Longer results reserve the
 last row for `... Salida truncada`, as in `largo.txt`. Files over 256 bytes
 produce `Archivo demasiado grande` without displaying a prefix (`grande.txt`).
+
+Use `ls -l` for sizes, `head` for a preview, `more` + Enter to page through a
+text file and `df` for storage space. See [read-only microSD](docs/shell-read-only-sd.md)
+for the Cardputer ADV serial diagnostic and its limitations.

@@ -11,9 +11,10 @@ enum class ShellOutput { welcome, cleared, listing, help, commands, unknown, tex
 class Shell {
   public:
     static constexpr int capacity = 56, visible_input = 32, history_limit = 8, rows = 6, columns = 34;
+    enum class Icon { none, file, directory };
     struct Line {
         std::array<char, columns + 1> value{};
-        const Card::Entry *entry = nullptr;
+        Icon icon = Icon::none;
     };
     constexpr Shell(Card card = {}) noexcept : card_(card) {}
     const char *input() const noexcept { return input_.data(); }
@@ -23,14 +24,18 @@ class Shell {
     int first_visible() const noexcept { return first_visible_; }
     ShellOutput output() const noexcept { return output_; }
     const auto &lines() const noexcept { return lines_; }
-    const Card::Entry &cwd() const noexcept { return cwd_ ? *cwd_ : card_.root(); }
+    const char *cwd() const noexcept { return cwd_.data(); }
+    bool paging() const noexcept { return paging_; }
 
     bool type(char16_t ch) noexcept;
     bool backspace() noexcept;
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
+    void reset() noexcept { *this = Shell{card_}; }
+
     void show(ShellOutput output) noexcept {
+        paging_ = false;
         submitted_ = {};
         lines_ = {};
         output_ = output;
@@ -44,6 +49,8 @@ class Shell {
   private:
     void follow_cursor() noexcept;
     void print(std::string_view text) noexcept;
+    void fail(Card::Error error) noexcept;
+    void show_file(const Card::Path &, std::uint64_t offset, int rows, bool paginate) noexcept;
     void execute(std::string_view command) noexcept;
     using Input = std::array<char, capacity + 1>;
     Input input_{}, submitted_{}, draft_{};
@@ -53,7 +60,9 @@ class Shell {
     ShellOutput output_ = ShellOutput::welcome;
     std::array<Line, rows> lines_{};
     Card card_;
-    const Card::Entry *cwd_ = nullptr;
+    Card::Path cwd_{'/'}, page_path_{};
+    std::uint64_t next_offset_ = 0;
+    bool paging_ = false;
 };
 
 } // namespace basalt

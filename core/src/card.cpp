@@ -1,5 +1,6 @@
 #include "basalt/card.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -93,6 +94,103 @@ Card::Error Card::read(const Entry &file, std::string_view &text) const noexcept
     if (!present_) return Error::missing;
     if (std::strlen(file.data) > text_limit) return Error::too_large;
     text = file.data;
+    return Error::none;
+}
+Card::Error Card::stat(const Path &path, Info &info) const noexcept {
+    const std::string_view value(path.data());
+    if (value == "/") { info = {true, 0}; return Error::none; }
+    if (value != "/sd" && value.substr(0, 4) != "/sd/") return Error::absent;
+    if (!available()) return Error::missing;
+    if (value == "/sd") { info = {true, 0}; return Error::none; }
+    if (provider_) return provider_->stat(path.data(), info);
+    for (const auto &entry : entries) {
+        if (value == entry.path) {
+            info = {entry.directory(), entry.directory() ? 0u : std::strlen(entry.data)};
+            return Error::none;
+        }
+    }
+    return Error::absent;
+}
+
+Card::Error Card::locate(const Path &cwd, std::string_view path, Path &result, Info &info) const noexcept {
+    if (path.empty()) return Error::invalid;
+    if (path.size() > path_limit) return Error::too_long;
+    for (char c : path)
+        if (c < 32 || c > 126 || c == ':' || c == '\\' || c == '"') return Error::invalid;
+    result = path.front() == '/' ? Path{'/'} : cwd;
+    // Check components in order, even before "..": a file cannot be traversed.
+    // Allow "cd .." to leave a volume that was removed while it was selected.
+    while (!path.empty()) {
+        const auto slash = path.find('/');
+        const auto part = path.substr(0, slash);
+        path.remove_prefix(slash == path.npos ? path.size() : slash + 1);
+        auto length = std::strlen(result.data());
+        if (part.empty() || part == ".") continue;
+        if (part == "..") {
+            if (length > 1) {
+                const auto back = std::string_view(result.data(), length).rfind('/');
+                result[std::max(back, std::size_t{1})] = 0;
+            }
+            continue;
+        }
+        if (length > 1) {
+            if (length == path_limit) return Error::too_long;
+            result[length++] = '/';
+        }
+        // FAT can alias components ending in dots/spaces. Reject the ambiguity.
+        if (part.back() == '.' || part.back() == ' ') return Error::invalid;
+        if (part.size() > path_limit - length) return Error::too_long;
+        part.copy(result.data() + length, part.size());
+        result[length + part.size()] = 0;
+        const auto error = stat(result, info);
+        if (error != Error::none) return error;
+        if (slash != path.npos && !info.directory) return Error::not_directory;
+    }
+    return stat(result, info);
+}
+
+Card::Error Card::list(const Path &path, Visit visit, void *ctx) const noexcept {
+    Info info;
+    const auto error = stat(path, info);
+    if (error != Error::none) return error;
+    if (!info.directory) return Error::not_directory;
+    const std::string_view value(path.data());
+    if (value == "/") {
+        if (!available()) return Error::missing;
+        visit(ctx, "sd", {true, 0});
+        return Error::none;
+    }
+    if (provider_) return provider_->list(path.data(), visit, ctx);
+    for (const auto &entry : entries) {
+        if (&entry == &root() || parent(entry) != value) continue;
+        if (!visit(ctx, entry.name(), {entry.directory(), entry.directory() ? 0u : std::strlen(entry.data)}))
+            break;
+    }
+    return Error::none;
+}
+
+Card::Error Card::read_block(const Path &path, std::uint64_t offset, char *out, std::size_t capacity,
+                             std::size_t &size) const noexcept {
+    size = 0;
+    Info info;
+    const auto error = stat(path, info);
+    if (error != Error::none) return error;
+    if (info.directory) return Error::is_directory;
+    if (offset >= info.bytes) return Error::none;
+    if (provider_) return provider_->read(path.data(), offset, out, capacity, size);
+    for (const auto &entry : entries) {
+        if (std::string_view(path.data()) != entry.path) continue;
+        size = static_cast<std::size_t>(std::min<std::uint64_t>(capacity, info.bytes - offset));
+        std::memcpy(out, entry.data + static_cast<std::size_t>(offset), size);
+        return Error::none;
+    }
+    return Error::absent;
+}
+
+Card::Error Card::space(Space &out) const noexcept {
+    if (!available()) return Error::missing;
+    if (provider_) return provider_->space(out);
+    out = {16 * 1024 * 1024, 12 * 1024 * 1024};
     return Error::none;
 }
 } // namespace basalt

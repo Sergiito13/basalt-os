@@ -635,10 +635,10 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         int y = 47;
         for (const auto& line : session.lines()) {
             constexpr int x = 10;
-            if (!line.entry) {
+            if (line.icon == Shell::Icon::none) {
                 text(row, x, y, line.value.data(), output == ShellOutput::error ? accent : white);
             } else {
-                if (line.entry->directory()) {
+                if (line.icon == Shell::Icon::directory) {
                     row.fill(x, y, 4, 2, white);
                     row.box(x, y + 1, 10, 6, white);
                 } else {
@@ -646,7 +646,7 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
                     row.fill(x + 2, y + 2, 3, 1, white);
                     row.fill(x + 2, y + 4, 3, 1, white);
                 }
-                text(row, x + 15, y, line.entry->name(), white);
+                text(row, x + 15, y, line.value.data(), white);
             }
             y += 9;
         }
@@ -663,6 +663,7 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
     case ShellOutput::commands:
         text(row, 8, 48, "help  pwd  cd  ls  cat", white);
         text(row, 8, 56, "history  clear  exit", white);
+        text(row, 8, 64, "ls -l  head  more  df", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);

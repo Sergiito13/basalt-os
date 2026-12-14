@@ -29,6 +29,7 @@ constexpr struct Command {
     {"status", "status", "Bateria, memoria y SD"},
     {"ifconfig", "ifconfig [-a|ifN]", "Interfaces IPv4 en solo lectura"},
     {"ping", "ping [-c N] [-W s] IPv4", "1-10 ecos, espera de 1-3 s"},
+    {"ssh", "ssh usuario@IP [-p puerto]", "Abre SSH con clave y huella fija"},
     {"brightness", "brightness [10-100]", "Consulta o cambia el brillo"},
     {"open", "open archivos", "Abre Archivos"},
     {"lock", "lock", "Bloquea la pantalla"},
@@ -109,6 +110,7 @@ void Shell::follow_cursor() noexcept {
 }
 
 bool Shell::type(char16_t ch) noexcept {
+    if (ssh_active_) return false;
     if (ch < 32 || ch > 126 || length_ == capacity) return false;
     std::memmove(input_.data() + cursor_ + 1, input_.data() + cursor_, length_ - cursor_ + 1);
     input_[cursor_++] = static_cast<char>(ch);
@@ -282,6 +284,31 @@ Shell::Result Shell::submit() noexcept {
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
     return edit_path_[0] ? Result::open_editor : Result::redraw;
+}
+
+bool Shell::poll_ssh() noexcept {
+    if (!ssh_active_) return false;
+    const auto state = ssh_->poll();
+    if (state == SshState::running) return false;
+    ssh_active_ = false;
+    lines_ = {};
+    if (state == SshState::closed) {
+        output_ = ShellOutput::text;
+        print("SSH cerrado. Terminal local.");
+    } else {
+        output_ = ShellOutput::error;
+        print("SSH termino con error");
+    }
+    return true;
+}
+
+void Shell::cancel_ssh() noexcept {
+    if (!ssh_active_) return;
+    ssh_->cancel();
+    ssh_active_ = false;
+    lines_ = {};
+    output_ = ShellOutput::text;
+    print("SSH cancelado. Terminal local.");
 }
 
 bool Shell::poll_network() noexcept {
@@ -572,6 +599,57 @@ void Shell::execute(std::string_view command) noexcept {
     if (command == "help") { output_ = ShellOutput::help; return; }
     output_ = ShellOutput::text;
     if (command == "pwd") return print(cwd());
+    if (command == "ssh" || starts_with(command, "ssh ")) {
+        auto rest = command.substr(3);
+        std::string_view token, destination;
+        unsigned port = 22;
+        bool port_given = false, valid = true;
+        while (!rest.empty()) {
+            if (!take_argument(rest, token, true)) { valid = false; break; }
+            if (token == "-p") {
+                if (port_given || !take_argument(rest, token) || !parse_number(token, 65535, port) || !port) {
+                    valid = false;
+                    break;
+                }
+                port_given = true;
+            } else if (destination.empty()) destination = token;
+            else { valid = false; break; }
+        }
+        const auto at = destination.find('@');
+        const auto user = destination.substr(0, at);
+        SshTarget target{};
+        if (!valid || at == destination.npos || user.empty() || user.front() == '-' ||
+            user.size() > SshTarget::user_limit ||
+            !std::all_of(user.begin(), user.end(), [](const char ch) {
+                return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                       (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
+            }) || !parse_ipv4(destination.substr(at + 1), target.address) ||
+            target.address[0] == 0 || target.address[0] >= 224) {
+            output_ = ShellOutput::error;
+            return print("Usa ssh usuario@IPv4 [-p puerto]");
+        }
+        user.copy(target.user.data(), user.size());
+        target.port = static_cast<std::uint16_t>(port);
+        if (!ssh_) {
+            output_ = ShellOutput::error;
+            return print("SSH no disponible en este equipo");
+        }
+        switch (ssh_->start(target)) {
+        case SshStart::started:
+            ssh_active_ = true;
+            return print("SSH en consola de Windows\nexit: volver a Basalt");
+        case SshStart::missing_key:
+            output_ = ShellOutput::error;
+            return print("Falta la clave privada de Basalt");
+        case SshStart::missing_hosts:
+            output_ = ShellOutput::error;
+            return print("Falta la huella de confianza");
+        case SshStart::error:
+            output_ = ShellOutput::error;
+            return print("No se pudo abrir OpenSSH");
+        }
+        return;
+    }
     if (command == "ifconfig" || starts_with(command, "ifconfig ")) {
         auto rest = command.substr(8);
         while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);

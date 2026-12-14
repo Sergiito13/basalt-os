@@ -38,13 +38,15 @@ class LockFlow {
     using Verify = bool (*)(const void *, std::u16string_view) noexcept;
 
     LockFlow(Verify verify, const void *credential, Card card = {}, bool simulated = false,
-             NetworkDiagnostics *network = nullptr) noexcept
-        : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_, network),
+             NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr) noexcept
+        : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_, network, ssh),
           files_(card), editor_(card) {}
 
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;
-    bool poll_network() noexcept { return screen_ == LockScreen::terminal && shell_.poll_network(); }
+    bool poll_network() noexcept {
+        return screen_ == LockScreen::terminal && (shell_.poll_ssh() || shell_.poll_network());
+    }
 
     LockScreen screen() const noexcept { return screen_; }
     int selection() const noexcept { return selection_; }

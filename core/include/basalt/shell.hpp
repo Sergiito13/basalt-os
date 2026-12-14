@@ -2,6 +2,7 @@
 
 #include "basalt/card.hpp"
 #include "basalt/network_diagnostics.hpp"
+#include "basalt/ssh_client.hpp"
 #include "basalt/shell_search.hpp"
 
 #include <array>
@@ -24,8 +25,8 @@ class Shell {
         Icon icon = Icon::none;
     };
     constexpr Shell(Card card = {}, SystemControls *system = nullptr,
-                    NetworkDiagnostics *network = nullptr) noexcept
-        : card_(card), system_(system), network_(network) {}
+                    NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr) noexcept
+        : card_(card), system_(system), network_(network), ssh_(ssh) {}
     const char *input() const noexcept { return input_.data(); }
     const char *submitted() const noexcept { return submitted_.data(); }
     int length() const noexcept { return length_; }
@@ -39,6 +40,9 @@ class Shell {
     bool ping_pending() const noexcept { return ping_pending_; }
     bool poll_network() noexcept;
     void cancel_ping() noexcept;
+    bool ssh_active() const noexcept { return ssh_active_; }
+    bool poll_ssh() noexcept;
+    void cancel_ssh() noexcept;
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
     const Card::Path &edit_path() const noexcept { return edit_path_; }
     void cancel_remove() noexcept;
@@ -52,7 +56,7 @@ class Shell {
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
-    void reset() noexcept { *this = Shell{card_, system_, network_}; }
+    void reset() noexcept { *this = Shell{card_, system_, network_, ssh_}; }
 
     void show(ShellOutput output) noexcept {
         paging_ = power_pending_ = ping_pending_ = interface_page_ = false;
@@ -88,6 +92,8 @@ class Shell {
     Card card_;
     SystemControls *system_;
     NetworkDiagnostics *network_;
+    SshClient *ssh_;
+    bool ssh_active_ = false;
     bool ping_pending_ = false, interface_page_ = false;
     std::size_t interface_offset_ = 0;
     IPv4 ping_target_{};

@@ -8,6 +8,18 @@ if(TARGET basalt_windows_network)
     add_test(NAME simulator.windows_ipv4_loopback COMMAND basalt_windows_network_test)
 endif()
 
+add_executable(basalt_ssh_test ssh_client_test.cpp)
+target_link_libraries(basalt_ssh_test PRIVATE basalt_core)
+add_test(NAME core.ssh_client COMMAND basalt_ssh_test)
+
+if(TARGET basalt_windows_ssh)
+    add_executable(basalt_ssh_lab_test windows_ssh_lab_test.cpp)
+    target_link_libraries(basalt_ssh_lab_test PRIVATE basalt_windows_ssh)
+    if(MINGW)
+        target_link_options(basalt_ssh_lab_test PRIVATE -municode)
+    endif()
+endif()
+
 add_executable(basalt_core_test system_identity_test.cpp)
 target_link_libraries(basalt_core_test PRIVATE basalt_core)
 add_test(NAME core.system_identity COMMAND basalt_core_test "${PROJECT_VERSION}")

@@ -193,4 +193,58 @@ Card::Error Card::space(Space &out) const noexcept {
     out = {16 * 1024 * 1024, 12 * 1024 * 1024};
     return Error::none;
 }
+namespace {
+bool inside_sd(const Card::Path &path) noexcept {
+    return std::string_view(path.data()).substr(0, 4) == "/sd/";
+}
+} // namespace
+
+Card::Error Card::mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept {
+    Info info;
+    const auto error = locate(cwd, input, result, info);
+    if (error != Error::none) return error;
+    if (!inside_sd(result)) return Error::read_only;
+    return info.directory ? Error::is_directory : Error::none;
+}
+
+Card::Error Card::write(Write operation, const Path &cwd, std::string_view first,
+                        std::string_view second) const noexcept {
+    Path source{}, target{};
+    const bool two_paths = operation == Write::copy || operation == Write::move;
+    if (two_paths || operation == Write::remove) {
+        const auto error = mutable_file(cwd, first, source);
+        if (error != Error::none) return error;
+    }
+    if (operation != Write::remove) {
+        const auto path = two_paths ? second : first;
+        if (path.empty()) return Error::invalid;
+        if (path.size() > path_limit) return Error::too_long;
+        const auto slash = path.rfind('/');
+        const auto name = path.substr(slash == path.npos ? 0 : slash + 1);
+        if (name.empty() || name == "." || name == ".." ||
+            name.back() == ' ' || name.back() == '.') return Error::invalid;
+        if (name.size() > name_limit) return Error::too_long;
+        for (char c : name) {
+            if (c < 32 || c > 126 || c == ':' || c == '\\' || c == '"' ||
+                c == '*' || c == '?' || c == '<' || c == '>' || c == '|') return Error::invalid;
+        }
+        Info info;
+        auto error = locate(cwd, slash == path.npos ? "." : path.substr(0, slash + 1),
+                            target, info);
+        if (error != Error::none) return error;
+        if (!info.directory) return Error::not_directory;
+        auto length = std::strlen(target.data());
+        if (length == 1) return Error::read_only;
+        if (name.size() + length + 1 > path_limit) return Error::too_long;
+        target[length++] = '/';
+        name.copy(target.data() + length, name.size());
+        target[length + name.size()] = 0;
+        if (!inside_sd(target)) return Error::read_only;
+        error = stat(target, info);
+        if (error == Error::none) return Error::exists;
+        if (error != Error::absent) return error;
+    }
+    if (!provider_) return Error::read_only;
+    return provider_->mutate(operation, source.data(), target.data());
+}
 } // namespace basalt

@@ -1,0 +1,171 @@
+#include "sim_card.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace basalt::preview {
+namespace {
+using Error = Card::Error;
+using Write = Card::Write;
+constexpr char fold(char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; }
+bool equal(std::string_view a, std::string_view b) noexcept {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return fold(x) == fold(y); });
+}
+
+std::string_view parent(std::string_view path) noexcept {
+    return path.substr(0, path.rfind('/'));
+}
+
+bool legal_path(std::string_view path) noexcept {
+    if (path.size() > Card::path_limit || path.size() < 5 || path.substr(0, 4) != "/sd/") return false;
+    path.remove_prefix(4);
+    while (!path.empty()) {
+        const auto slash = path.find('/');
+        const auto name = path.substr(0, slash);
+        if (name.empty() || name.size() > Card::name_limit || name.back() == '.' ||
+            name.back() == ' ') return false;
+        for (char c : name) {
+            if (c < 32 || c > 126 || c == ':' || c == '\\' || c == '"' ||
+                c == '*' || c == '?' || c == '<' || c == '>' || c == '|') return false;
+        }
+        if (slash == path.npos) return true;
+        path.remove_prefix(slash + 1);
+    }
+    return false;
+}
+} // namespace
+
+SimCard::SimCard(std::uint64_t quota) noexcept : quota_(quota) {
+    seed(Card{}, {'/', 's', 'd'});
+}
+
+void SimCard::seed(const Card &fixture, const Card::Path &directory) noexcept {
+    struct Context { SimCard &self; const Card &fixture; const Card::Path &directory; };
+    Context context{*this, fixture, directory};
+    fixture.list(directory, [](void *user, std::string_view name, Card::Info info) noexcept {
+        auto &ctx = *static_cast<Context *>(user);
+        const auto i = ctx.self.empty_slot();
+        const auto n = std::strlen(ctx.directory.data());
+        if (i == slots || n + 1 + name.size() > Card::path_limit || info.bytes > file_limit)
+            return false;
+        auto &entry = ctx.self.entries_[i];
+        entry.path = ctx.directory;
+        entry.path[n] = '/';
+        name.copy(entry.path.data() + n + 1, name.size());
+        entry.directory = info.directory;
+        if (entry.directory) ctx.self.seed(ctx.fixture, entry.path);
+        else ctx.fixture.read_block(entry.path, 0, entry.data.data(), entry.data.size(), entry.size);
+        return true;
+    }, &context);
+}
+
+std::size_t SimCard::find(std::string_view name) const noexcept {
+    for (std::size_t i = 0; i < slots; ++i)
+        if (entries_[i].path[0] && equal(entries_[i].path.data(), name)) return i;
+    return slots;
+}
+
+std::size_t SimCard::empty_slot() const noexcept {
+    for (std::size_t i = 0; i < slots; ++i)
+        if (!entries_[i].path[0]) return i;
+    return slots;
+}
+
+std::uint64_t SimCard::used() const noexcept {
+    std::uint64_t total = 0;
+    for (const auto &entry : entries_) total += entry.size;
+    return total;
+}
+
+Error SimCard::stat(const char *path, Card::Info &info) const noexcept {
+    if (!present_) return Error::missing;
+    if (equal(path, "/sd")) { info = {true, 0}; return Error::none; }
+    const auto i = find(path);
+    if (i == slots) return Error::absent;
+    info = {entries_[i].directory, entries_[i].size};
+    return Error::none;
+}
+
+Error SimCard::list(const char *path, Card::Visit visit, void *ctx) const noexcept {
+    Card::Info info;
+    const auto error = stat(path, info);
+    if (error != Error::none) return error;
+    if (!info.directory) return Error::not_directory;
+    for (const auto &entry : entries_) {
+        if (!entry.path[0]) continue;
+        const std::string_view value(entry.path.data());
+        if (!equal(parent(value), path)) continue;
+        const auto name = value.substr(value.rfind('/') + 1);
+        if (!visit(ctx, name, {entry.directory, entry.size})) break;
+    }
+    return Error::none;
+}
+
+Error SimCard::read(const char *path, std::uint64_t offset, char *out, std::size_t capacity,
+                    std::size_t &size) const noexcept {
+    size = 0;
+    if (!present_) return Error::missing;
+    const auto i = find(path);
+    if (i == slots) return Error::absent;
+    const auto &entry = entries_[i];
+    if (entry.directory) return Error::is_directory;
+    if (offset >= entry.size) return Error::none;
+    const auto start = static_cast<std::size_t>(offset);
+    size = std::min(capacity, entry.size - start);
+    std::memcpy(out, entry.data.data() + start, size);
+    return Error::none;
+}
+
+Error SimCard::space(Card::Space &out) const noexcept {
+    if (!present_) return Error::missing;
+    out = {quota_, quota_ - std::min(quota_, used())};
+    return Error::none;
+}
+
+Error SimCard::mutate(Write operation, const char *from, const char *to) noexcept {
+    if (!present_) return Error::missing;
+    if (locked_) return Error::read_only;
+    if (fault_) return Error::write_io;
+    const bool uses_source = operation == Write::copy || operation == Write::move ||
+                             operation == Write::remove;
+    std::size_t source = slots;
+    if (uses_source) {
+        if (!legal_path(from)) return Error::invalid;
+        source = find(from);
+        if (source == slots) return Error::absent;
+        if (entries_[source].directory) return Error::is_directory;
+    }
+    if (operation == Write::remove) { entries_[source] = {}; return Error::none; }
+
+    const std::string_view target(to);
+    if (!legal_path(target)) return Error::invalid;
+    if (find(target) != slots) return Error::exists;
+    Card::Path directory{};
+    const auto container = parent(target);
+    container.copy(directory.data(), container.size());
+    Card::Info info;
+    const auto error = stat(directory.data(), info);
+    if (error != Error::none) return error;
+    if (!info.directory) return Error::not_directory;
+    if (operation == Write::move) {
+        entries_[source].path = {};
+        target.copy(entries_[source].path.data(), target.size());
+        return Error::none;
+    }
+    const auto dest = empty_slot();
+    if (dest == slots) return Error::full;
+    if (operation == Write::copy) {
+        Card::Space info;
+        space(info);
+        if (entries_[source].size > info.free) return Error::full;
+        entries_[dest] = entries_[source];
+    }
+    auto &entry = entries_[dest];
+    entry.path = {};
+    target.copy(entry.path.data(), target.size());
+    entry.directory = operation == Write::mkdir;
+    return Error::none;
+}
+
+} // namespace basalt::preview

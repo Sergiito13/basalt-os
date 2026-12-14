@@ -18,8 +18,9 @@ class Card {
         const char *name() const noexcept;
     };
     enum class Error {
-        none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary
+        none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary, exists, read_only, full, write_io
     };
+    enum class Write { mkdir, touch, copy, move, remove };
     using Path = std::array<char, path_limit + 1>;
     struct Info { bool directory = false; std::uint64_t bytes = 0; };
     struct Space { std::uint64_t total = 0, free = 0; };
@@ -34,15 +35,19 @@ class Card {
         virtual Error read(const char *, std::uint64_t, char *, std::size_t,
                            std::size_t &) const noexcept = 0;
         virtual Error space(Space &) const noexcept = 0;
+        virtual Error mutate(Write, const char *, const char *) noexcept { return Error::read_only; }
       protected:
         ~Provider() = default;
     };
 
-    constexpr explicit Card(const Provider &provider) noexcept : provider_(&provider) {}
+    constexpr explicit Card(Provider &provider) noexcept : provider_(&provider) {}
     Error locate(const Path &cwd, std::string_view path, Path &result, Info &info) const noexcept;
     Error list(const Path &, Visit, void *) const noexcept;
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
+    Error mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept;
+    Error write(Write, const Path &cwd, std::string_view first,
+                std::string_view second = {}) const noexcept;
 
     constexpr Card(bool present = true) noexcept : present_(present) {}
     const Entry &root() const noexcept;
@@ -53,7 +58,7 @@ class Card {
   private:
     bool available() const noexcept { return provider_ ? provider_->mounted() : present_; }
     Error stat(const Path &, Info &) const noexcept;
-    const Provider *provider_ = nullptr;
+    Provider *provider_ = nullptr;
     bool present_ = true;
 };
 

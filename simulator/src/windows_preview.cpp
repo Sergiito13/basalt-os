@@ -1,4 +1,5 @@
 #include "preview_state.hpp"
+#include "sim_card.hpp"
 #include "windows_credential.hpp"
 
 #include <windows.h>
@@ -366,7 +367,8 @@ class Preview {
 
     std::filesystem::path path_ = credential_path();
     Credential credential_;
-    LockFlow flow_{verify_current, &path_};
+    SimCard card_;
+    LockFlow flow_{verify_current, &path_, Card{card_}};
     LockInput chosen_;
     LockInput confirmation_;
     Setup setup_ = Setup::none;

@@ -77,8 +77,8 @@ cat ../largo.txt
 cat /sd/grande.txt
 ```
 
-The simulator compiles the read-only card in `core/src/card.cpp` into memory.
-The shell only sees the virtual tree under `/`, with the card mounted at `/sd`.
+The Windows simulator initializes an in-memory card from the test files in
+`core/src/card.cpp`. The shell only sees `/` and the card mounted at `/sd`.
 It has no access to host paths, credentials, physical storage, networking or
 command execution. Use `Shell{Card{false}}` in tests to simulate an absent card.
 
@@ -90,4 +90,5 @@ produce `Archivo demasiado grande` without displaying a prefix (`grande.txt`).
 
 Use `ls -l` for sizes, `head` for a preview, `more` + Enter to page through a
 text file and `df` for storage space. See [read-only microSD](docs/shell-read-only-sd.md)
-for the Cardputer ADV serial diagnostic and its limitations.
+for the Cardputer ADV serial diagnostic and its limitations. The Windows preview
+can also use [file commands](docs/shell-file-operations.md) on its simulated card.

@@ -90,7 +90,12 @@ bool LockFlow::press(LockKey key) noexcept {
             if (result != Shell::Result::exit) return result == Shell::Result::redraw;
             break;
         }
-        case LockKey::escape: break;
+        case LockKey::escape:
+            if (shell_.confirming_remove()) {
+                shell_.cancel_remove();
+                return true;
+            }
+            break;
         default: return false;
         }
         shell_.reset();

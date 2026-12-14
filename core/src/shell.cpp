@@ -19,11 +19,32 @@ constexpr struct Command {
     {"head", "head ruta", "Vista previa de un archivo"},
     {"more", "more ruta", "Lee por paginas; Enter avanza"},
     {"df", "df", "Espacio total y libre en /sd"},
+    {"mkdir", "mkdir ruta", "Crea un directorio en /sd"},
+    {"touch", "touch ruta", "Crea un archivo vacio en /sd"},
+    {"cp", "cp origen destino", "Copia sin sobrescribir"},
+    {"mv", "mv origen destino", "Mueve sin sobrescribir"},
+    {"rm", "rm ruta", "Borra un archivo con permiso"},
     {"exit", "exit", "Vuelve al menu"},
 };
 
 bool starts_with(std::string_view value, std::string_view prefix) noexcept {
     return value.substr(0, prefix.size()) == prefix;
+}
+
+// Parse one explicit argument. Whitespace in a name must be quoted.
+bool take_argument(std::string_view &remaining, std::string_view &arg) noexcept {
+    while (!remaining.empty() && remaining.front() == ' ') remaining.remove_prefix(1);
+    if (remaining.empty()) return false;
+    const bool quote = remaining.front() == '"';
+    if (quote) remaining.remove_prefix(1);
+    const auto end = remaining.find(quote ? '"' : ' ');
+    if (quote && end == remaining.npos) return false;
+    arg = remaining.substr(0, end);
+    remaining.remove_prefix(arg.size() + (quote ? 1 : 0));
+    if (arg.empty() || arg.front() == '-' || arg.find('"') != arg.npos ||
+        (!remaining.empty() && remaining.front() != ' ')) return false;
+    while (!remaining.empty() && remaining.front() == ' ') remaining.remove_prefix(1);
+    return true;
 }
 
 const char *message(Card::Error error) noexcept {
@@ -38,6 +59,10 @@ const char *message(Card::Error error) noexcept {
     case Error::too_large: return "Archivo demasiado grande";
     case Error::io: return "Error de lectura de la SD";
     case Error::binary: return "Archivo no es texto legible";
+    case Error::exists: return "Destino ya existe; no se cambia";
+    case Error::read_only: return "Solo lectura fuera de la SD demo";
+    case Error::full: return "Tarjeta SD llena";
+    case Error::write_io: return "Error de escritura en la SD";
     case Error::none: return "";
     }
     return "";
@@ -75,7 +100,7 @@ bool Shell::move(bool right) noexcept {
 }
 
 bool Shell::complete() noexcept {
-    if (cursor_ != length_) return false;
+    if (confirming_remove() || cursor_ != length_) return false;
     const auto full = std::string_view(input(), length_);
     const auto first = full.find_first_not_of(' ');
     if (first == full.npos) return false;
@@ -157,6 +182,7 @@ void Shell::clear() noexcept {
 }
 
 bool Shell::recall(bool older) noexcept {
+    if (confirming_remove()) return false;
     if (older ? offset_ == count_ : offset_ == 0) return false;
     if (!offset_) { draft_ = input_; draft_cursor_ = cursor_; }
     offset_ += older ? 1 : -1;
@@ -176,6 +202,20 @@ Shell::Result Shell::submit() noexcept {
     std::string_view command(input(), length_);
     while (!command.empty() && command.front() == ' ') command.remove_prefix(1);
     while (!command.empty() && command.back() == ' ') command.remove_suffix(1);
+    if (confirming_remove()) {
+        const auto target = remove_path_;
+        const bool confirmed = command == "si";
+        cancel_remove();
+        lines_ = {};
+        if (confirmed) {
+            const auto result = card_.write(Card::Write::remove, cwd_, target.data());
+            if (result != Card::Error::none) fail(result);
+            else print("Archivo borrado");
+        } else {
+            print("Borrado cancelado");
+        }
+        return Result::redraw;
+    }
     if (command == "exit") return Result::exit;
     if (!command.empty()) {
         for (int i = history_limit - 1; i > 0; --i) history_[i] = history_[i - 1];
@@ -189,6 +229,15 @@ Shell::Result Shell::submit() noexcept {
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
     return Result::redraw;
+}
+
+void Shell::cancel_remove() noexcept {
+    remove_path_ = {};
+    input_ = {};
+    length_ = cursor_ = first_visible_ = offset_ = 0;
+    lines_ = {};
+    output_ = ShellOutput::text;
+    print("Borrado cancelado");
 }
 
 void Shell::print(std::string_view text) noexcept {
@@ -281,6 +330,32 @@ void Shell::execute(std::string_view command) noexcept {
 
     const auto space = command.find(' ');
     const auto verb = command.substr(0, space);
+    if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" || verb == "rm") {
+        auto rest = command.substr(verb.size());
+        std::string_view first, second;
+        const bool pair = verb == "cp" || verb == "mv";
+        if (!take_argument(rest, first) || (pair && !take_argument(rest, second)) || !rest.empty()) {
+            output_ = ShellOutput::error;
+            return print(pair ? "Usa origen y destino, sin flags" : "Usa una ruta, sin flags");
+        }
+        if (verb == "rm") {
+            Card::Path target;
+            const auto result = card_.mutable_file(cwd_, first, target);
+            if (result != Card::Error::none) return fail(result);
+            remove_path_ = target;
+            print(target.data());
+            lines_[3] = {"Escribe si y pulsa Enter"};
+            lines_[4] = {"ESC: cancelar borrado"};
+            return;
+        }
+        using Write = Card::Write;
+        const auto operation = verb == "mkdir" ? Write::mkdir : verb == "touch" ? Write::touch
+                             : verb == "cp" ? Write::copy : Write::move;
+        const auto result = card_.write(operation, cwd_, first, second);
+        if (result != Card::Error::none) return fail(result);
+        return print(verb == "mkdir" ? "Directorio creado" : verb == "touch" ? "Archivo creado"
+                   : verb == "cp" ? "Archivo copiado" : "Archivo movido");
+    }
     if (verb == "help") {
         auto name = command.substr(verb.size());
         while (!name.empty() && name.front() == ' ') name.remove_prefix(1);

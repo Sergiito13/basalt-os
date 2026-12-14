@@ -26,6 +26,8 @@ class Shell {
     const auto &lines() const noexcept { return lines_; }
     const char *cwd() const noexcept { return cwd_.data(); }
     bool paging() const noexcept { return paging_; }
+    bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
+    void cancel_remove() noexcept;
 
     bool type(char16_t ch) noexcept;
     bool backspace() noexcept;
@@ -36,6 +38,7 @@ class Shell {
 
     void show(ShellOutput output) noexcept {
         paging_ = false;
+        remove_path_ = {};
         submitted_ = {};
         lines_ = {};
         output_ = output;
@@ -60,7 +63,7 @@ class Shell {
     ShellOutput output_ = ShellOutput::welcome;
     std::array<Line, rows> lines_{};
     Card card_;
-    Card::Path cwd_{'/'}, page_path_{};
+    Card::Path cwd_{'/'}, page_path_{}, remove_path_{};
     std::uint64_t next_offset_ = 0;
     bool paging_ = false;
 };

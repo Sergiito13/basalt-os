@@ -664,6 +664,7 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 8, 48, "help  pwd  cd  ls  cat", white);
         text(row, 8, 56, "history  clear  exit", white);
         text(row, 8, 64, "ls -l  head  more  df", white);
+        text(row, 8, 72, "mkdir  touch  cp  mv  rm", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);

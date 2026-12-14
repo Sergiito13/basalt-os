@@ -151,6 +151,10 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         }
         case LockKey::escape:
+            if (shell_.ping_pending()) {
+                shell_.cancel_ping();
+                return true;
+            }
             if (shell_.searching()) {
                 shell_.cancel_search();
                 return true;

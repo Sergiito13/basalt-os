@@ -1,6 +1,7 @@
 #include "preview_state.hpp"
 #include "sim_card.hpp"
 #include "windows_credential.hpp"
+#include "windows_network.hpp"
 
 #include <windows.h>
 
@@ -82,7 +83,10 @@ class Preview {
             }
             return 0;
         case WM_TIMER:
-            if (wparam == clock_timer) refresh_clock(window);
+            if (wparam == clock_timer) {
+                if (flow_.poll_network()) refresh(window);
+                refresh_clock(window);
+            }
             return 0;
         case WM_TIMECHANGE:
             refresh_clock(window);
@@ -376,7 +380,8 @@ class Preview {
     std::filesystem::path path_ = credential_path();
     Credential credential_;
     SimCard card_;
-    LockFlow flow_{verify_current, &path_, Card{card_}, true};
+    WindowsNetwork network_;
+    LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_};
     LockInput chosen_;
     LockInput confirmation_;
     Setup setup_ = Setup::none;

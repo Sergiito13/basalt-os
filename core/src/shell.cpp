@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace basalt {
 namespace {
@@ -26,6 +27,8 @@ constexpr struct Command {
     {"mv", "mv origen destino", "Mueve sin sobrescribir"},
     {"rm", "rm ruta", "Borra un archivo con permiso"},
     {"status", "status", "Bateria, memoria y SD"},
+    {"ifconfig", "ifconfig [-a|ifN]", "Interfaces IPv4 en solo lectura"},
+    {"ping", "ping [-c N] [-W s] IPv4", "1-10 ecos, espera de 1-3 s"},
     {"brightness", "brightness [10-100]", "Consulta o cambia el brillo"},
     {"open", "open archivos", "Abre Archivos"},
     {"lock", "lock", "Bloquea la pantalla"},
@@ -42,6 +45,23 @@ constexpr struct Command {
 
 bool starts_with(std::string_view value, std::string_view prefix) noexcept {
     return value.substr(0, prefix.size()) == prefix;
+}
+
+bool parse_number(std::string_view text, unsigned limit, unsigned &number) noexcept {
+    number = 0;
+    if (text.empty()) return false;
+    for (const char digit : text) {
+        if (digit < '0' || digit > '9') return false;
+        const auto value = static_cast<unsigned>(digit - '0');
+        if (value > limit || number > (limit - value) / 10) return false;
+        number = number * 10 + value;
+    }
+    return true;
+}
+
+void format_ip(Shell::Line &line, const char *label, IPv4 ip) noexcept {
+    std::snprintf(line.value.data(), Shell::columns + 1, "%s %u.%u.%u.%u", label,
+                  unsigned(ip[0]), unsigned(ip[1]), unsigned(ip[2]), unsigned(ip[3]));
 }
 
 // Parse one explicit argument. Whitespace in a name must be quoted.
@@ -211,6 +231,7 @@ bool Shell::recall(bool older) noexcept {
 Shell::Result Shell::submit() noexcept {
     if (!length_) {
         if (searching()) { search_page(); return Result::redraw; }
+        if (interface_page_) { show_interfaces(interface_offset_); return Result::redraw; }
         if (!paging_) return Result::unchanged;
         if (hex_page_) show_hex(page_path_, next_offset_);
         else show_file(page_path_, next_offset_, rows - 1, true);
@@ -254,13 +275,91 @@ Shell::Result Shell::submit() noexcept {
         if (count_ < history_limit) ++count_;
         submitted_ = input_;
         lines_ = {};
-        paging_ = false;
+        paging_ = ping_pending_ = interface_page_ = false;
         search_.cancel();
         execute(command);
     }
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
     return edit_path_[0] ? Result::open_editor : Result::redraw;
+}
+
+bool Shell::poll_network() noexcept {
+    if (!ping_pending_ || !network_) return false;
+    const auto reply = network_->poll_ping();
+    if (reply.status == PingStatus::pending) return false;
+    ping_pending_ = false;
+    lines_[2] = {};
+    if (reply.status == PingStatus::reply) {
+        ++ping_received_;
+        std::snprintf(lines_[1].value.data(), columns + 1, "Respuesta: %u ms", static_cast<unsigned>(reply.ms));
+    } else {
+        lines_[1] = reply.status == PingStatus::timeout ? Line{"Sin respuesta"} : Line{"Destino no alcanzable"};
+    }
+    const unsigned lost = (ping_sent_ - ping_received_) * 100u / ping_sent_;
+    std::snprintf(lines_[3].value.data(), columns + 1, "%u env / %u rec / %u%% perdidos",
+                  unsigned(ping_sent_), unsigned(ping_received_), lost);
+    if (ping_sent_ < ping_count_) {
+        if (network_->start_ping(ping_target_, ping_timeout_) == PingStart::started) {
+            ++ping_sent_;
+            ping_pending_ = true;
+            lines_[2] = {"ESC: cancelar"};
+            return true;
+        }
+        lines_[2] = {"No se pudo continuar"};
+        output_ = ShellOutput::error;
+    } else if (!ping_received_) {
+        output_ = ShellOutput::error;
+    }
+    return true;
+}
+
+void Shell::show_interfaces(std::size_t offset) noexcept {
+    lines_ = {};
+    interface_page_ = false;
+    output_ = ShellOutput::text;
+    print(network_->label());
+    struct List {
+        Shell &shell;
+        std::size_t skip;
+        int row = 1;
+    } list{*this, offset};
+    const auto visit = [](void *context, const NetworkInterface &entry) noexcept {
+        auto &list = *static_cast<List *>(context);
+        if (list.skip) { --list.skip; return true; }
+        if (list.row == rows - 1) {
+            list.shell.interface_page_ = true;
+            return false;
+        }
+        auto &line = list.shell.lines_[list.row++];
+        const auto ip = entry.info.address;
+        if (entry.has_ipv4) {
+            std::snprintf(line.value.data(), columns + 1, "if%u %s %u.%u.%u.%u",
+                          unsigned(entry.index), entry.active ? "UP" : "DOWN",
+                          unsigned(ip[0]), unsigned(ip[1]), unsigned(ip[2]), unsigned(ip[3]));
+        } else {
+            std::snprintf(line.value.data(), columns + 1, "if%u %s sin IPv4",
+                          unsigned(entry.index), entry.active ? "UP" : "DOWN");
+        }
+        return true;
+    };
+    if (!network_->interfaces(visit, &list)) {
+        lines_ = {};
+        interface_page_ = false;
+        output_ = ShellOutput::error;
+        return print("No se pudieron leer interfaces");
+    }
+    if (list.row == 1) lines_[1] = {"Sin interfaces disponibles"};
+    if (interface_page_) {
+        interface_offset_ = offset + rows - 2;
+        lines_.back() = {"Enter: mas  ESC: cancelar"};
+    }
+}
+
+void Shell::cancel_ping() noexcept {
+    clear();
+    output_ = ShellOutput::text;
+    print("Ping cancelado");
 }
 
 void Shell::cancel_page() noexcept {
@@ -473,6 +572,104 @@ void Shell::execute(std::string_view command) noexcept {
     if (command == "help") { output_ = ShellOutput::help; return; }
     output_ = ShellOutput::text;
     if (command == "pwd") return print(cwd());
+    if (command == "ifconfig" || starts_with(command, "ifconfig ")) {
+        auto rest = command.substr(8);
+        while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
+        unsigned index = 0;
+        if (!rest.empty() && rest != "-a" &&
+            (!starts_with(rest, "if") || !parse_number(rest.substr(2), std::numeric_limits<unsigned>::max(), index) || !index)) {
+            output_ = ShellOutput::error;
+            return print("Usa ifconfig [-a|ifN]");
+        }
+        if (!network_) {
+            output_ = ShellOutput::error;
+            return print("Red no disponible");
+        }
+        if (rest == "-a") return show_interfaces(0);
+        print(network_->label());
+        if (!index) {
+            NetworkInfo info{};
+            if (!network_->ipv4(info)) {
+                lines_[1] = {"Sin interfaz IPv4 activa"};
+                return;
+            }
+            format_ip(lines_[1], "IPv4:", info.address);
+            format_ip(lines_[2], "Mascara:", info.mask);
+            return;
+        }
+        struct Detail {
+            unsigned index;
+            bool found = false;
+            NetworkInterface entry{};
+        } detail{index};
+        const auto visit = [](void *context, const NetworkInterface &entry) noexcept {
+            auto &detail = *static_cast<Detail *>(context);
+            if (entry.index != detail.index) return true;
+            detail.entry = entry;
+            detail.found = true;
+            return false;
+        };
+        if (!network_->interfaces(visit, &detail) || !detail.found) {
+            output_ = ShellOutput::error;
+            lines_[1] = {"Interfaz no encontrada"};
+            return;
+        }
+        std::snprintf(lines_[1].value.data(), columns + 1, "if%u %s", index, detail.entry.active ? "UP" : "DOWN");
+        if (detail.entry.has_ipv4) {
+            format_ip(lines_[2], "IPv4:", detail.entry.info.address);
+            format_ip(lines_[3], "Mascara:", detail.entry.info.mask);
+        } else lines_[2] = {"Sin IPv4"};
+        return;
+    }
+    if (command == "ping" || starts_with(command, "ping ")) {
+        auto rest = command.substr(4);
+        std::string_view token, target;
+        unsigned count = 1, timeout = 750;
+        bool seen_count = false, seen_timeout = false, valid = true;
+        while (!rest.empty()) {
+            if (!take_argument(rest, token, true)) { valid = false; break; }
+            if (token == "-c" || token == "-W") {
+                const bool is_count = token == "-c";
+                bool &seen = is_count ? seen_count : seen_timeout;
+                unsigned value = 0;
+                if (seen || !take_argument(rest, token) || !parse_number(token, is_count ? 10 : 3, value) || !value) {
+                    valid = false;
+                    break;
+                }
+                seen = true;
+                if (is_count) count = value;
+                else timeout = value * 1000;
+            } else {
+                target = token;
+                valid = rest.empty();
+                break;
+            }
+        }
+        IPv4 address{};
+        if (!valid || !parse_ipv4(target, address) || address[0] == 0 || address[0] >= 224) {
+            output_ = ShellOutput::error;
+            return print("Usa ping [-c 1-10] [-W 1-3] IPv4");
+        }
+        if (!network_) {
+            output_ = ShellOutput::error;
+            return print("Red no disponible");
+        }
+        const auto status = network_->start_ping(address, static_cast<std::uint16_t>(timeout));
+        if (status != PingStart::started) {
+            output_ = ShellOutput::error;
+            return print(status == PingStart::busy ? "Todavia hay un ping pendiente" : "No se pudo iniciar el ping");
+        }
+        ping_pending_ = true;
+        ping_target_ = address;
+        ping_timeout_ = static_cast<std::uint16_t>(timeout);
+        ping_count_ = static_cast<std::uint8_t>(count);
+        ping_sent_ = 1;
+        ping_received_ = 0;
+        print(network_->label());
+        std::snprintf(lines_[1].value.data(), columns + 1, "Ping %.*s...", static_cast<int>(target.size()), target.data());
+        lines_[2] = {"ESC: cancelar"};
+        return;
+    }
     if (command == "sysinfo") {
         lines_[0] = {"        /\\       Basalt OS"};
         lines_[1] = {"    ___/  \\__    Basalt Shell"};

@@ -1,3 +1,13 @@
+add_executable(basalt_network_test network_diagnostics_test.cpp)
+target_link_libraries(basalt_network_test PRIVATE basalt_core)
+add_test(NAME core.network_diagnostics COMMAND basalt_network_test)
+
+if(TARGET basalt_windows_network)
+    add_executable(basalt_windows_network_test windows_network_test.cpp)
+    target_link_libraries(basalt_windows_network_test PRIVATE basalt_windows_network)
+    add_test(NAME simulator.windows_ipv4_loopback COMMAND basalt_windows_network_test)
+endif()
+
 add_executable(basalt_core_test system_identity_test.cpp)
 target_link_libraries(basalt_core_test PRIVATE basalt_core)
 add_test(NAME core.system_identity COMMAND basalt_core_test "${PROJECT_VERSION}")

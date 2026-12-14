@@ -116,6 +116,11 @@ bool LockFlow::press(LockKey key) noexcept {
         return false;
     }
     if (screen_ == LockScreen::terminal) {
+        if (shell_.ssh_active()) {
+            if (key != LockKey::escape) return false;
+            shell_.cancel_ssh();
+            return true;
+        }
         switch (key) {
         case LockKey::up: return shell_.recall(true);
         case LockKey::down: return shell_.recall(false);

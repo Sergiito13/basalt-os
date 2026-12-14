@@ -2,6 +2,7 @@
 #include "sim_card.hpp"
 #include "windows_credential.hpp"
 #include "windows_network.hpp"
+#include "windows_ssh.hpp"
 
 #include <windows.h>
 
@@ -381,7 +382,8 @@ class Preview {
     Credential credential_;
     SimCard card_;
     WindowsNetwork network_;
-    LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_};
+    WindowsSshClient ssh_;
+    LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_};
     LockInput chosen_;
     LockInput confirmation_;
     Setup setup_ = Setup::none;

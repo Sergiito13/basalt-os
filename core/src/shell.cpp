@@ -29,6 +29,10 @@ constexpr struct Command {
     {"open", "open archivos", "Abre Archivos"},
     {"lock", "lock", "Bloquea la pantalla"},
     {"poweroff", "poweroff", "Apaga tras confirmacion"},
+    {"note", "note \"texto\"", "Anade una nota en /sd"},
+    {"find", "find nombre [ruta]", "Busca nombres en la SD"},
+    {"grep", "grep texto archivo", "Busca texto literal por linea"},
+    {"sysinfo", "sysinfo", "El Teide y datos del sistema"},
     {"exit", "exit", "Vuelve al menu"},
 };
 
@@ -37,7 +41,7 @@ bool starts_with(std::string_view value, std::string_view prefix) noexcept {
 }
 
 // Parse one explicit argument. Whitespace in a name must be quoted.
-bool take_argument(std::string_view &remaining, std::string_view &arg) noexcept {
+bool take_argument(std::string_view &remaining, std::string_view &arg, bool allow_dash = false) noexcept {
     while (!remaining.empty() && remaining.front() == ' ') remaining.remove_prefix(1);
     if (remaining.empty()) return false;
     const bool quote = remaining.front() == '"';
@@ -46,7 +50,7 @@ bool take_argument(std::string_view &remaining, std::string_view &arg) noexcept 
     if (quote && end == remaining.npos) return false;
     arg = remaining.substr(0, end);
     remaining.remove_prefix(arg.size() + (quote ? 1 : 0));
-    if (arg.empty() || arg.front() == '-' || arg.find('"') != arg.npos ||
+    if (arg.empty() || (!allow_dash && arg.front() == '-') || arg.find('"') != arg.npos ||
         (!remaining.empty() && remaining.front() != ' ')) return false;
     while (!remaining.empty() && remaining.front() == ' ') remaining.remove_prefix(1);
     return true;
@@ -200,6 +204,7 @@ bool Shell::recall(bool older) noexcept {
 
 Shell::Result Shell::submit() noexcept {
     if (!length_) {
+        if (searching()) { search_page(); return Result::redraw; }
         if (!paging_) return Result::unchanged;
         show_file(page_path_, next_offset_, rows - 1, true);
         return Result::redraw;
@@ -241,6 +246,7 @@ Shell::Result Shell::submit() noexcept {
         submitted_ = input_;
         lines_ = {};
         paging_ = false;
+        search_.cancel();
         execute(command);
     }
     input_ = {};
@@ -277,6 +283,7 @@ void Shell::print(std::string_view text) noexcept {
 void Shell::fail(Card::Error error) noexcept {
     lines_ = {};
     paging_ = false;
+    search_.cancel();
     output_ = ShellOutput::error;
     print(message(error));
 }
@@ -335,11 +342,42 @@ void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, b
     }
 }
 
+void Shell::cancel_search() noexcept {
+    clear();
+    output_ = ShellOutput::text;
+    print("Busqueda cancelada");
+}
+
+void Shell::search_page() noexcept {
+    static_assert(ShellSearch::rows + 1 == rows && ShellSearch::columns == columns);
+    ShellSearch::Page page;
+    const auto error = search_.advance(card_, page);
+    if (error != Card::Error::none) return fail(error);
+    lines_ = {};
+    output_ = ShellOutput::text;
+    for (int i = 0; i < ShellSearch::rows; ++i) lines_[i].value = page[i];
+    if (searching()) lines_.back() = {"Enter: seguir  ESC: cancelar"};
+    else lines_.back() = search_.matched() ? Line{"Fin de la busqueda"} : Line{"Sin coincidencias"};
+}
+
 void Shell::execute(std::string_view command) noexcept {
     if (command == "clear") return clear();
     if (command == "help") { output_ = ShellOutput::help; return; }
     output_ = ShellOutput::text;
     if (command == "pwd") return print(cwd());
+    if (command == "sysinfo") {
+        lines_[0] = {"        /\\       Basalt OS"};
+        lines_[1] = {"    ___/  \\__    Basalt Shell"};
+        lines_[2] = {"___/  El Teide \\____"};
+        lines_[3] = system_ && system_->simulated ? Line{"Modo: simulador"} : Line{"Modo: Basalt Shell"};
+        lines_[4] = {"Pantalla: 240 x 135"};
+        Card::Space info;
+        if (card_.space(info) == Card::Error::none)
+            std::snprintf(lines_[5].value.data(), columns + 1, "SD libre: %llu B",
+                          static_cast<unsigned long long>(info.free));
+        else lines_[5] = {"SD: no disponible"};
+        return;
+    }
     if (command == "poweroff") {
         power_pending_ = true;
         return print("Apagar Basalt OS?\nEscribe si y pulsa Enter\nESC: cancelar");
@@ -399,6 +437,27 @@ void Shell::execute(std::string_view command) noexcept {
 
     const auto space = command.find(' ');
     const auto verb = command.substr(0, space);
+    if (verb == "note" || verb == "find" || verb == "grep") {
+        auto rest = command.substr(verb.size());
+        std::string_view text, path;
+        const bool content = verb == "grep";
+        if (!take_argument(rest, text, true) ||
+            ((content || (verb == "find" && !rest.empty())) && !take_argument(rest, path)) ||
+            !rest.empty()) {
+            output_ = ShellOutput::error;
+            return print(verb == "note" ? "Usa note \"texto\"" :
+                         content ? "Usa grep texto archivo" : "Usa find nombre [ruta]");
+        }
+        if (verb == "note") {
+            const auto result = card_.append_note(text);
+            if (result != Card::Error::none) return fail(result);
+            return print("Nota guardada en /sd/notes.txt");
+        }
+        if (path.empty()) path = "/sd";
+        const auto result = search_.begin(card_, cwd_, content, text, path);
+        if (result != Card::Error::none) return fail(result);
+        return search_page();
+    }
     if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" || verb == "rm") {
         auto rest = command.substr(verb.size());
         std::string_view first, second;

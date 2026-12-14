@@ -36,6 +36,7 @@ class Card {
                            std::size_t &) const noexcept = 0;
         virtual Error space(Space &) const noexcept = 0;
         virtual Error mutate(Write, const char *, const char *) noexcept { return Error::read_only; }
+        virtual Error append_note(std::string_view) noexcept { return Error::read_only; }
       protected:
         ~Provider() = default;
     };
@@ -45,6 +46,7 @@ class Card {
     Error list(const Path &, Visit, void *) const noexcept;
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
+    Error append_note(std::string_view text) const noexcept;
     Error mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept;
     Error write(Write, const Path &cwd, std::string_view first,
                 std::string_view second = {}) const noexcept;

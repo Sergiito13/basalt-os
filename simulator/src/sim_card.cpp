@@ -168,4 +168,29 @@ Error SimCard::mutate(Write operation, const char *from, const char *to) noexcep
     return Error::none;
 }
 
+Error SimCard::append_note(std::string_view text) noexcept {
+    if (!present_) return Error::missing;
+    if (locked_) return Error::read_only;
+    if (fault_) return Error::write_io;
+    constexpr std::string_view target = "/sd/notes.txt";
+    auto slot = find(target);
+    if (slot != slots && entries_[slot].directory) return Error::is_directory;
+    const bool create = slot == slots;
+    if (create) slot = empty_slot();
+    if (slot == slots) return Error::full;
+    auto &entry = entries_[slot];
+    const std::size_t separator = entry.size && entry.data[entry.size - 1] != '\n' ? 1 : 0;
+    const std::size_t required = text.size() + 1 + separator;
+    Card::Space info;
+    space(info);
+    if (required > info.free) return Error::full;
+    if (required > entry.data.size() - entry.size) return Error::too_large;
+    if (create) target.copy(entry.path.data(), target.size());
+    if (separator) entry.data[entry.size++] = '\n';
+    text.copy(entry.data.data() + entry.size, text.size());
+    entry.size += text.size();
+    entry.data[entry.size++] = '\n';
+    return Error::none;
+}
+
 } // namespace basalt::preview

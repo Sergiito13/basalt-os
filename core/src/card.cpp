@@ -247,4 +247,11 @@ Card::Error Card::write(Write operation, const Path &cwd, std::string_view first
     if (!provider_) return Error::read_only;
     return provider_->mutate(operation, source.data(), target.data());
 }
+Card::Error Card::append_note(std::string_view text) const noexcept {
+    if (text.empty() || text.size() > 48 || text.find_first_not_of(' ') == text.npos)
+        return Error::invalid;
+    for (const char ch : text) if (ch < 32 || ch > 126) return Error::invalid;
+    if (!available()) return Error::missing;
+    return provider_ ? provider_->append_note(text) : Error::read_only;
+}
 } // namespace basalt

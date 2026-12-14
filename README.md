@@ -94,3 +94,5 @@ for the Cardputer ADV serial diagnostic and its limitations. The Windows preview
 can also use [file commands](docs/shell-file-operations.md) on its simulated card.
 See [system controls](docs/shell-system-controls.md) for brightness, status,
 the Archivos browser, locking and shutdown.
+See [notes and search](docs/shell-notes-and-search.md) for literal search,
+recursive filename lookup, the notes file and the Teide system card.

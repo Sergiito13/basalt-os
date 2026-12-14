@@ -17,7 +17,7 @@ constexpr int prompt_top(ShellOutput output) noexcept {
     case ShellOutput::welcome: return 37;
     case ShellOutput::cleared: return 20;
     case ShellOutput::unknown: return 76;
-    case ShellOutput::commands: return 101;
+    case ShellOutput::commands: return 108;
     case ShellOutput::listing:
     case ShellOutput::text:
     case ShellOutput::error: return 104;

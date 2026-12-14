@@ -1,0 +1,96 @@
+#include "basalt/lock_flow.hpp"
+#include "sim_card.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+using namespace basalt;
+#define CHECK(expr) do { if (!(expr)) { std::cerr << "Failed: " #expr << '\n'; return 1; } } while (false)
+
+struct LogCard final : Card::Provider {
+    std::string log = std::string(1100, 'x');
+    mutable std::size_t largest = 0, bytes_read = 0;
+    LogCard() {
+        log.replace(93, 5, "ERROR");
+        log[98] = '\r';
+        log[99] = '\n';
+        log.replace(510, 5, "ERROR");
+        log[530] = '\n';
+        log.replace(1095, 5, "ERROR");
+    }
+    bool mounted() const noexcept override { return true; }
+    Card::Error stat(const char *path, Card::Info &info) const noexcept override {
+        if (std::string_view(path) != "/sd/LOG.TXT") return Card::Error::absent;
+        info = {false, log.size()};
+        return Card::Error::none;
+    }
+    Card::Error list(const char *, Card::Visit, void *) const noexcept override { return Card::Error::none; }
+    Card::Error read(const char *, std::uint64_t offset, char *out, std::size_t cap,
+                     std::size_t &count) const noexcept override {
+        count = std::min(cap, log.size() - static_cast<std::size_t>(offset));
+        std::memcpy(out, log.data() + offset, count);
+        largest = std::max(largest, count);
+        bytes_read += count;
+        return Card::Error::none;
+    }
+    Card::Error space(Card::Space &) const noexcept override { return Card::Error::none; }
+};
+
+int main() {
+    preview::SimCard card;
+    LockFlow flow([](const void *, std::u16string_view) noexcept { return true; }, nullptr,
+                  Card{card}, true);
+    for (auto k : {LockKey::enter, LockKey::enter}) {
+        if (flow.screen() == LockScreen::lock) CHECK(flow.type(u'x'));
+        CHECK(flow.press(k));
+    }
+    const auto run = [&](std::u16string_view cmd) {
+        for (auto ch : cmd) if (!flow.type(ch)) return false;
+        return flow.press(LockKey::enter);
+    };
+    const auto line = [&](int row = 0) { return std::string_view(flow.shell().lines()[row].value.data()); };
+    CHECK(run(u"note \"Revisar el log\"") && line() == "Nota guardada en /sd/notes.txt");
+    CHECK(run(u"note \"- guardar seguimiento\""));
+    CHECK(run(u"cat /sd/notes.txt") && line() == "Revisar el log" && line(1) == "- guardar seguimiento");
+    card.set_write_protected(true);
+    CHECK(run(u"note \"No debe entrar\"") && flow.shell().output() == ShellOutput::error);
+    card.set_write_protected(false);
+    CHECK(run(u"cat /sd/notes.txt") && line(2).empty());
+    CHECK(run(u"find nota") && line() == "/sd/docs/nota.txt" &&
+          line(1) == "/sd/docs/Mis notas.txt");
+    CHECK(run(u"find notas /sd/docs") && line() == "/sd/docs/Mis notas.txt");
+    CHECK(run(u"find ZZZ") && line(5) == "Sin coincidencias");
+    CHECK(run(u"grep Basalt /sd/readme.txt") && line() == "1: Basalt OS");
+    CHECK(run(u"grep nada /sd/readme.txt") && line(5) == "Sin coincidencias");
+    CHECK(run(u"grep \"el log\" /sd/notes.txt") && line() == "1: Revisar el log");
+    CHECK(run(u"sysinfo") && line(2).find("El Teide") != std::string_view::npos &&
+          line(3) == "Modo: simulador");
+
+    LogCard log;
+    LockFlow search([](const void *, std::u16string_view) noexcept { return true; }, nullptr, Card{log});
+    CHECK(search.type(u'p') && search.press(LockKey::enter) && search.press(LockKey::enter));
+    const auto grep = [&] {
+        for (auto ch : std::u16string_view(u"grep ERROR /sd/LOG.TXT")) if (!search.type(ch)) return false;
+        return search.press(LockKey::enter);
+    };
+    const auto grep_line = [&] { return std::string_view(search.shell().lines()[0].value.data()); };
+    CHECK(grep() && search.shell().searching() && grep_line().substr(0, 3) == "1: ");
+    CHECK(log.largest == 96 && log.bytes_read == 512);
+    CHECK(search.press(LockKey::enter) && search.shell().searching() &&
+          grep_line().substr(0, 3) == "2: " && log.bytes_read == 1024);
+    CHECK(search.press(LockKey::enter) && !search.shell().searching() &&
+          grep_line().substr(0, 3) == "3: " && log.bytes_read == log.log.size());
+    CHECK(grep() && search.shell().searching());
+    auto before = log.bytes_read;
+    CHECK(search.press(LockKey::escape) && search.screen() == LockScreen::terminal);
+    CHECK(!search.shell().searching() && grep_line() == "Busqueda cancelada");
+    CHECK(!search.press(LockKey::enter) && log.bytes_read == before);
+
+    preview::SimCard full{1};
+    CHECK(Card{full}.append_note("no hay espacio") == Card::Error::full);
+    Card::Info info;
+    CHECK(full.stat("/sd/notes.txt", info) == Card::Error::absent);
+    return 0;
+}

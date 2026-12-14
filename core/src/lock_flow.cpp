@@ -126,6 +126,10 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         }
         case LockKey::escape:
+            if (shell_.searching()) {
+                shell_.cancel_search();
+                return true;
+            }
             if (shell_.confirming_poweroff()) {
                 shell_.cancel_poweroff();
                 return true;

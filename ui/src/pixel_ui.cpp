@@ -667,6 +667,7 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 8, 72, "mkdir  touch  cp  mv  rm", white);
         text(row, 8, 80, "status  brightness  lock", white);
         text(row, 8, 88, "open archivos  poweroff", white);
+        text(row, 8, 96, "note  find  grep  sysinfo", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);

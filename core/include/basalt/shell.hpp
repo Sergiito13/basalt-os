@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "basalt/shell_search.hpp"
 
 #include <array>
 
@@ -34,6 +35,8 @@ class Shell {
     bool paging() const noexcept { return paging_; }
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
     void cancel_remove() noexcept;
+    bool searching() const noexcept { return search_.active(); }
+    void cancel_search() noexcept;
     bool confirming_poweroff() const noexcept { return power_pending_; }
     void cancel_poweroff() noexcept;
 
@@ -46,6 +49,7 @@ class Shell {
 
     void show(ShellOutput output) noexcept {
         paging_ = power_pending_ = false;
+        search_.cancel();
         remove_path_ = {};
         submitted_ = {};
         lines_ = {};
@@ -61,6 +65,7 @@ class Shell {
     void follow_cursor() noexcept;
     void print(std::string_view text) noexcept;
     void fail(Card::Error error) noexcept;
+    void search_page() noexcept;
     void show_file(const Card::Path &, std::uint64_t offset, int rows, bool paginate) noexcept;
     void execute(std::string_view command) noexcept;
     using Input = std::array<char, capacity + 1>;
@@ -75,6 +80,7 @@ class Shell {
     Card::Path cwd_{'/'}, page_path_{}, remove_path_{};
     std::uint64_t next_offset_ = 0;
     bool paging_ = false, power_pending_ = false;
+    ShellSearch search_{};
 };
 
 } // namespace basalt

@@ -210,7 +210,7 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
-        } else if (state.screen == Screen::files) {
+        } else if (state.screen == Screen::files || state.screen == Screen::editor) {
             invalidate(window, 4, 15, 236, 119);
         } else if (state.screen == Screen::terminal) {
             const int top = terminal_layout::prompt_top(state.terminal->output());

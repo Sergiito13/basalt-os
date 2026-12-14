@@ -34,6 +34,7 @@ class Shell {
     const char *cwd() const noexcept { return cwd_.data(); }
     bool paging() const noexcept { return paging_; }
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
+    const Card::Path &edit_path() const noexcept { return edit_path_; }
     void cancel_remove() noexcept;
     bool searching() const noexcept { return search_.active(); }
     void cancel_search() noexcept;
@@ -58,7 +59,7 @@ class Shell {
 
     void clear() noexcept;
     bool recall(bool older) noexcept;
-    enum class Result { unchanged, redraw, exit, lock, open_files, power_off };
+    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, power_off };
     Result submit() noexcept;
 
   private:
@@ -66,6 +67,7 @@ class Shell {
     void print(std::string_view text) noexcept;
     void fail(Card::Error error) noexcept;
     void search_page() noexcept;
+    void tail_file(const Card::Path &, std::uint64_t size) noexcept;
     void show_file(const Card::Path &, std::uint64_t offset, int rows, bool paginate) noexcept;
     void execute(std::string_view command) noexcept;
     using Input = std::array<char, capacity + 1>;
@@ -77,7 +79,8 @@ class Shell {
     std::array<Line, rows> lines_{};
     Card card_;
     SystemControls *system_;
-    Card::Path cwd_{'/'}, page_path_{}, remove_path_{};
+    Card::Path cwd_{'/'}, page_path_{}, remove_path_{}, edit_path_{};
+    bool remove_dir_ = false;
     std::uint64_t next_offset_ = 0;
     bool paging_ = false, power_pending_ = false;
     ShellSearch search_{};

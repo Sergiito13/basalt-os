@@ -207,6 +207,32 @@ Card::Error Card::mutable_file(const Path &cwd, std::string_view input, Path &re
     return info.directory ? Error::is_directory : Error::none;
 }
 
+Card::Error Card::empty_directory(const Path &cwd, std::string_view input, Path &result) const noexcept {
+    Info info;
+    const auto error = locate(cwd, input, result, info);
+    if (error != Error::none) return error;
+    if (!inside_sd(result)) return Error::read_only;
+    if (!info.directory) return Error::not_directory;
+    bool nonempty = false;
+    const auto status = list(result, [](void *ctx, std::string_view, Info) noexcept {
+        *static_cast<bool *>(ctx) = true;
+        return false;
+    }, &nonempty);
+    if (status != Error::none) return status;
+    return nonempty ? Error::not_empty : Error::none;
+}
+
+// The editor may replace one existing file only, and the provider must opt in.
+Card::Error Card::replace_text(const Path &target, std::string_view text) const noexcept {
+    if (text.size() > 512) return Error::too_large;
+    for (char ch : text)
+        if ((ch < 32 || ch > 126) && ch != '\r' && ch != '\n' && ch != '\t') return Error::binary;
+    Path file;
+    const auto error = mutable_file(Path{'/'}, target.data(), file);
+    if (error != Error::none) return error;
+    return provider_ ? provider_->replace_text(file.data(), text) : Error::read_only;
+}
+
 Card::Error Card::write(Write operation, const Path &cwd, std::string_view first,
                         std::string_view second) const noexcept {
     Path source{}, target{};
@@ -215,7 +241,11 @@ Card::Error Card::write(Write operation, const Path &cwd, std::string_view first
         const auto error = mutable_file(cwd, first, source);
         if (error != Error::none) return error;
     }
-    if (operation != Write::remove) {
+    if (operation == Write::remove_dir) {
+        const auto error = empty_directory(cwd, first, source);
+        if (error != Error::none) return error;
+    }
+    if (operation != Write::remove && operation != Write::remove_dir) {
         const auto path = two_paths ? second : first;
         if (path.empty()) return Error::invalid;
         if (path.size() > path_limit) return Error::too_long;

@@ -33,6 +33,9 @@ constexpr struct Command {
     {"find", "find nombre [ruta]", "Busca nombres en la SD"},
     {"grep", "grep texto archivo", "Busca texto literal por linea"},
     {"sysinfo", "sysinfo", "El Teide y datos del sistema"},
+    {"tail", "tail ruta", "Ultimas filas de un archivo"},
+    {"edit", "edit ruta", "Edita texto en la SD simulada"},
+    {"rmdir", "rmdir ruta", "Borra solo carpetas vacias"},
     {"exit", "exit", "Vuelve al menu"},
 };
 
@@ -72,6 +75,7 @@ const char *message(Card::Error error) noexcept {
     case Error::read_only: return "Solo lectura fuera de la SD demo";
     case Error::full: return "Tarjeta SD llena";
     case Error::write_io: return "Error de escritura en la SD";
+    case Error::not_empty: return "Carpeta no vacia";
     case Error::none: return "";
     }
     return "";
@@ -128,8 +132,9 @@ bool Shell::complete() noexcept {
             match = command.name;
         }
     } else {
-        const bool reading = verb == "cat" || verb == "head" || verb == "more";
-        if (!reading && verb != "cd" && verb != "ls") return false;
+        const bool reading = verb == "cat" || verb == "head" || verb == "more" ||
+                             verb == "tail" || verb == "edit";
+        if (!reading && verb != "cd" && verb != "ls" && verb != "rmdir") return false;
         if (verb == "ls" && starts_with(prefix, "-l ")) {
             start = full.find_first_not_of(' ', start + 3);
             if (start == full.npos) start = full.size();
@@ -218,9 +223,10 @@ Shell::Result Shell::submit() noexcept {
         cancel_remove();
         lines_ = {};
         if (confirmed) {
-            const auto result = card_.write(Card::Write::remove, cwd_, target.data());
+            const auto operation = remove_dir_ ? Card::Write::remove_dir : Card::Write::remove;
+            const auto result = card_.write(operation, cwd_, target.data());
             if (result != Card::Error::none) fail(result);
-            else print("Archivo borrado");
+            else print(remove_dir_ ? "Carpeta borrada" : "Archivo borrado");
         } else {
             print("Borrado cancelado");
         }
@@ -239,6 +245,7 @@ Shell::Result Shell::submit() noexcept {
         show(ShellOutput::cleared);
         return Result::open_files;
     }
+    edit_path_ = {};
     if (!command.empty()) {
         for (int i = history_limit - 1; i > 0; --i) history_[i] = history_[i - 1];
         history_[0] = input_;
@@ -251,7 +258,7 @@ Shell::Result Shell::submit() noexcept {
     }
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
-    return Result::redraw;
+    return edit_path_[0] ? Result::open_editor : Result::redraw;
 }
 
 void Shell::cancel_remove() noexcept {
@@ -340,6 +347,56 @@ void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, b
     } else if (paginate) {
         lines_.back() = {"Fin del archivo"};
     }
+}
+
+void Shell::tail_file(const Card::Path &path, std::uint64_t size) noexcept {
+    lines_ = {};
+    output_ = ShellOutput::text;
+    if (!size) return print("Archivo vacio");
+    constexpr std::uint64_t scan_limit = 4096;
+    const auto floor = size > scan_limit ? size - scan_limit : 0;
+    auto end = size;
+    std::array<char, 96> block{};
+    std::array<char, columns> suffix{};
+    std::size_t length = 0;
+    int count = 0;
+    bool clipped = false;
+    const auto emit = [&] {
+        auto &line = lines_[rows - 1 - count++].value;
+        std::reverse_copy(suffix.begin(), suffix.begin() + length, line.begin());
+        if (clipped) std::copy_n("...", 3, line.begin());
+        length = 0;
+        clipped = false;
+    };
+    while (end > floor && count < rows) {
+        const auto request = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), end - floor));
+        const auto offset = end - request;
+        std::size_t got = 0;
+        const auto result = card_.read_block(path, offset, block.data(), request, got);
+        if (result != Card::Error::none) return fail(result);
+        if (got != request) return fail(Card::Error::io);
+        for (auto i = got; i > 0 && count < rows;) {
+            const auto ch = static_cast<unsigned char>(block[--i]);
+            if (ch == '\n') {
+                if (offset + i + 1 != size) emit();
+            } else if (ch != '\r') {
+                if (ch < 32 && ch != '\t') return fail(Card::Error::binary);
+                if (length == suffix.size()) clipped = true;
+                else suffix[length++] = ch == '\t' ? ' ' : ch < 127 ? static_cast<char>(ch) : '?';
+            }
+        }
+        end = offset;
+    }
+    if (count < rows) {
+        if (floor && length >= 3) clipped = true;
+        emit();
+    }
+    const int first = rows - count;
+    if (first) {
+        for (int i = 0; i < count; ++i) lines_[i] = lines_[first + i];
+        for (int i = count; i < rows; ++i) lines_[i] = {};
+    }
+    if (floor && count < rows) lines_[count] = {"Cola limitada a 4 KiB"};
 }
 
 void Shell::cancel_search() noexcept {
@@ -458,7 +515,8 @@ void Shell::execute(std::string_view command) noexcept {
         if (result != Card::Error::none) return fail(result);
         return search_page();
     }
-    if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" || verb == "rm") {
+    if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" ||
+        verb == "rm" || verb == "rmdir" || verb == "edit") {
         auto rest = command.substr(verb.size());
         std::string_view first, second;
         const bool pair = verb == "cp" || verb == "mv";
@@ -466,10 +524,29 @@ void Shell::execute(std::string_view command) noexcept {
             output_ = ShellOutput::error;
             return print(pair ? "Usa origen y destino, sin flags" : "Usa una ruta, sin flags");
         }
-        if (verb == "rm") {
+        if (verb == "edit") {
             Card::Path target;
             const auto result = card_.mutable_file(cwd_, first, target);
             if (result != Card::Error::none) return fail(result);
+            edit_path_ = target;
+            return;
+        }
+        if (verb == "rm" || verb == "rmdir") {
+            Card::Path target;
+            const auto result = verb == "rmdir" ? card_.empty_directory(cwd_, first, target)
+                                                 : card_.mutable_file(cwd_, first, target);
+            if (result != Card::Error::none) return fail(result);
+            if (verb == "rmdir") {
+                const auto fold = [](char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch; };
+                const auto a = std::string_view(cwd());
+                const auto b = std::string_view(target.data());
+                if (a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
+                      [&](char x, char y) { return fold(x) == fold(y); })) {
+                    output_ = ShellOutput::error;
+                    return print("Sal primero de esa carpeta");
+                }
+            }
+            remove_dir_ = verb == "rmdir";
             remove_path_ = target;
             print(target.data());
             lines_[3] = {"Escribe si y pulsa Enter"};
@@ -511,7 +588,7 @@ void Shell::execute(std::string_view command) noexcept {
         }
         return;
     }
-    const bool reading = verb == "cat" || verb == "head" || verb == "more";
+    const bool reading = verb == "cat" || verb == "head" || verb == "more" || verb == "tail";
     if (verb != "ls" && !reading && verb != "cd") {
         output_ = ShellOutput::unknown;
         return;
@@ -541,6 +618,7 @@ void Shell::execute(std::string_view command) noexcept {
     if (error != Card::Error::none) return fail(error);
     if (reading) {
         if (info.directory) return fail(Card::Error::is_directory);
+        if (verb == "tail") return tail_file(resolved, info.bytes);
         if (verb == "cat" && info.bytes > Card::text_limit) return fail(Card::Error::too_large);
         return show_file(resolved, 0, verb == "cat" ? rows : rows - 1, verb == "more");
     }

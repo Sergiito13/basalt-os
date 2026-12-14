@@ -96,3 +96,5 @@ See [system controls](docs/shell-system-controls.md) for brightness, status,
 the Archivos browser, locking and shutdown.
 See [notes and search](docs/shell-notes-and-search.md) for literal search,
 recursive filename lookup, the notes file and the Teide system card.
+See [text tools](docs/shell-text-tools.md) for tail, the text editor and
+removing empty directories.

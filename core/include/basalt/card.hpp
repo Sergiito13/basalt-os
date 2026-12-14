@@ -18,9 +18,9 @@ class Card {
         const char *name() const noexcept;
     };
     enum class Error {
-        none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary, exists, read_only, full, write_io
+        none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary, exists, read_only, full, write_io, not_empty
     };
-    enum class Write { mkdir, touch, copy, move, remove };
+    enum class Write { mkdir, touch, copy, move, remove, remove_dir };
     using Path = std::array<char, path_limit + 1>;
     struct Info { bool directory = false; std::uint64_t bytes = 0; };
     struct Space { std::uint64_t total = 0, free = 0; };
@@ -37,6 +37,7 @@ class Card {
         virtual Error space(Space &) const noexcept = 0;
         virtual Error mutate(Write, const char *, const char *) noexcept { return Error::read_only; }
         virtual Error append_note(std::string_view) noexcept { return Error::read_only; }
+        virtual Error replace_text(const char *, std::string_view) noexcept { return Error::read_only; }
       protected:
         ~Provider() = default;
     };
@@ -47,6 +48,8 @@ class Card {
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
     Error append_note(std::string_view text) const noexcept;
+    Error replace_text(const Path &, std::string_view) const noexcept;
+    Error empty_directory(const Path &cwd, std::string_view input, Path &result) const noexcept;
     Error mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept;
     Error write(Write, const Path &cwd, std::string_view first,
                 std::string_view second = {}) const noexcept;

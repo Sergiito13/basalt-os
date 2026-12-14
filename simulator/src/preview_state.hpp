@@ -34,6 +34,11 @@ inline UiState ui_state(const LockFlow &flow) noexcept {
         state.files = &flow.files();
         state.menu_demo_status = true;
         break;
+    case LockScreen::editor:
+        state.screen = Screen::editor;
+        state.editor = &flow.editor();
+        state.menu_demo_status = true;
+        break;
     case LockScreen::powered_off:
         state.screen = Screen::powered_off;
         break;

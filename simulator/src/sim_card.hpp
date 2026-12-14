@@ -20,6 +20,7 @@ class SimCard final : public Card::Provider {
     Card::Error space(Card::Space &) const noexcept override;
     Card::Error mutate(Card::Write, const char *, const char *) noexcept override;
     Card::Error append_note(std::string_view) noexcept override;
+    Card::Error replace_text(const char *, std::string_view) noexcept override;
 
   private:
     struct Entry {

@@ -128,15 +128,23 @@ Error SimCard::mutate(Write operation, const char *from, const char *to) noexcep
     if (locked_) return Error::read_only;
     if (fault_) return Error::write_io;
     const bool uses_source = operation == Write::copy || operation == Write::move ||
-                             operation == Write::remove;
+                             operation == Write::remove || operation == Write::remove_dir;
     std::size_t source = slots;
     if (uses_source) {
         if (!legal_path(from)) return Error::invalid;
         source = find(from);
         if (source == slots) return Error::absent;
-        if (entries_[source].directory) return Error::is_directory;
+        if (operation == Write::remove_dir) {
+            if (!entries_[source].directory) return Error::not_directory;
+            for (const auto &entry : entries_) {
+                if (entry.path[0] && equal(parent(entry.path.data()), from)) return Error::not_empty;
+            }
+        } else if (entries_[source].directory) return Error::is_directory;
     }
-    if (operation == Write::remove) { entries_[source] = {}; return Error::none; }
+    if (operation == Write::remove || operation == Write::remove_dir) {
+        entries_[source] = {};
+        return Error::none;
+    }
 
     const std::string_view target(to);
     if (!legal_path(target)) return Error::invalid;
@@ -165,6 +173,25 @@ Error SimCard::mutate(Write operation, const char *from, const char *to) noexcep
     entry.path = {};
     target.copy(entry.path.data(), target.size());
     entry.directory = operation == Write::mkdir;
+    return Error::none;
+}
+
+Error SimCard::replace_text(const char *path, std::string_view text) noexcept {
+    if (!present_) return Error::missing;
+    if (locked_) return Error::read_only;
+    if (fault_) return Error::write_io;
+    if (!legal_path(path)) return Error::invalid;
+    const auto slot = find(path);
+    if (slot == slots) return Error::absent;
+    auto &entry = entries_[slot];
+    if (entry.directory) return Error::is_directory;
+    if (text.size() > entry.data.size()) return Error::too_large;
+    Card::Space info;
+    space(info);
+    if (text.size() > entry.size && text.size() - entry.size > info.free) return Error::full;
+    entry.data = {};
+    text.copy(entry.data.data(), text.size());
+    entry.size = text.size();
     return Error::none;
 }
 

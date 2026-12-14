@@ -49,6 +49,7 @@ void LockInput::clear() noexcept {
 
 bool LockFlow::type(char16_t character) noexcept {
     if (screen_ == LockScreen::terminal) return shell_.type(character);
+    if (screen_ == LockScreen::editor) return editor_.insert(character);
     if (screen_ != LockScreen::lock || !input_.append(character)) {
         return false;
     }
@@ -60,11 +61,30 @@ void LockFlow::power_off() noexcept {
     input_.clear();
     shell_.reset();
     files_.close();
+    editor_.close();
     screen_ = LockScreen::powered_off;
 }
 
 bool LockFlow::press(LockKey key) noexcept {
     if (screen_ == LockScreen::powered_off) return false;
+    if (screen_ == LockScreen::editor) {
+        switch (key) {
+        case LockKey::left: return editor_.horizontal(false);
+        case LockKey::right: return editor_.horizontal(true);
+        case LockKey::up: return editor_.vertical(false);
+        case LockKey::down: return editor_.vertical(true);
+        case LockKey::enter: return editor_.insert(u'\n');
+        case LockKey::backspace: return editor_.erase();
+        case LockKey::commands: return editor_.save();
+        case LockKey::escape:
+            if (editor_.request_exit()) {
+                editor_.close();
+                screen_ = LockScreen::terminal;
+            }
+            return true;
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::files) {
         switch (key) {
         case LockKey::up: return files_.move(false);
@@ -114,6 +134,11 @@ bool LockFlow::press(LockKey key) noexcept {
                 input_.clear();
                 invalid_ = false;
                 screen_ = LockScreen::lock;
+                return true;
+            }
+            if (result == Shell::Result::open_editor) {
+                editor_.open(shell_.edit_path());
+                screen_ = LockScreen::editor;
                 return true;
             }
             if (result == Shell::Result::open_files) {

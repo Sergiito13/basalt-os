@@ -668,6 +668,7 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 8, 80, "status  brightness  lock", white);
         text(row, 8, 88, "open archivos  poweroff", white);
         text(row, 8, 96, "note  find  grep  sysinfo", white);
+        text(row, 8, 104, "tail  edit  rmdir", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
@@ -680,6 +681,22 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
     const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
     if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, accent);
     else row.fill(cursor_x, top + 7, 5, 1, accent);
+}
+
+void editor_screen(const Row& row, const UiState& state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *editor = state.editor;
+    if (!editor) return;
+    text(row, 8, 19, "Editor de texto", accent);
+    text(row, 8, 30, editor->path(), white);
+    if (editor->ready()) {
+        for (int i = 0; i < TextEditor::rows; ++i)
+            text(row, 8, 44 + i * 10, editor->view()[i].data(), white);
+        row.fill(8 + 6 * editor->cursor_col(), 51 + 10 * editor->cursor_row(), 5, 1, accent);
+    }
+    text(row, 8, 108, editor->status(), editor->dirty() || !editor->ready() ? accent : white);
+    row.fill(4, 119, 232, 1, white);
+    description(row, 8, 125, "F2 Guardar    ESC Volver", white);
 }
 
 void files_screen(const Row& row, const UiState& state) noexcept {
@@ -774,6 +791,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         break;
     }
     case Screen::files: files_screen(row, state); break;
+    case Screen::editor: editor_screen(row, state); break;
     case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;

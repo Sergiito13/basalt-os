@@ -323,9 +323,9 @@ bool Shell::poll_network() noexcept {
     } else {
         lines_[1] = reply.status == PingStatus::timeout ? Line{"Sin respuesta"} : Line{"Destino no alcanzable"};
     }
-    const unsigned lost = (ping_sent_ - ping_received_) * 100u / ping_sent_;
+    const auto lost = static_cast<std::uint8_t>((ping_sent_ - ping_received_) * 100u / ping_sent_);
     std::snprintf(lines_[3].value.data(), columns + 1, "%u env / %u rec / %u%% perdidos",
-                  unsigned(ping_sent_), unsigned(ping_received_), lost);
+                  unsigned(ping_sent_), unsigned(ping_received_), unsigned(lost));
     if (ping_sent_ < ping_count_) {
         if (network_->start_ping(ping_target_, ping_timeout_) == PingStart::started) {
             ++ping_sent_;

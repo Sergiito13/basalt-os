@@ -88,3 +88,7 @@ if(TARGET basalt_windows_ssh)
     add_test(NAME simulator.ssh_pty COMMAND basalt_ssh_pty_test)
     set_tests_properties(simulator.ssh_pty PROPERTIES TIMEOUT 20)
 endif()
+
+add_executable(basalt_wifi_profile_test wifi_profile_test.cpp)
+target_link_libraries(basalt_wifi_profile_test PRIVATE basalt_core)
+add_test(NAME core.wifi_profile COMMAND basalt_wifi_profile_test)

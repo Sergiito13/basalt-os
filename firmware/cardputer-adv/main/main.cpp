@@ -1,5 +1,8 @@
 #include "basalt/shell.hpp"
 #include "sd_card.hpp"
+#ifdef BASALT_WIFI_PROTOTYPE
+#include "wifi_station.hpp"
+#endif
 
 #include "esp_log.h"
 
@@ -8,6 +11,12 @@ constexpr char tag[] = "Basalt SD";
 }
 
 extern "C" void app_main() {
+#ifdef BASALT_WIFI_PROTOTYPE
+    // The smoke target reports status only, without starting the radio.
+    static basalt::device::WifiStation wifi;
+    basalt::NetworkInfo info;
+    ESP_LOGI(tag, "Wi-Fi: %s", wifi.ipv4(info) ? "IPv4 disponible" : "apagado");
+#endif
     basalt::device::SdCard sd;
     const auto status = sd.mount();
     if (status != ESP_OK)

@@ -116,6 +116,7 @@ constexpr Glyph digits[] = {
     {14,17,17,15,1,1,14},
 };
 constexpr Glyph percent{24,25,2,4,8,19,3};
+constexpr Glyph greater{16,8,4,2,4,8,16}, quote{4,4,8,0,0,0,0};
 constexpr Glyph blank{}, colon{0,0,4,0,4,0,0}, comma{0,0,0,0,0,4,8},
     dot{0,0,0,0,0,0,4}, star{0,4,21,14,21,4,0}, slash{1,1,2,4,8,16,16},
     question{14,17,1,2,4,0,4}, enye{13,22,30,17,17,17,17},
@@ -142,6 +143,8 @@ const Glyph& glyph(unsigned ch) noexcept {
     case '*': return star;
     case '/': return slash;
     case '%': return percent;
+    case '>': return greater;
+    case 39: return quote;
     case 0x00bf: return inverted_question;
     case 0x00e9: return acute_e;
     case 0x00ed: return acute_i;
@@ -509,6 +512,9 @@ unsigned compact_glyph(unsigned ch) noexcept {
     case 'V': return 0b101101101101010;
     case 'D': return 0b110101101101110;
     case 'F': return 0b111100110100100;
+    case '1': return 0b010110010010111;
+    case '2': return 0b111001111100111;
+    case '3': return 0b111001111001111;
     case 'b': return 0b100110101101110;
     case 'e': return 0b000111110100111;
     case 'f': return 0b011010111010010;
@@ -576,16 +582,160 @@ void launcher_status(const Row& row, bool demo, Color white, Color accent) noexc
     text(row, demo ? 217 : 229, 3, demo ? "92%" : "?", ink);
 }
 
-void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
-    constexpr Color black = rgb(0, 0, 0);
-    constexpr Color white = rgb(255, 255, 255);
-    constexpr Color accent = rgb(255, 133, 0);
-    constexpr Color gray = rgb(183, 183, 183);
-    row.fill(0, 0, screen_width, screen_height, black);
+constexpr Color white = rgb(255, 255, 255);
+constexpr Color accent = rgb(255, 133, 0);
+constexpr Color gray = rgb(183, 183, 183);
+
+void launcher_header(const Row& row, bool demo) noexcept {
+    row.fill(0, 0, screen_width, screen_height, 0);
     text(row, 9, 3, "Basalt", white);
     text(row, 47, 3, "OS", accent);
-    launcher_status(row, state.menu_demo_status, white, accent);
+    launcher_status(row, demo, white, accent);
     row.fill(4, 13, 232, 1, white);
+}
+
+void terminal_screen(const Row& row, const Shell& session) noexcept {
+    launcher_header(row, true);
+    if (row.y < 14) return;
+    if (row.y >= 119) {
+        row.fill(4, 119, 232, 1, white);
+        const auto key = [&](int x, int w, const char* cap, const char* label) {
+            outline(row, {x, 122, x + w, 133}, accent);
+            description(row, x + 3, 125, cap, accent);
+            description(row, x + w + 4, 125, label, white);
+        };
+        key(8, 13, "F1", "Ayuda");
+        key(59, 13, "F2", "Comandos");
+        key(122, 13, "F3", "Limpiar");
+        key(181, 17, "ESC", "Salir");
+        return;
+    }
+
+    const auto output = session.output();
+    if (output != ShellOutput::cleared) {
+        text(row, 8, 19, "Basalt Shell", white);
+        text(row, 83, 19, "v0.1.0", gray);
+        text(row, 8, 27, "Escribe '", gray);
+        text(row, 62, 27, "help", accent);
+        text(row, 86, 27, "' para ver los comandos.", gray);
+    }
+    const auto prompt = [&](int y, std::string_view value) {
+        text(row, 8, y, "bs>", accent);
+        if (row.y < y || row.y >= y + 7) return;
+        const auto visible = value.substr(0, Shell::visible_input);
+        for (std::size_t i = 0; i < visible.size(); ++i)
+            draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], white);
+    };
+    if (*session.submitted()) prompt(37, session.submitted());
+    switch (output) {
+    case ShellOutput::error:
+    case ShellOutput::text:
+    case ShellOutput::listing: {
+        static_assert(25 + 6 * Card::name_limit <= screen_width);
+        int y = 47;
+        for (const auto& line : session.lines()) {
+            constexpr int x = 10;
+            if (line.icon == Shell::Icon::none) {
+                text(row, x, y, line.value.data(), output == ShellOutput::error ? accent : white);
+            } else {
+                if (line.icon == Shell::Icon::directory) {
+                    row.fill(x, y, 4, 2, white);
+                    row.box(x, y + 1, 10, 6, white);
+                } else {
+                    row.box(x, y - 1, 7, 9, white);
+                    row.fill(x + 2, y + 2, 3, 1, white);
+                    row.fill(x + 2, y + 4, 3, 1, white);
+                }
+                text(row, x + 15, y, line.value.data(), white);
+            }
+            y += 9;
+        }
+        break;
+    }
+    case ShellOutput::help:
+        text(row, 8, 48, "pwd         Ruta actual", white);
+        text(row, 8, 57, "cd ruta     Cambia directorio", white);
+        text(row, 8, 66, "ls o ls ruta: lista directorio", white);
+        text(row, 8, 75, "cat ruta    Lee texto", white);
+        text(row, 8, 84, "Tab: completar  Flechas: editar", white);
+        text(row, 8, 93, "help comando  history  clear  exit", white);
+        break;
+    case ShellOutput::commands:
+        text(row, 8, 48, "help  pwd  cd  ls  cat", white);
+        text(row, 8, 56, "history  clear  exit", white);
+        text(row, 8, 64, "ls -l  head  more  df", white);
+        text(row, 8, 72, "mkdir  touch  cp  mv  rm", white);
+        text(row, 8, 80, "status  brightness  lock", white);
+        text(row, 8, 88, "open archivos  poweroff", white);
+        text(row, 8, 96, "note  find  grep  sysinfo", white);
+        text(row, 8, 104, "tail  edit  rmdir", white);
+        break;
+    case ShellOutput::unknown:
+        text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
+        break;
+    default: break;
+    }
+    const int top = terminal_layout::prompt_top(output);
+    prompt(top, session.input() + session.first_visible());
+    if (session.first_visible()) text(row, 26, top, "<", accent);
+    const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
+    if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, accent);
+    else row.fill(cursor_x, top + 7, 5, 1, accent);
+}
+
+void editor_screen(const Row& row, const UiState& state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *editor = state.editor;
+    if (!editor) return;
+    text(row, 8, 19, "Editor de texto", accent);
+    text(row, 8, 30, editor->path(), white);
+    if (editor->ready()) {
+        for (int i = 0; i < TextEditor::rows; ++i)
+            text(row, 8, 44 + i * 10, editor->view()[i].data(), white);
+        row.fill(8 + 6 * editor->cursor_col(), 51 + 10 * editor->cursor_row(), 5, 1, accent);
+    }
+    text(row, 8, 108, editor->status(), editor->dirty() || !editor->ready() ? accent : white);
+    row.fill(4, 119, 232, 1, white);
+    description(row, 8, 125, "F2 Guardar    ESC Volver", white);
+}
+
+void files_screen(const Row& row, const UiState& state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *files = state.files;
+    if (!files) return;
+    text(row, 8, 19, "Archivos", accent);
+    text(row, 8, 30, files->path(), white);
+    if (files->error() != Card::Error::none) {
+        using Error = Card::Error;
+        const auto error = files->error();
+        text(row, 8, 54, error == Error::missing ? "Sin tarjeta SD"
+                       : error == Error::binary ? "Archivo no es texto legible"
+                       : "No se puede leer esta ruta", accent);
+    } else if (files->reading()) {
+        text(row, 8, 45, files->selected_name(), accent);
+        int y = 55;
+        for (const auto& line : files->preview()) {
+            text(row, 8, y, line.data(), white);
+            y += 11;
+        }
+    } else if (files->empty()) {
+        text(row, 8, 54, "Directorio vacio", gray);
+    } else {
+        for (int i = 0; i < FileBrowser::rows; ++i) {
+            const auto& line = files->lines()[i];
+            if (!line.name[0]) break;
+            const int y = 44 + i * 11;
+            if (i == files->selected()) outline(row, {5, y - 2, 235, y + 9}, accent);
+            text(row, 10, y, line.directory ? "/" : " ", gray);
+            text(row, 22, y, line.name.data(), white);
+        }
+    }
+    row.fill(4, 119, 232, 1, white);
+    description(row, 8, 125, "ENTER Abrir   BACK Subir   ESC Volver", white);
+}
+
+void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
+    launcher_header(row, state.menu_demo_status);
 
     const int first = menu_layout::first_visible(selection);
     for (int slot = 0; slot < menu_layout::visible_rows; ++slot) {
@@ -635,11 +785,27 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     }
     const Row row{y, out};
     switch (state.screen) {
+    case Screen::terminal: {
+        static constexpr Shell welcome{};
+        terminal_screen(row, state.terminal ? *state.terminal : welcome);
+        break;
+    }
+    case Screen::files: files_screen(row, state); break;
+    case Screen::editor: editor_screen(row, state); break;
+    case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
     case Screen::unavailable:
         unavailable_screen(row, state, std::clamp(state.selection, 0, last_category));
         break;
+    }
+    if (state.brightness >= 100) return;
+    const auto level = static_cast<unsigned>(std::clamp(state.brightness, 10, 100));
+    // Scale only the row already being rendered; no extra framebuffer or timer.
+    for (int x = 0; x < screen_width; ++x) {
+        const unsigned color = out[x];
+        out[x] = static_cast<std::uint16_t>((((color >> 11) * level / 100) << 11) |
+                 ((((color >> 5) & 63) * level / 100) << 5) | ((color & 31) * level / 100));
     }
 }
 

@@ -1,4 +1,5 @@
 #include "preview_state.hpp"
+#include "sim_card.hpp"
 #include "windows_credential.hpp"
 
 #include <windows.h>
@@ -23,6 +24,10 @@ enum class Setup { none, choose, confirm };
 
 std::optional<LockKey> lock_key(WPARAM key) noexcept {
     switch (key) {
+    case VK_F1: return LockKey::help;
+    case VK_F2: return LockKey::commands;
+    case VK_F3: return LockKey::clear;
+    case VK_TAB: return LockKey::tab;
     case VK_BACK:
         return LockKey::backspace;
     case VK_RETURN:
@@ -126,7 +131,7 @@ class Preview {
                     invalidate_setup(window);
                 }
             } else if (flow_.type(static_cast<char16_t>(wparam))) {
-                refresh(window);
+                refresh(window, true);
             }
             return 0;
         case WM_PAINT:
@@ -195,15 +200,21 @@ class Preview {
         }
     }
 
-    void refresh(HWND window) {
+    void refresh(HWND window, bool editing = false) {
         if (setup_ != Setup::none) {
             painted_state_.reset();
             InvalidateRect(window, nullptr, FALSE);
             return;
         }
         const auto state = current_state();
-        if (!painted_state_ || painted_state_->screen != state.screen) {
+        if (!painted_state_ || painted_state_->screen != state.screen ||
+            painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
+        } else if (state.screen == Screen::files || state.screen == Screen::editor) {
+            invalidate(window, 4, 15, 236, 119);
+        } else if (state.screen == Screen::terminal) {
+            const int top = terminal_layout::prompt_top(state.terminal->output());
+            invalidate(window, 8, editing ? top : 14, 232, editing ? top + 8 : 119);
         } else if (state.screen == Screen::lock) {
             const auto &prior = *painted_state_;
             if (prior.overlay != state.overlay) {
@@ -260,6 +271,7 @@ class Preview {
                               : key == VK_RETURN  ? PanelKey::enter : PanelKey::other;
             switch (handle_panel(overlay_, button)) {
             case PanelAction::close_preview:
+                flow_.power_off();
                 DestroyWindow(window);
                 return;
             case PanelAction::consume:
@@ -277,7 +289,14 @@ class Preview {
             return;
         }
         if (const auto action = lock_key(key); action && flow_.press(*action)) {
-            refresh(window);
+            if (flow_.screen() == LockScreen::powered_off) {
+                DestroyWindow(window);
+                return;
+            }
+            const bool editing = flow_.screen() == LockScreen::terminal &&
+                                 (key == VK_BACK || key == VK_LEFT || key == VK_RIGHT ||
+                                  key == VK_UP || key == VK_DOWN || key == VK_TAB);
+            refresh(window, key == VK_BACK || editing);
         }
     }
 
@@ -356,7 +375,8 @@ class Preview {
 
     std::filesystem::path path_ = credential_path();
     Credential credential_;
-    LockFlow flow_{verify_current, &path_};
+    SimCard card_;
+    LockFlow flow_{verify_current, &path_, Card{card_}, true};
     LockInput chosen_;
     LockInput confirmation_;
     Setup setup_ = Setup::none;

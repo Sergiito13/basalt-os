@@ -1,0 +1,42 @@
+#pragma once
+
+#include "basalt/card.hpp"
+
+namespace basalt::preview {
+
+// Bounded, in-memory demo volume. No host paths and no persistence outside this process.
+class SimCard final : public Card::Provider {
+  public:
+    static constexpr std::size_t slots = 24, file_limit = 512;
+    explicit SimCard(std::uint64_t quota = 8 * 1024) noexcept;
+    bool mounted() const noexcept override { return present_; }
+    void set_present(bool present) noexcept { present_ = present; }
+    void set_write_protected(bool locked) noexcept { locked_ = locked; }
+    void set_write_fault(bool fault) noexcept { fault_ = fault; }
+
+    Card::Error stat(const char *, Card::Info &) const noexcept override;
+    Card::Error list(const char *, Card::Visit, void *) const noexcept override;
+    Card::Error read(const char *, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept override;
+    Card::Error space(Card::Space &) const noexcept override;
+    Card::Error mutate(Card::Write, const char *, const char *) noexcept override;
+    Card::Error append_note(std::string_view) noexcept override;
+    Card::Error replace_text(const char *, std::string_view) noexcept override;
+
+  private:
+    struct Entry {
+        Card::Path path{};
+        std::array<char, file_limit> data{};
+        std::size_t size = 0;
+        bool directory = false;
+    };
+
+    std::size_t find(std::string_view) const noexcept;
+    std::size_t empty_slot() const noexcept;
+    std::uint64_t used() const noexcept;
+    void seed(const Card &, const Card::Path &) noexcept;
+    std::array<Entry, slots> entries_{};
+    std::uint64_t quota_;
+    bool present_ = true, locked_ = false, fault_ = false;
+};
+
+} // namespace basalt::preview

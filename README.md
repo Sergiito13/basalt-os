@@ -42,3 +42,59 @@ ctest --preset desktop-debug
 ```
 
 See the [architecture](docs/architecture.md) and [roadmap](ROADMAP.md).
+
+## Basalt Shell v0.1.0
+
+Open Terminal with Enter in the launcher. Type a lowercase command and press Enter.
+The display keeps the most recent result and accepts up to 56 printable ASCII
+characters per line. Left, Right and Backspace edit at the cursor. Long commands
+scroll horizontally without changing the layout.
+
+- `help` or F1 shows usage. `help COMMAND` explains one command. F2 lists commands.
+- Tab completes a unique command or path at the end of the line, leaving
+  ambiguous prefixes untouched. Use double quotes for names with spaces,
+  e.g. `cat "/sd/docs/Mis notas.txt"`.
+- `history` lists recent commands; press Up to reach older entries.
+- `pwd` prints the current directory. `cd PATH` changes it.
+- `ls` lists the current directory. `ls PATH` lists another directory.
+- `cat PATH` reads a text file. Names are case-sensitive.
+- Up and Down recall the last eight nonblank commands. Down past the newest
+  restores the input you were editing.
+- `clear` or F3 clears the display and input, keeping the directory and history.
+- `exit` or Esc returns to the same launcher selection and resets the session.
+
+Try these commands in order, starting at the virtual root `/`.
+
+```text
+ls
+cd /sd
+pwd
+ls docs
+cat readme.txt
+cd docs
+cat ./nota.txt
+cat ../largo.txt
+cat /sd/grande.txt
+```
+
+The Windows simulator initializes an in-memory card from the test files in
+`core/src/card.cpp`. The shell only sees `/` and the card mounted at `/sd`.
+It has no access to host paths, credentials, physical storage, networking or
+command execution. Use `Shell{Card{false}}` in tests to simulate an absent card.
+
+Repeated slashes and `.` are accepted. Each `..` moves up one directory and
+stops at `/`. The card API limits paths to 48 bytes and names to 34 bytes.
+The shell shows six rows of up to 34 characters. Longer results reserve the
+last row for `... Salida truncada`, as in `largo.txt`. Files over 256 bytes
+produce `Archivo demasiado grande` without displaying a prefix (`grande.txt`).
+
+Use `ls -l` for sizes, `head` for a preview, `more` + Enter to page through a
+text file and `df` for storage space. See [read-only microSD](docs/shell-read-only-sd.md)
+for the Cardputer ADV serial diagnostic and its limitations. The Windows preview
+can also use [file commands](docs/shell-file-operations.md) on its simulated card.
+See [system controls](docs/shell-system-controls.md) for brightness, status,
+the Archivos browser, locking and shutdown.
+See [notes and search](docs/shell-notes-and-search.md) for literal search,
+recursive filename lookup, the notes file and the Teide system card.
+See [text tools](docs/shell-text-tools.md) for tail, the text editor and
+removing empty directories.

@@ -9,11 +9,36 @@ add_test(
         "-DEXPECTED_VERSION=${PROJECT_VERSION}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/simulator_smoke.cmake"
 )
+add_executable(basalt_shell_search_test shell_search_test.cpp)
+target_link_libraries(basalt_shell_search_test PRIVATE basalt_sim_card)
+add_test(NAME simulator.shell_search COMMAND basalt_shell_search_test)
+
+add_executable(basalt_card_write_test card_write_test.cpp)
+target_link_libraries(basalt_card_write_test PRIVATE basalt_sim_card)
+add_test(NAME simulator.card_write COMMAND basalt_card_write_test)
+
+add_executable(basalt_card_stream_test card_stream_test.cpp)
+target_link_libraries(basalt_card_stream_test PRIVATE basalt_core)
+add_test(NAME core.card_stream COMMAND basalt_card_stream_test)
+
 add_executable(basalt_lock_flow_test lock_flow_test.cpp)
 target_link_libraries(basalt_lock_flow_test PRIVATE basalt_core)
 add_test(NAME core.lock_flow COMMAND basalt_lock_flow_test)
 
 if(TARGET basalt_pixel_ui)
+    add_executable(basalt_text_tools_test text_tools_test.cpp)
+    target_link_libraries(basalt_text_tools_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME ui.text_tools COMMAND basalt_text_tools_test)
+
+    add_executable(basalt_system_controls_test system_controls_test.cpp)
+    target_link_libraries(basalt_system_controls_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME ui.system_controls COMMAND basalt_system_controls_test)
+
+    add_executable(basalt_shell_test shell_test.cpp)
+    target_include_directories(basalt_shell_test PRIVATE ../simulator/src)
+    target_link_libraries(basalt_shell_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.shell COMMAND basalt_shell_test)
+
     add_executable(basalt_pixel_ui_test pixel_ui_test.cpp)
     target_link_libraries(basalt_pixel_ui_test PRIVATE basalt_pixel_ui)
     add_test(NAME ui.asset_rows COMMAND basalt_pixel_ui_test

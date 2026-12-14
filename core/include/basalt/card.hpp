@@ -1,0 +1,70 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace basalt {
+
+// Entries and their views have static lifetime. nullptr data denotes a directory.
+class Card {
+  public:
+    static constexpr std::size_t path_limit = 48, name_limit = 34, text_limit = 256;
+    struct Entry {
+        const char *path;
+        const char *data;
+        bool directory() const noexcept { return !data; }
+        const char *name() const noexcept;
+    };
+    enum class Error {
+        none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary, exists, read_only, full, write_io, not_empty
+    };
+    enum class Write { mkdir, touch, copy, move, remove, remove_dir };
+    using Path = std::array<char, path_limit + 1>;
+    struct Info { bool directory = false; std::uint64_t bytes = 0; };
+    struct Space { std::uint64_t total = 0, free = 0; };
+    using Visit = bool (*)(void *, std::string_view, Info) noexcept;
+    // A provider receives normalized absolute paths rooted at /sd. It outlives Card and Shell.
+    // Indexing, opening for write and formatting are not part of this interface.
+    class Provider {
+      public:
+        virtual bool mounted() const noexcept = 0;
+        virtual Error stat(const char *, Info &) const noexcept = 0;
+        virtual Error list(const char *, Visit, void *) const noexcept = 0;
+        virtual Error read(const char *, std::uint64_t, char *, std::size_t,
+                           std::size_t &) const noexcept = 0;
+        virtual Error space(Space &) const noexcept = 0;
+        virtual Error mutate(Write, const char *, const char *) noexcept { return Error::read_only; }
+        virtual Error append_note(std::string_view) noexcept { return Error::read_only; }
+        virtual Error replace_text(const char *, std::string_view) noexcept { return Error::read_only; }
+      protected:
+        ~Provider() = default;
+    };
+
+    constexpr explicit Card(Provider &provider) noexcept : provider_(&provider) {}
+    Error locate(const Path &cwd, std::string_view path, Path &result, Info &info) const noexcept;
+    Error list(const Path &, Visit, void *) const noexcept;
+    Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
+    Error space(Space &) const noexcept;
+    Error append_note(std::string_view text) const noexcept;
+    Error replace_text(const Path &, std::string_view) const noexcept;
+    Error empty_directory(const Path &cwd, std::string_view input, Path &result) const noexcept;
+    Error mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept;
+    Error write(Write, const Path &cwd, std::string_view first,
+                std::string_view second = {}) const noexcept;
+
+    constexpr Card(bool present = true) noexcept : present_(present) {}
+    const Entry &root() const noexcept;
+    const Entry *child(const Entry &directory, std::size_t index) const noexcept;
+    Error resolve(const Entry &cwd, std::string_view path, const Entry *&result) const noexcept;
+    Error read(const Entry &file, std::string_view &text) const noexcept;
+
+  private:
+    bool available() const noexcept { return provider_ ? provider_->mounted() : present_; }
+    Error stat(const Path &, Info &) const noexcept;
+    Provider *provider_ = nullptr;
+    bool present_ = true;
+};
+
+} // namespace basalt

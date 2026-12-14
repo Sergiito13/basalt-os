@@ -1,5 +1,9 @@
 #pragma once
 
+#include "basalt/shell.hpp"
+#include "basalt/file_browser.hpp"
+#include "basalt/text_editor.hpp"
+
 #include <array>
 #include <cstddef>
 #include <string_view>
@@ -26,15 +30,16 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable };
-enum class LockKey { backspace, enter, escape, left, right, up, down };
+enum class LockScreen { lock, menu, unavailable, terminal, files, editor, powered_off };
+enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab };
 
 class LockFlow {
   public:
     using Verify = bool (*)(const void *, std::u16string_view) noexcept;
 
-    LockFlow(Verify verify, const void *credential) noexcept
-        : verify_(verify), credential_(credential) {}
+    LockFlow(Verify verify, const void *credential, Card card = {}, bool simulated = false) noexcept
+        : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_),
+          files_(card), editor_(card) {}
 
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;
@@ -43,11 +48,21 @@ class LockFlow {
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
+    const Shell &shell() const noexcept { return shell_; }
+    const FileBrowser &files() const noexcept { return files_; }
+    const TextEditor &editor() const noexcept { return editor_; }
+    int brightness() const noexcept { return system_.brightness; }
+    void power_off() noexcept;
 
   private:
     Verify verify_;
     const void *credential_;
     LockInput input_;
+    SystemControls system_;
+    Shell shell_;
+    FileBrowser files_;
+    TextEditor editor_;
+    LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;
     int selection_ = 0;
     bool invalid_ = false;

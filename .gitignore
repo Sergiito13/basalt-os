@@ -1,2 +1,5 @@
 /build/
 /CMakeUserPresets.json
+/firmware/cardputer-adv/build/
+/firmware/cardputer-adv/sdkconfig
+/firmware/cardputer-adv/sdkconfig.old

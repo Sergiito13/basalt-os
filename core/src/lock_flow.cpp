@@ -48,6 +48,8 @@ void LockInput::clear() noexcept {
 }
 
 bool LockFlow::type(char16_t character) noexcept {
+    if (screen_ == LockScreen::terminal) return shell_.type(character);
+    if (screen_ == LockScreen::editor) return editor_.insert(character);
     if (screen_ != LockScreen::lock || !input_.append(character)) {
         return false;
     }
@@ -55,7 +57,47 @@ bool LockFlow::type(char16_t character) noexcept {
     return true;
 }
 
+void LockFlow::power_off() noexcept {
+    input_.clear();
+    shell_.reset();
+    files_.close();
+    editor_.close();
+    screen_ = LockScreen::powered_off;
+}
+
 bool LockFlow::press(LockKey key) noexcept {
+    if (screen_ == LockScreen::powered_off) return false;
+    if (screen_ == LockScreen::editor) {
+        switch (key) {
+        case LockKey::left: return editor_.horizontal(false);
+        case LockKey::right: return editor_.horizontal(true);
+        case LockKey::up: return editor_.vertical(false);
+        case LockKey::down: return editor_.vertical(true);
+        case LockKey::enter: return editor_.insert(u'\n');
+        case LockKey::backspace: return editor_.erase();
+        case LockKey::commands: return editor_.save();
+        case LockKey::escape:
+            if (editor_.request_exit()) {
+                editor_.close();
+                screen_ = LockScreen::terminal;
+            }
+            return true;
+        default: return false;
+        }
+    }
+    if (screen_ == LockScreen::files) {
+        switch (key) {
+        case LockKey::up: return files_.move(false);
+        case LockKey::down: return files_.move(true);
+        case LockKey::enter: return files_.enter();
+        case LockKey::backspace: return files_.back();
+        case LockKey::escape:
+            files_.close();
+            screen_ = file_return_;
+            return true;
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::lock) {
         if (key == LockKey::backspace) {
             return input_.backspace();
@@ -73,6 +115,65 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         return false;
     }
+    if (screen_ == LockScreen::terminal) {
+        switch (key) {
+        case LockKey::up: return shell_.recall(true);
+        case LockKey::down: return shell_.recall(false);
+        case LockKey::left: return shell_.move(false);
+        case LockKey::right: return shell_.move(true);
+        case LockKey::tab: return shell_.complete();
+        case LockKey::backspace: return shell_.backspace();
+        case LockKey::help: shell_.show(ShellOutput::help); return true;
+        case LockKey::commands: shell_.show(ShellOutput::commands); return true;
+        case LockKey::clear: shell_.clear(); return true;
+        case LockKey::enter: {
+            const auto result = shell_.submit();
+            if (result == Shell::Result::power_off) { power_off(); return true; }
+            if (result == Shell::Result::lock) {
+                shell_.reset();
+                input_.clear();
+                invalid_ = false;
+                screen_ = LockScreen::lock;
+                return true;
+            }
+            if (result == Shell::Result::open_editor) {
+                editor_.open(shell_.edit_path());
+                screen_ = LockScreen::editor;
+                return true;
+            }
+            if (result == Shell::Result::open_files) {
+                file_return_ = LockScreen::terminal;
+                files_.open();
+                screen_ = LockScreen::files;
+                return true;
+            }
+            if (result != Shell::Result::exit) return result == Shell::Result::redraw;
+            break;
+        }
+        case LockKey::escape:
+            if (shell_.searching()) {
+                shell_.cancel_search();
+                return true;
+            }
+            if (shell_.paging()) {
+                shell_.cancel_page();
+                return true;
+            }
+            if (shell_.confirming_poweroff()) {
+                shell_.cancel_poweroff();
+                return true;
+            }
+            if (shell_.confirming_remove()) {
+                shell_.cancel_remove();
+                return true;
+            }
+            break;
+        default: return false;
+        }
+        shell_.reset();
+        screen_ = LockScreen::menu;
+        return true;
+    }
     if (screen_ == LockScreen::unavailable) {
         if (key != LockKey::escape) {
             return false;
@@ -86,7 +187,13 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
-        screen_ = LockScreen::unavailable;
+        if (selection_ == 1) {
+            file_return_ = LockScreen::menu;
+            files_.open();
+            screen_ = LockScreen::files;
+        } else {
+            screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
+        }
         return true;
     case LockKey::left:
     case LockKey::right:
@@ -98,6 +205,10 @@ bool LockFlow::press(LockKey key) noexcept {
         selection_ = (selection_ + 1) % 8;
         break;
     case LockKey::backspace:
+    case LockKey::help:
+    case LockKey::commands:
+    case LockKey::clear:
+    case LockKey::tab:
         break;
     }
     return previous != selection_;

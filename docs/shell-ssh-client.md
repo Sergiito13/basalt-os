@@ -7,11 +7,11 @@ ssh usuario@192.168.1.50
 ssh usuario@192.168.1.50 -p 2222
 ```
 
-Basalt abre una **consola de Windows separada** para la sesión interactiva de
+La fase 1 abría una consola separada. La fase 3 integra en Basalt la sesión de
 OpenSSH. Los comandos se ejecutan en el servidor, con los permisos de la cuenta
 remota. `exit` vuelve a Basalt. Si la consola de Basalt está enfocada, Esc
-cierra la conexión. La terminal remota integrada en la pantalla de 240 × 135 y
-la conectividad de la Cardputer quedan para fases posteriores.
+cierra la conexión. La conectividad de la Cardputer queda para una fase
+posterior.
 
 ## Identidad y huella
 
@@ -26,12 +26,12 @@ la conectividad de la Cardputer quedan para fases posteriores.
    empieza por la IPv4; con otro puerto, por `[IPv4]:puerto`. No copies una
    huella sin contrastarla ni reemplaces una entrada solo para omitir un aviso.
 4. Si OpenSSH pide desbloquear la clave local, escribe su frase de paso solo
-   en la consola nativa. Basalt no lee ni guarda la frase.
+   en el aviso local de OpenSSH, antes de entrar al servidor. No la escribas en un prompt del equipo remoto.
 
 No se lee la configuración SSH del usuario, no se acepta una huella
 desconocida o cambiada y se desactiva el reenvío. No se admiten nombres DNS ni
-IPv6 en esta fase. Todavía no hay almacén ni rotación de claves dentro de
-Basalt y no se ejecuta un servidor SSH en el dispositivo.
+IPv6 en esta fase. La gestión de claves se realiza desde PowerShell, como
+se explica más abajo. El dispositivo no ejecuta un servidor SSH.
 
 La prueba de integración se limita a loopback. Usa identidades desechables en
 un contenedor y perfiles de prueba; no usa las claves del usuario.
@@ -69,3 +69,17 @@ separado y usa ReplaceHost con los mismos parámetros. RemoveHost requiere
 la dirección, el puerto y la huella que tienes registrada. La retirada hace
 que la próxima conexión se rechace hasta volver a registrar una huella.
 El gestor no sobrescribe un known_hosts que tenga entradas que no entiende.
+
+## Fase 3: terminal remota integrada
+
+En Windows con ConPTY, SSH abre una vista de Basalt de 38 × 12 caracteres
+con el destino en el encabezado. La verificación de huella, la clave
+dedicada y la prohibición de reenvío no cambian. Las flechas, Intro,
+Retroceso, Tab y Ctrl+C van a la sesión. PgUp/PgDn consulta hasta 40 filas
+anteriores; Esc desconecta de inmediato. exit termina en el equipo remoto
+y vuelve al prompt local.
+
+Se admiten colores de texto básicos, movimiento del cursor y pantalla
+alternativa. Secuencias de portapapeles, títulos y otras cadenas de control
+no se ejecutan. Por ahora caracteres no ASCII se muestran como '?'; no hay
+emulación completa de xterm, ratón, segundo plano ni registro de sesión.

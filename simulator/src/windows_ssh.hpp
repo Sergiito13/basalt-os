@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/ssh_client.hpp"
+#include "windows_ssh_pty.hpp"
 
 #include <filesystem>
 #include <string>
@@ -20,9 +21,12 @@ class WindowsSshClient final : public SshClient {
     SshStart start(const SshTarget &) noexcept override;
     SshState poll() noexcept override;
     void cancel() noexcept override;
+    SshPty &terminal() noexcept { return terminal_; }
+    const char *caption() const noexcept { return caption_.data(); }
 
   private:
-    void *process_ = nullptr;
+    SshPty terminal_;
+    std::array<char, 40> caption_{};
 };
 
 } // namespace basalt::preview

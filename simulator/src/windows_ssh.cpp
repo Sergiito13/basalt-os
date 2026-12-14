@@ -4,6 +4,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <system_error>
@@ -116,7 +117,7 @@ std::wstring ssh_command(const std::filesystem::path &program, const std::filesy
 }
 
 SshStart WindowsSshClient::start(const SshTarget &target) noexcept {
-    if (process_) return SshStart::error;
+    if (terminal_.opened()) return SshStart::error;
     try {
         const auto dir = profile_directory();
         const auto program = system_ssh();
@@ -127,15 +128,10 @@ SshStart WindowsSshClient::start(const SshTarget &target) noexcept {
         if (!std::filesystem::is_regular_file(dir / L"known_hosts", ec)) return SshStart::missing_hosts;
         auto command = ssh_command(program, dir, target);
         if (command.empty()) return SshStart::error;
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        wchar_t title[] = L"Basalt Shell - SSH remoto";
-        startup.lpTitle = title;
-        PROCESS_INFORMATION child{};
-        if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
-                            nullptr, dir.c_str(), &startup, &child)) return SshStart::error;
-        CloseHandle(child.hThread);
-        process_ = child.hProcess;
+        if (!terminal_.start(program, std::move(command), dir)) return SshStart::error;
+        const auto ip = target.address;
+        std::snprintf(caption_.data(), caption_.size(), "%s@%u.%u.%u.%u",
+                      target.user.data(), unsigned(ip[0]), unsigned(ip[1]), unsigned(ip[2]), unsigned(ip[3]));
         return SshStart::started;
     } catch (...) {
         return SshStart::error;
@@ -143,20 +139,13 @@ SshStart WindowsSshClient::start(const SshTarget &target) noexcept {
 }
 
 SshState WindowsSshClient::poll() noexcept {
-    if (!process_) return SshState::error;
-    if (WaitForSingleObject(process_, 0) == WAIT_TIMEOUT) return SshState::running;
-    DWORD status = 1;
-    const bool exited = GetExitCodeProcess(process_, &status) != FALSE;
-    CloseHandle(process_);
-    process_ = nullptr;
-    return exited && status == 0 ? SshState::closed : SshState::error;
+    if (!terminal_.opened()) return SshState::error;
+    if (terminal_.running()) return SshState::running;
+    const bool success = terminal_.success();
+    terminal_.stop();
+    return success ? SshState::closed : SshState::error;
 }
 
-void WindowsSshClient::cancel() noexcept {
-    if (!process_) return;
-    if (WaitForSingleObject(process_, 0) == WAIT_TIMEOUT) TerminateProcess(process_, 1);
-    CloseHandle(process_);
-    process_ = nullptr;
-}
+void WindowsSshClient::cancel() noexcept { terminal_.stop(); }
 
 } // namespace basalt::preview

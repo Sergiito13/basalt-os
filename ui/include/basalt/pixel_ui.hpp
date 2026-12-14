@@ -2,6 +2,7 @@
 
 #include "basalt/shell.hpp"
 #include "basalt/file_browser.hpp"
+#include "basalt/remote_terminal.hpp"
 #include "basalt/text_editor.hpp"
 
 #include <cstdint>
@@ -10,7 +11,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, powered_off };
+enum class Screen { lock, menu, unavailable, terminal, files, editor, powered_off, remote_terminal };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -67,6 +68,10 @@ struct UiState {
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;
     int brightness = 100;
+    const RemoteTerminal::Grid *remote = nullptr;
+    const char *remote_caption = nullptr;
+    int remote_x = 0, remote_y = 0;
+    bool remote_cursor = false;
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;

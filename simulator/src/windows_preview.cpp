@@ -20,6 +20,7 @@ constexpr int scale = 3;
 constexpr int client_width = screen_width * scale;
 constexpr int client_height = screen_height * scale;
 constexpr UINT_PTR clock_timer = 1;
+constexpr UINT_PTR ssh_timer = 2;
 constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
@@ -85,9 +86,10 @@ class Preview {
             return 0;
         case WM_TIMER:
             if (wparam == clock_timer) {
-                if (flow_.poll_network()) refresh(window);
+                if (flow_.shell().ssh_active()) update_ssh(window);
+                else if (flow_.poll_network()) refresh(window);
                 refresh_clock(window);
-            }
+            } else if (wparam == ssh_timer) update_ssh(window);
             return 0;
         case WM_TIMECHANGE:
             refresh_clock(window);
@@ -131,6 +133,13 @@ class Preview {
             return 0;
         case WM_CHAR:
             if (!focused_ || overlay_ != LockOverlay::none) return 0;
+            if (flow_.shell().ssh_active()) {
+                if (wparam > 0 && wparam < 127 && wparam != 27) {
+                    const char key = wparam == 8 ? 127 : static_cast<char>(wparam);
+                    ssh_.terminal().send({&key, 1});
+                }
+                return 0;
+            }
             if (setup_ != Setup::none) {
                 if (setup_input().append(static_cast<char16_t>(wparam))) {
                     invalidate_setup(window);
@@ -144,6 +153,8 @@ class Preview {
             return 0;
         case WM_DESTROY:
             KillTimer(window, clock_timer);
+            KillTimer(window, ssh_timer);
+            if (flow_.shell().ssh_active()) ssh_.cancel();
             PostQuitMessage(0);
             return 0;
         default:
@@ -184,6 +195,14 @@ class Preview {
         state.date = date_.data();
         state.cursor = focused_;
         state.overlay = overlay_;
+        if (flow_.shell().ssh_active()) {
+            state.screen = Screen::remote_terminal;
+            state.remote = &remote_grid_;
+            state.remote_caption = ssh_.caption();
+            state.remote_x = remote_x_;
+            state.remote_y = remote_y_;
+            state.remote_cursor = remote_cursor_ && focused_;
+        }
         return state;
     }
 
@@ -205,6 +224,12 @@ class Preview {
         }
     }
 
+    void update_ssh(HWND window) {
+        const bool changed = ssh_.terminal().snapshot(remote_grid_, remote_x_, remote_y_, remote_cursor_);
+        if (flow_.poll_network() || changed) refresh(window);
+        if (!flow_.shell().ssh_active()) KillTimer(window, ssh_timer);
+    }
+
     void refresh(HWND window, bool editing = false) {
         if (setup_ != Setup::none) {
             painted_state_.reset();
@@ -215,7 +240,7 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
-        } else if (state.screen == Screen::files || state.screen == Screen::editor) {
+        } else if (state.screen == Screen::remote_terminal || state.screen == Screen::files || state.screen == Screen::editor) {
             invalidate(window, 4, 15, 236, 119);
         } else if (state.screen == Screen::terminal) {
             const int top = terminal_layout::prompt_top(state.terminal->output());
@@ -253,6 +278,25 @@ class Preview {
     }
 
     void key_down(HWND window, WPARAM key) {
+        if (flow_.shell().ssh_active()) {
+            switch (key) {
+            case VK_ESCAPE:
+                flow_.press(LockKey::escape);
+                KillTimer(window, ssh_timer);
+                refresh(window);
+                break;
+            case VK_UP: ssh_.terminal().send("\x1b[A"); break;
+            case VK_DOWN: ssh_.terminal().send("\x1b[B"); break;
+            case VK_RIGHT: ssh_.terminal().send("\x1b[C"); break;
+            case VK_LEFT: ssh_.terminal().send("\x1b[D"); break;
+            case VK_PRIOR: ssh_.terminal().page(true); break;
+            case VK_NEXT: ssh_.terminal().page(false); break;
+            case VK_HOME: ssh_.terminal().send("\x1b[H"); break;
+            case VK_END: ssh_.terminal().send("\x1b[F"); break;
+            case VK_DELETE: ssh_.terminal().send("\x1b[3~"); break;
+            }
+            return;
+        }
         if (setup_ != Setup::none) {
             if (key == VK_BACK && setup_input().backspace()) {
                 invalidate_setup(window);
@@ -301,6 +345,10 @@ class Preview {
             const bool editing = flow_.screen() == LockScreen::terminal &&
                                  (key == VK_BACK || key == VK_LEFT || key == VK_RIGHT ||
                                   key == VK_UP || key == VK_DOWN || key == VK_TAB);
+            if (flow_.shell().ssh_active()) {
+                ssh_.terminal().snapshot(remote_grid_, remote_x_, remote_y_, remote_cursor_, true);
+                SetTimer(window, ssh_timer, 40, nullptr);
+            }
             refresh(window, key == VK_BACK || editing);
         }
     }
@@ -383,6 +431,9 @@ class Preview {
     SimCard card_;
     WindowsNetwork network_;
     WindowsSshClient ssh_;
+    RemoteTerminal::Grid remote_grid_{};
+    int remote_x_ = 0, remote_y_ = 0;
+    bool remote_cursor_ = false;
     LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_};
     LockInput chosen_;
     LockInput confirmation_;

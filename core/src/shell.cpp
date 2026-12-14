@@ -637,7 +637,7 @@ void Shell::execute(std::string_view command) noexcept {
         switch (ssh_->start(target)) {
         case SshStart::started:
             ssh_active_ = true;
-            return print("SSH en consola de Windows\nexit: volver a Basalt");
+            return print("SSH conectado\nexit: volver a Basalt");
         case SshStart::missing_key:
             output_ = ShellOutput::error;
             return print("Falta la clave privada de Basalt");

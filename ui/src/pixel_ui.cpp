@@ -594,6 +594,31 @@ void launcher_header(const Row& row, bool demo) noexcept {
     row.fill(4, 13, 232, 1, white);
 }
 
+void ssh_screen(const Row& row, const UiState& state) noexcept {
+    row.fill(0, 0, screen_width, screen_height, 0);
+    text(row, 5, 3, "SSH", accent);
+    text(row, 29, 3, state.remote_caption, white);
+    row.fill(4, 13, 232, 1, gray);
+    row.fill(4, 119, 232, 1, gray);
+    text(row, 5, 125, "ESC Salir   PgUp/PgDn Historial", gray);
+    if (!state.remote || row.y < 17 || row.y >= 17 + RemoteTerminal::height * 8) return;
+    const auto index = (row.y - 17) / 8;
+    const auto top = 17 + index * 8;
+    constexpr Color palette[] = {
+        rgb(120,120,120), rgb(231,82,82), rgb(103,201,107), rgb(240,185,69),
+        rgb(107,149,239), rgb(208,120,228), rgb(94,206,214), white,
+        gray, rgb(255,132,132), rgb(159,255,158), rgb(255,236,136),
+        rgb(157,192,255), rgb(242,176,255), rgb(168,255,255), white
+    };
+    for (int i = 0; i < RemoteTerminal::width; ++i) {
+        const auto cell = (*state.remote)[index][i];
+        const char value[] = {cell.glyph, 0};
+        text(row, 5 + i * 6, top, value, palette[cell.ink & 15]);
+    }
+    if (state.remote_cursor && index == state.remote_y)
+        row.fill(5 + state.remote_x * 6, top + 7, 5, 1, accent);
+}
+
 void terminal_screen(const Row& row, const Shell& session) noexcept {
     launcher_header(row, true);
     if (row.y < 14) return;
@@ -790,6 +815,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         terminal_screen(row, state.terminal ? *state.terminal : welcome);
         break;
     }
+    case Screen::remote_terminal: ssh_screen(row, state); break;
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;
     case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;

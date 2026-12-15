@@ -47,6 +47,7 @@ class Shell {
     const Card::Path &edit_path() const noexcept { return edit_path_; }
     void cancel_remove() noexcept;
     bool searching() const noexcept { return search_.active(); }
+    bool poll_text() noexcept;
     void cancel_search() noexcept;
     bool confirming_poweroff() const noexcept { return power_pending_; }
     void cancel_poweroff() noexcept;

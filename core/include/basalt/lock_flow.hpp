@@ -45,7 +45,7 @@ class LockFlow {
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;
     bool poll_network() noexcept {
-        return screen_ == LockScreen::terminal && (shell_.poll_ssh() || shell_.poll_network());
+        return screen_ == LockScreen::terminal && (shell_.poll_ssh() || shell_.poll_network() || shell_.poll_text());
     }
 
     LockScreen screen() const noexcept { return screen_; }

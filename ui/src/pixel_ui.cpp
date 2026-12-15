@@ -607,7 +607,10 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         key(8, 13, "F1", "Ayuda");
         key(59, 13, "F2", "Comandos");
         key(122, 13, "F3", "Limpiar");
-        key(181, 17, "ESC", "Salir");
+        const bool cancels = session.searching() || session.paging() || session.ping_pending() ||
+                             session.ssh_active() || session.confirming_remove() ||
+                             session.confirming_poweroff();
+        key(181, 17, "ESC", cancels ? "Cancelar" : "Salir");
         return;
     }
 
@@ -625,6 +628,7 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         const auto visible = value.substr(0, Shell::visible_input);
         for (std::size_t i = 0; i < visible.size(); ++i)
             draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], white);
+        if (value.size() > visible.size()) draw_glyph(row, 230, y, 1, '>', accent);
     };
     if (*session.submitted()) prompt(37, session.submitted());
     switch (output) {
@@ -661,14 +665,14 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         text(row, 8, 93, "help comando  history  clear  exit", white);
         break;
     case ShellOutput::commands:
-        text(row, 8, 48, "help  pwd  cd  ls  cat", white);
-        text(row, 8, 56, "history  clear  exit", white);
-        text(row, 8, 64, "ls -l  head  more  df", white);
-        text(row, 8, 72, "mkdir  touch  cp  mv  rm", white);
-        text(row, 8, 80, "status  brightness  lock", white);
-        text(row, 8, 88, "open archivos  poweroff", white);
-        text(row, 8, 96, "note  find  grep  sysinfo", white);
-        text(row, 8, 104, "tail  edit  rmdir", white);
+        text(row, 8, 48, "help  history  clear  exit", white);
+        text(row, 8, 56, "pwd  cd  ls [-l]  cat  df", white);
+        text(row, 8, 64, "head  more  tail  hex  edit", white);
+        text(row, 8, 72, "mkdir  touch  cp  mv  rm  rmdir", white);
+        text(row, 8, 80, "status  brightness  lock  poweroff", white);
+        text(row, 8, 88, "open archivos  sysinfo", white);
+        text(row, 8, 96, "note  find  grep", white);
+        text(row, 8, 104, "ifconfig  ping  ssh", white);
         break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);

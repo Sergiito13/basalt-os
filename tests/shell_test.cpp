@@ -40,8 +40,18 @@ int main() {
     CHECK(shell.first_visible() == 0 && !flow.press(LockKey::left));
     CHECK(!flow.press(LockKey::backspace) && !flow.type(u'y'));
     CHECK(row(state, 44)[32] == orange);
+    const auto has_more_on_right = [&](int top) {
+        for (int y = top; y < top + 7; ++y) {
+            const auto pixels = row(state, y);
+            if (std::find(pixels.begin() + 230, pixels.begin() + 235, orange) != pixels.begin() + 235)
+                return true;
+        }
+        return false;
+    };
+    CHECK(has_more_on_right(37));
     for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::right));
     CHECK(!flow.press(LockKey::right));
+    CHECK(!has_more_on_right(37));
     CHECK(flow.press(LockKey::backspace) && shell.length() == Shell::capacity - 1);
     CHECK(flow.press(LockKey::clear) && shell.length() == 0);
     const auto run = [&](std::u16string_view command) {
@@ -66,6 +76,15 @@ int main() {
     CHECK(run(u"  cat  ../readme.txt  ") && line() == "Basalt OS" && line(1) == "Tarjeta SD simulada.");
     CHECK(run(u"cat ../largo.txt") && line(4) == "Cinco" && line(5) == "... Salida truncada");
     CHECK(run(u"cat ../grande.txt") && line() == "Archivo demasiado grande" && line(1).empty());
+    const auto idle_footer = row(state, 127);
+    CHECK(run(u"more ../largo.txt") && shell.paging() && line() == "Uno");
+    CHECK(row(state, 127) != idle_footer);
+    CHECK(flow.press(LockKey::enter) && !shell.paging() && line() == "Seis" && line(1) == "Siete");
+    CHECK(row(state, 127) == idle_footer);
+    CHECK(run(u"more ../largo.txt") && shell.paging());
+    CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::terminal);
+    CHECK(line() == "Lectura cancelada" && row(state, 127) == idle_footer);
+    CHECK(run(u"pwd") && line() == "/sd/docs");
     CHECK(run(u"cat .") && line() == "Es un directorio");
     CHECK(run(u"cd nota.txt") && line() == "No es un directorio");
     CHECK(run(u"ls nota.txt") && line() == "No es un directorio");

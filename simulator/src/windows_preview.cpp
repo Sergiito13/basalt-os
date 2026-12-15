@@ -219,7 +219,8 @@ class Preview {
             invalidate(window, 4, 15, 236, 119);
         } else if (state.screen == Screen::terminal) {
             const int top = terminal_layout::prompt_top(state.terminal->output());
-            invalidate(window, 8, editing ? top : 14, 232, editing ? top + 8 : 119);
+            // Edits only repaint the prompt; commands can also change the Esc hint.
+            invalidate(window, 8, editing ? top : 14, 236, editing ? top + 8 : screen_height);
         } else if (state.screen == Screen::lock) {
             const auto &prior = *painted_state_;
             if (prior.overlay != state.overlay) {

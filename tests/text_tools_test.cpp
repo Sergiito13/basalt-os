@@ -100,6 +100,17 @@ int main() {
     CHECK(run(u"cat \"/sd/Mi texto.txt\"") && line() == "HOLA");
     CHECK(run(u"cat /sd/no.txt") && flow.shell().output() == ShellOutput::error);
 
+    // Complete a quoted path longer than the 32 visible prompt columns.
+    CHECK(run(u"touch \"/sd/Notas de la prueba de pantalla.txt\""));
+    for (auto ch : std::u16string_view(u"cat /sd/Notas de la")) CHECK(flow.type(ch));
+    CHECK(flow.press(LockKey::tab));
+    const auto &shell = flow.shell();
+    CHECK(std::string_view(shell.input()) == "cat \"/sd/Notas de la prueba de pantalla.txt\"");
+    CHECK(shell.first_visible() > 0 && shell.cursor() == shell.length());
+    CHECK(flow.press(LockKey::enter) && line() == "Archivo vacio");
+    CHECK(flow.press(LockKey::up) && std::string_view(shell.input()) == shell.submitted());
+    CHECK(flow.press(LockKey::down) && !shell.length());
+
     CHECK(run(u"touch /sd/crlf.txt"));
     Card::Path target{};
     std::copy_n("/sd/crlf.txt", 12, target.begin());

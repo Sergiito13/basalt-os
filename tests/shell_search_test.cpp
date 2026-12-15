@@ -87,6 +87,11 @@ int main() {
     CHECK(search.press(LockKey::escape) && search.screen() == LockScreen::terminal);
     CHECK(!search.shell().searching() && grep_line() == "Busqueda cancelada");
     CHECK(!search.press(LockKey::enter) && log.bytes_read == before);
+    CHECK(search.press(LockKey::up));
+    CHECK(std::string_view(search.shell().input()) == "grep ERROR /sd/LOG.TXT");
+    CHECK(search.press(LockKey::down) && !search.shell().length());
+    for (auto ch : std::u16string_view(u"pwd")) CHECK(search.type(ch));
+    CHECK(search.press(LockKey::enter) && grep_line() == "/" && log.bytes_read == before);
 
     preview::SimCard full{1};
     CHECK(Card{full}.append_note("no hay espacio") == Card::Error::full);

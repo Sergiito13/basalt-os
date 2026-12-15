@@ -126,6 +126,12 @@ const Case cases[] = {
     {"head", [](Fixture &f) {
         CHECK(f.run(u"head /sd/largo.txt") && f.line() == "Uno" && f.line(4) == "Cinco");
         CHECK(!f.shell().paging() && f.line(5) == "... Usa more para seguir");
+        CHECK(f.run(u"head -n 2 /sd/largo.txt") && f.line() == "Uno" && f.line(1) == "Dos" && f.line(2).empty());
+        CHECK(f.run(u"head -n 7 /sd/largo.txt") && f.shell().searching() && f.line(4) == "Cinco");
+        CHECK(f.key(LockKey::enter) && f.line() == "Seis" && f.line(1) == "Siete" && !f.shell().searching());
+        CHECK(f.run(u"head -n 25 /sd/largo.txt") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"head -n 0 /sd/largo.txt") && !f.shell().searching() && f.line().empty());
+        CHECK(f.run(u"head -n 1 \"/sd/docs/Mis notas.txt\"") && f.line() == "Notas de prueba.");
         return true;
     }},
     {"more", [](Fixture &f) {
@@ -240,6 +246,12 @@ const Case cases[] = {
     }},
     {"grep", [](Fixture &f) {
         CHECK(f.run(u"grep Basalt /sd/readme.txt") && f.line() == "1: Basalt OS");
+        CHECK(f.run(u"grep -in bASALT /sd/readme.txt") && f.line() == "1: Basalt OS");
+        CHECK(f.run(u"grep -n bASALT /sd/readme.txt") && f.line(5) == "Sin coincidencias");
+        CHECK(f.run(u"grep -x Basalt /sd/readme.txt") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"touch /sd/dash.txt") && f.card.replace_text("/sd/dash.txt", "-FLAG\r\n") == Card::Error::none);
+        CHECK(f.run(u"grep \"-FLAG\" /sd/dash.txt") && f.line() == "1: -FLAG");
+        CHECK(f.run(u"grep -- -FLAG /sd/dash.txt") && f.line() == "1: -FLAG");
         CHECK(f.run(u"grep inexistente /sd/readme.txt") && f.line(5) == "Sin coincidencias");
         return true;
     }},
@@ -250,6 +262,17 @@ const Case cases[] = {
     }},
     {"tail", [](Fixture &f) {
         CHECK(f.run(u"tail /sd/largo.txt") && f.line() == "Dos" && f.line(5) == "Siete");
+        CHECK(f.run(u"tail -n 2 /sd/largo.txt") && f.line() == "Seis" && f.line(1) == "Siete" && f.line(2).empty());
+        CHECK(f.run(u"tail -n 7 /sd/largo.txt") && f.shell().searching() && f.line() == "Uno");
+        CHECK(f.key(LockKey::escape) && !f.shell().searching() && f.flow.screen() == LockScreen::terminal);
+        CHECK(f.run(u"tail -n -2 /sd/largo.txt") && f.shell().output() == ShellOutput::error);
+        return true;
+    }},
+    {"wc", [](Fixture &f) {
+        CHECK(f.run(u"wc -l /sd/largo.txt") && f.line() == "6 lineas");
+        CHECK(f.run(u"touch /sd/wc.txt") && f.run(u"wc -l /sd/wc.txt") && f.line() == "0 lineas");
+        CHECK(f.run(u"wc -l /sd/docs") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"wc /sd/largo.txt") && f.shell().output() == ShellOutput::error);
         return true;
     }},
     {"edit", [](Fixture &f) {

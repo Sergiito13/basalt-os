@@ -4,6 +4,10 @@ Comandos disponibles en Basalt Shell:
 
 ```text
 tail /sd/largo.txt
+head -n 10 /sd/largo.txt
+tail -n 10 /sd/largo.txt
+grep -in error /sd/largo.txt
+wc -l /sd/largo.txt
 hex /sd/readme.txt
 ifconfig
 ifconfig -a
@@ -19,7 +23,10 @@ rmdir /sd/prueba
   Lee como máximo 20 bytes por página, incluso en archivos grandes o binarios.
   **Enter** avanza y **Esc** vuelve al prompt sin cerrar la terminal. **Esc**
   también cancela la lectura de `more`. Ninguno modifica archivos.
-- **tail** muestra las últimas seis filas. Lee hacia atrás desde el final, en
+- **Opciones de texto:** `head -n N` y `tail -n N` admiten de 0 a 24 líneas lógicas. Enter muestra la siguiente página y Esc cancela. Las líneas largas se recortan en pantalla. El modo explícito de `tail` conserva el límite de búsqueda de 4 KiB y avisa si no pudo abarcar toda la cola solicitada.
+- **grep** sigue mostrando números de línea. `-i` ignora mayúsculas ASCII, `-n` admite explícitamente el comportamiento existente y `--` permite buscar patrones que empiezan por guion.
+- **wc -l** cuenta caracteres LF, incluyendo los finales CRLF, sin contar como salto una última línea sin LF. Lee en bloques; en el simulador progresa sin pulsar Enter y Esc cancela el recuento.
+- **tail** sin opciones muestra las últimas seis filas. Lee hacia atrás desde el final, en
   bloques de hasta 96 bytes y con un límite de 4 KiB inspeccionados. Las líneas
   largas conservan su final y muestran una elipsis cuando se recortan.
 - **edit** abre archivos ASCII existentes de hasta 512 bytes. Se puede crear uno

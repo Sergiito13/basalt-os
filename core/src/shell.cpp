@@ -17,7 +17,7 @@ constexpr struct Command {
     {"ls", "ls [-l] [ruta]", "Lista un directorio"},
     {"cd", "cd ruta", "Cambia de directorio"},
     {"cat", "cat ruta", "Lee un archivo de texto"},
-    {"head", "head ruta", "Vista previa de un archivo"},
+    {"head", "head [-n N] ruta", "Vista previa de un archivo"},
     {"more", "more ruta", "Lee por paginas; Enter avanza"},
     {"hex", "hex ruta", "Inspecciona bytes en hexadecimal"},
     {"df", "df", "Espacio total y libre en /sd"},
@@ -36,9 +36,10 @@ constexpr struct Command {
     {"poweroff", "poweroff", "Apaga tras confirmacion"},
     {"note", "note \"texto\"", "Anade una nota en /sd"},
     {"find", "find nombre [ruta]", "Busca nombres en la SD"},
-    {"grep", "grep texto archivo", "Busca texto literal por linea"},
+    {"grep", "grep [-in] texto archivo", "Busca texto literal por linea"},
     {"sysinfo", "sysinfo", "El Teide y datos del sistema"},
-    {"tail", "tail ruta", "Ultimas filas de un archivo"},
+    {"tail", "tail [-n N] ruta", "Ultimas filas de un archivo"},
+    {"wc", "wc -l ruta", "Cuenta saltos de linea"},
     {"edit", "edit ruta", "Edita texto en la SD simulada"},
     {"rmdir", "rmdir ruta", "Borra solo carpetas vacias"},
     {"exit", "exit", "Vuelve al menu"},
@@ -582,16 +583,27 @@ void Shell::cancel_search() noexcept {
     print("Busqueda cancelada");
 }
 
+bool Shell::poll_text() noexcept {
+    if (!search_.counting()) return false;
+    search_page();
+    return !search_.counting();
+}
+
 void Shell::search_page() noexcept {
     static_assert(ShellSearch::rows + 1 == rows && ShellSearch::columns == columns);
     ShellSearch::Page page;
+    const bool count_only = search_.counting(), preview = search_.text_preview();
     const auto error = search_.advance(card_, page);
     if (error != Card::Error::none) return fail(error);
     lines_ = {};
     output_ = ShellOutput::text;
     for (int i = 0; i < ShellSearch::rows; ++i) lines_[i].value = page[i];
-    if (searching()) lines_.back() = {"Enter: seguir  ESC: cancelar"};
-    else lines_.back() = search_.matched() ? Line{"Fin de la busqueda"} : Line{"Sin coincidencias"};
+    if (searching()) lines_.back() = count_only ? Line{"Contando...  ESC: cancelar"} :
+                                                         Line{"Enter: seguir  ESC: cancelar"};
+    else if (search_.tail_limited()) lines_.back() = {"Cola limitada a 4 KiB"};
+    else if (preview) lines_.back() = {"Fin de la vista"};
+    else if (!count_only)
+        lines_.back() = search_.matched() ? Line{"Fin de la busqueda"} : Line{"Sin coincidencias"};
 }
 
 void Shell::execute(std::string_view command) noexcept {
@@ -820,11 +832,49 @@ void Shell::execute(std::string_view command) noexcept {
 
     const auto space = command.find(' ');
     const auto verb = command.substr(0, space);
-    if (verb == "note" || verb == "find" || verb == "grep") {
+    auto text_args = command.substr(verb.size());
+    while (!text_args.empty() && text_args.front() == ' ') text_args.remove_prefix(1);
+    if (verb == "wc" || ((verb == "head" || verb == "tail") && starts_with(text_args, "-"))) {
         auto rest = command.substr(verb.size());
+        std::string_view flag, value, path;
+        unsigned limit = 0;
+        const bool count_only = verb == "wc";
+        if (!take_argument(rest, flag, true) ||
+            (count_only ? flag != "-l" :
+             (flag != "-n" || !take_argument(rest, value) ||
+              !parse_number(value, ShellSearch::text_line_limit, limit))) ||
+            !take_argument(rest, path) || !rest.empty()) {
+            output_ = ShellOutput::error;
+            return print(count_only ? "Usa wc -l ruta" : "Usa -n N ruta (N: 0-24)");
+        }
+        const auto tool = count_only ? ShellSearch::TextTool::count_newlines :
+                          verb == "head" ? ShellSearch::TextTool::head : ShellSearch::TextTool::tail;
+        const auto result = search_.begin_text(card_, cwd_, tool, path, limit);
+        if (result != Card::Error::none) return fail(result);
+        return search_page();
+    }
+    if (verb == "note" || verb == "find" || verb == "grep") {
+        auto rest = text_args;
         std::string_view text, path;
         const bool content = verb == "grep";
-        if (!take_argument(rest, text, true) ||
+        bool ignore_case = false, numbers = false, valid = true;
+        if (content) {
+            while (!rest.empty() && rest.front() != '"') {
+                auto trial = rest;
+                std::string_view option;
+                if (!take_argument(trial, option, true) || option.empty() || option.front() != '-') break;
+                if (option == "--") { rest = trial; break; }
+                if (option.size() < 2) { valid = false; break; }
+                for (const char ch : option.substr(1)) {
+                    if (ch == 'i' && !ignore_case) ignore_case = true;
+                    else if (ch == 'n' && !numbers) numbers = true;
+                    else { valid = false; break; }
+                }
+                if (!valid) break;
+                rest = trial;
+            }
+        }
+        if (!valid || !take_argument(rest, text, true) ||
             ((content || (verb == "find" && !rest.empty())) && !take_argument(rest, path)) ||
             !rest.empty()) {
             output_ = ShellOutput::error;
@@ -837,7 +887,7 @@ void Shell::execute(std::string_view command) noexcept {
             return print("Nota guardada en /sd/notes.txt");
         }
         if (path.empty()) path = "/sd";
-        const auto result = search_.begin(card_, cwd_, content, text, path);
+        const auto result = search_.begin(card_, cwd_, content, text, path, ignore_case);
         if (result != Card::Error::none) return fail(result);
         return search_page();
     }

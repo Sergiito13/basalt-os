@@ -87,7 +87,7 @@ class Shell {
         return output_ == ShellOutput::help || output_ == ShellOutput::commands;
     }
     void show_catalogue(std::size_t first) noexcept;
-    void execute(std::string_view verb, std::string_view args) noexcept;
+    void execute(std::string_view verb, std::string_view args, std::string_view source) noexcept;
     using Input = std::array<char, capacity + 1>;
     Input input_{}, submitted_{}, draft_{};
     std::array<Input, history_limit> history_{};

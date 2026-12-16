@@ -1,5 +1,35 @@
 # Cola de logs, editor y carpetas vacías
 
+## Tuberías de solo lectura
+
+Se admite una sola tubería. A la izquierda va `cat RUTA` o `leer RUTA`.
+A la derecha solo se admite `grep`/`filtrar` con un patrón literal y sus
+opciones habituales (`-i`, `-n`, `-in`, `-ni`), o `wc -l`/`contar -l`.
+La ruta se indica una sola vez. Se pueden mezclar idiomas.
+
+```text
+cat /sd/registro.txt | grep -in error
+leer /sd/registro.txt | filtrar -in error
+leer /sd/registro.txt | contar -l
+cat "/sd/Mis notas.txt" | filtrar "fallo | aviso"
+leer /sd/registro.txt | grep "-FLAG"
+```
+
+Solo se reconoce `|` fuera de comillas dobles y delimitado a ambos lados
+por espacios ASCII o extremos de línea. Un extremo vacío es un error.
+En `a|b` y `"a | b"` la barra es literal. Las comillas deben cerrarse.
+No hay encadenamiento, redirecciones ni gramática POSIX. La línea completa
+debe caber en 56 caracteres y se guarda tal cual en el historial.
+
+El consumidor lee directamente la SD en bloques de hasta 96 bytes, con
+memoria fija independiente del tamaño del archivo. No se almacena la salida
+de `cat`. La búsqueda procesa hasta 512 bytes por avance, muestra números
+de línea y continúa con **Enter**. El recuento avanza automáticamente
+hasta 8192 bytes por turno y cuenta solo LF, incluso en CRLF. Una última
+línea sin LF no suma. **Esc** cancela cualquiera de los dos y vuelve al prompt.
+
+## Comandos individuales
+
 Comandos disponibles en Basalt Shell:
 
 ```text

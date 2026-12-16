@@ -35,6 +35,7 @@ namespace lock_layout {
 struct Bounds { int left, top, right, bottom; };
 inline constexpr Bounds clock_date{61, 14, 173, 48};
 inline constexpr Bounds field{65, 85, 171, 100};
+inline constexpr int cursor_top = field.top + 3, cursor_bottom = cursor_top + 9;
 inline constexpr Bounds guidance{50, 103, 187, 111};
 inline constexpr Bounds overlay{26, 66, 210, 120};
 } // namespace lock_layout
@@ -67,6 +68,9 @@ struct UiState {
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;
     int brightness = 100;
+    bool physical_keyboard = false;
+    const char *lock_hint = nullptr;
+    const char *lock_notice = nullptr;
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;

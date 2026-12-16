@@ -5,7 +5,8 @@ Canary Islands. Its mascot is Peren, a Canarian gecko. Its visual identity draws
 on basalt black, volcanic orange, and the landscapes of Teide.
 
 The initial hardware target is the ESP32-S3-based M5Stack Cardputer ADV.
-FreeRTOS is planned for the device build.
+The [firmware and bench guide](docs/cardputer-adv.md) covers ESP-IDF 5.5.4,
+FreeRTOS, offline builds and recovery. Hardware validation is pending.
 [Official M5Stack Cardputer ADV documentation](https://docs.m5stack.com/en/core/Cardputer-Adv).
 
 ## Current scope
@@ -13,8 +14,10 @@ FreeRTOS is planned for the device build.
 Phase 01 is partially implemented. The C++17 desktop foundation includes a
 portable core and a console simulator that prints the shared system name and
 version. The root `CMakeLists.txt` supplies the version. The simulator has no
-hardware emulation, UI, lifecycle, authentication, or services. Firmware and
-device support are future work.
+hardware emulation, UI, lifecycle, authentication, or services. The separate
+ADV firmware defaults to an interactive local lock and read-only SD access.
+Calibrated millivolts and simulated interface diagnostics are opt-in. Device
+Wi-Fi, SSH, sleep and physical SD mutations remain unavailable.
 
 ## Build and test
 
@@ -94,7 +97,7 @@ produce `Archivo demasiado grande` without displaying a prefix (`grande.txt`).
 
 Use `ls -l` for sizes, `head` for a preview, `more` + Enter to page through a
 text file and `df` for storage space. See [read-only microSD](docs/shell-read-only-sd.md)
-for the Cardputer ADV serial diagnostic and its limitations. The Windows preview
+and [Cardputer ADV](docs/cardputer-adv.md) for device enrollment and limitations. The Windows preview
 can also use [file commands](docs/shell-file-operations.md) on its simulated card.
 See [system controls](docs/shell-system-controls.md) for brightness, status,
 the Archivos browser, locking and shutdown.

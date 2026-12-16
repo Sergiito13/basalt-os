@@ -1,0 +1,28 @@
+name: Cardputer ADV
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [interactive, smoke, diagnostics]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Build and measure offline
+        run: |
+          docker pull espressif/idf:v5.5.4
+          docker run --rm --pull=never --network none \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src espressif/idf:v5.5.4 \
+            bash tools/check-cardputer.sh "${{ matrix.variant }}"

@@ -1,6 +1,22 @@
+set(core "../../../core/src")
+set(ui "../../../ui")
+set(sources main.cpp sd_card.cpp "${core}/card.cpp" "${core}/shell.cpp" "${core}/shell_search.cpp")
+if(NOT CONFIG_BASALT_SD_SMOKE)
+    if(CONFIG_BASALT_BATTERY_MV)
+        list(APPEND sources battery.cpp)
+    endif()
+    list(APPEND sources runtime.cpp display.cpp "${ui}/src/pixel_ui.cpp"
+         "${core}/lock_flow.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp")
+endif()
+
 idf_component_register(
-    SRCS "main.cpp" "sd_card.cpp" "../../../core/src/card.cpp" "../../../core/src/shell.cpp" "../../../core/src/shell_search.cpp"
-    INCLUDE_DIRS "../../../core/include"
-    PRIV_REQUIRES fatfs sdmmc esp_driver_spi esp_driver_sdspi
+    SRCS ${sources}
+    INCLUDE_DIRS "../../../core/include" "${ui}/include"
+    PRIV_REQUIRES fatfs sdmmc esp_driver_spi esp_driver_sdspi esp_driver_i2c esp_driver_gpio esp_lcd
+                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
+if(NOT CONFIG_BASALT_SD_SMOKE)
+    include("${CMAKE_CURRENT_LIST_DIR}/${ui}/teide.cmake")
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+endif()

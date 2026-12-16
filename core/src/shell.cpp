@@ -884,6 +884,8 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         return;
     }
     if (verb == "poweroff" && args.empty()) {
+        if (system_ && system_->power_control_unavailable)
+            return print("Apagado no disponible");
         power_pending_ = true;
         return print("Apagar Basalt OS?\nEscribe si y pulsa Enter\nESC: cancelar");
     }
@@ -895,8 +897,13 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         } else {
             lines_[0] = {"Basalt OS"};
             lines_[1] = {"Bateria: no disponible"};
+            const int mv = system_ && system_->battery_mv ? system_->battery_mv() : 0;
+            if (mv > 0)
+                std::snprintf(lines_[1].value.data(), columns + 1, "Bateria: %d mV", mv);
             lines_[2] = {"RAM: no disponible"};
         }
+        if (system_ && system_->power_control_unavailable)
+            lines_[5] = {"Suspension: no disponible"};
         Card::Space info;
         if (card_.space(info) == Card::Error::none)
             std::snprintf(lines_[3].value.data(), columns + 1, "SD libre: %llu B",

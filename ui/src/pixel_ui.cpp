@@ -329,17 +329,25 @@ void lock_screen(const Row& row, const UiState& state) noexcept {
     using namespace lock_layout;
     teide(row);
     status(row);
-    clock_face(row, state.clock, 1, panel);
-    clock_face(row, state.clock, 0, ivory);
-    for (int i : {1, 0}) {
-        const Color ink = i ? panel : ivory;
-        row.box(63 + i, 41 + i, 9, 6, ink);
-        row.fill(65 + i, 40 + i, 1, 2, ink);
-        row.fill(69 + i, 40 + i, 1, 2, ink);
-        row.fill(64 + i, 43 + i, 7, 1, ink);
-        text(row, 123 + i, 40 + i, state.date, ink, 1, true);
+    if (state.clock) {
+        clock_face(row, state.clock, 1, panel);
+        clock_face(row, state.clock, 0, ivory);
+    }
+    if (state.date && *state.date) {
+        for (int i : {1, 0}) {
+            const Color ink = i ? panel : ivory;
+            row.box(63 + i, 41 + i, 9, 6, ink);
+            row.fill(65 + i, 40 + i, 1, 2, ink);
+            row.fill(69 + i, 40 + i, 1, 2, ink);
+            row.fill(64 + i, 43 + i, 7, 1, ink);
+            text(row, 123 + i, 40 + i, state.date, ink, 1, true);
+        }
     }
 
+    if (state.lock_notice) {
+        text(row, 120, field.top, state.lock_notice, ivory, 1, true);
+        return;
+    }
     if (state.overlay != LockOverlay::none && row.y >= overlay.top && row.y < overlay.bottom) {
         lock_panel(row, state.overlay);
         return;
@@ -355,10 +363,11 @@ void lock_screen(const Row& row, const UiState& state) noexcept {
         if (row.y == field.top + 7 || row.y == field.top + 8) {
             for (int i = 0; i < count; ++i) row.fill(86 + 4 * i, row.y, 2, 1, ivory);
         }
-        if (state.cursor) row.fill(86 + 4 * count, field.top + 3, 1, 9, border);
+        if (state.cursor) row.fill(86 + 4 * count, cursor_top, 1, cursor_bottom - cursor_top, border);
     }
 
     const char* hint = state.invalid ? "Contrase\xc3\xb1" "a incorrecta" : "Enter para desbloquear";
+    if (state.lock_hint) hint = state.lock_hint;
     text(row, 119, guidance.top + 1, hint, panel, 1, true);
     text(row, 118, guidance.top, hint, state.invalid ? error : ivory, 1, true);
 
@@ -462,7 +471,7 @@ void icon(const Row& row, int category, int x, int y, Color color) noexcept {
 void shell(const Row& row, const UiState& state) noexcept {
     row.fill(0, 0, screen_width, screen_height, navy);
     text(row, 8, 7, "Basalt OS", cream, 2);
-    text(row, 151, 8, state.clock, muted);
+    if (state.clock) text(row, 151, 8, state.clock, muted);
     status(row);
     row.fill(8, 24, 224, 1, edge);
     row.fill(8, 117, 224, 1, edge);
@@ -594,8 +603,8 @@ void launcher_header(const Row& row, bool demo) noexcept {
     row.fill(4, 13, 232, 1, white);
 }
 
-void terminal_screen(const Row& row, const Shell& session) noexcept {
-    launcher_header(row, true);
+void terminal_screen(const Row& row, const Shell& session, bool physical) noexcept {
+    launcher_header(row, !physical);
     if (row.y < 14) return;
     if (row.y >= 119) {
         row.fill(4, 119, 232, 1, white);
@@ -604,6 +613,10 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
             description(row, x + 3, 125, cap, accent);
             description(row, x + w + 4, 125, label, white);
         };
+        if (physical) {
+            description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Cmd  Fn+3 Limpiar", white);
+            return;
+        }
         key(8, 13, "F1", "Ayuda");
         key(59, 13, "F2", "Comandos");
         key(122, 13, "F3", "Limpiar");
@@ -684,7 +697,8 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
     }
     text(row, 8, 108, editor->status(), editor->dirty() || !editor->ready() ? accent : white);
     row.fill(4, 119, 232, 1, white);
-    description(row, 8, 125, "F2 Guardar    ESC Volver", white);
+    description(row, 8, 125, state.physical_keyboard ? "Solo RAM   Fn+` Volver" :
+                "F2 Guardar    ESC Volver", white);
 }
 
 void files_screen(const Row& row, const UiState& state) noexcept {
@@ -775,7 +789,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     switch (state.screen) {
     case Screen::terminal: {
         static constexpr Shell welcome{};
-        terminal_screen(row, state.terminal ? *state.terminal : welcome);
+        terminal_screen(row, state.terminal ? *state.terminal : welcome, state.physical_keyboard);
         break;
     }
     case Screen::files: files_screen(row, state); break;

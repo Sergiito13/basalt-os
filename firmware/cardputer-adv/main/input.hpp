@@ -1,0 +1,116 @@
+#pragma once
+
+#include "basalt/lock_flow.hpp"
+#include <cstdint>
+
+namespace basalt::device {
+constexpr int position(unsigned raw) noexcept {
+    const unsigned code = raw & 127;
+    if (!code || code > 68) return -1;
+    const unsigned r = (code - 1) / 10, c = (code - 1) % 10;
+    return c < 8 ? int(14 * (c % 4) + 2 * r + c / 4) : -1;
+}
+
+class Keyboard {
+    std::uint64_t held = 0;
+    LockScreen origin{};
+    LockKey arrow{};
+    std::uint32_t last = 0, delay = 0;
+    bool down(int index) const { return (held >> index) & 1; }
+
+  public:
+    void reset() { held = delay = 0; }
+
+    template<class Sink>
+    bool repeat(std::uint32_t now, Sink &sink) {
+        if (!delay) return false;
+        if (sink.screen() != origin) delay = 0;
+        if (!delay || now - last < delay) return false;
+        last = now;
+        delay = 100;
+        const bool changed = sink.press(arrow);
+        if (!changed || sink.screen() != origin) delay = 0;
+        return changed;
+    }
+
+    template<class Sink>
+    bool apply(unsigned raw, Sink &sink, std::uint32_t now = 0) {
+        const int i = position(raw);
+        if (i < 0) { reset(); return false; }
+        const auto mask = std::uint64_t{1} << i;
+        if (!(raw & 128)) {
+            if (held & mask) delay = 0;
+            held &= ~mask;
+            return false;
+        }
+        if (held & mask) return false;
+        delay = 0;
+        held |= mask;
+        if (down(42) || down(43) || down(44)) return false;
+        if (down(28)) {
+            switch (i) {
+            case 0: return sink.press(LockKey::escape);
+            case 1: return sink.press(LockKey::help);
+            case 2: return sink.press(LockKey::commands);
+            case 3: return sink.press(LockKey::clear);
+            case 39: arrow = LockKey::up; break;
+            case 52: arrow = LockKey::left; break;
+            case 53: arrow = LockKey::down; break;
+            case 54: arrow = LockKey::right; break;
+            default: return false;
+            }
+            origin = sink.screen();
+            const bool changed = sink.press(arrow);
+            // Only a fresh, accepted Fn+arrow can arm a hold.
+            if (changed && sink.screen() == origin && held == (mask | (std::uint64_t{1} << 28))) {
+                last = now;
+                delay = 400;
+            }
+            return changed;
+        }
+        if (i == 13) return sink.press(LockKey::backspace);
+        if (i == 14) return sink.press(LockKey::tab);
+        if (i == 41) return sink.press(LockKey::enter);
+        constexpr char plain[] = "`1234567890-= " " qwertyuiop[]\\" "  asdfghjkl;' " "   zxcvbnm,./ ";
+        constexpr char shifted[] = "~!@#$%^&*()_+ " " QWERTYUIOP{}|" "  ASDFGHJKL:\" " "   ZXCVBNM<>? ";
+        static_assert(sizeof plain == 57 && sizeof shifted == 57);
+        if (i == 28 || i == 29) return false;
+        return sink.type(down(29) ? shifted[i] : plain[i]);
+    }
+};
+
+enum class Poll { idle, changed, lost, fault };
+
+// Stage a whole FIFO snapshot. Never dispatch a partial or overflowed batch.
+template<class Bus, class Sink>
+Poll drain(Bus &bus, Keyboard &keyboard, Sink &sink, std::uint32_t now = 0) {
+    auto fail = [&](Poll reason) {
+        keyboard.reset();
+        return reason;
+    };
+    struct Batch {
+        std::uint8_t raw[10]{};
+        ~Batch() {
+            volatile std::uint8_t *p = raw;
+            for (unsigned i = 0; i < sizeof raw; ++i) p[i] = 0;
+        }
+    } batch;
+    auto &events = batch.raw;
+    std::uint8_t status{}, count{};
+    if (!bus.read(2, status) || !bus.read(3, count)) return fail(Poll::fault);
+    if ((status & ~0x09) || (count & 0xf0) || count > 10) return fail(Poll::fault);
+    bool lost = status & 0x08;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!bus.read(4, events[i])) return fail(Poll::fault);
+        if (position(events[i]) < 0) lost = true;
+    }
+    if (!bus.read(2, status) || (status & ~0x09)) return fail(Poll::fault);
+    if (status && !bus.write(2, status)) return fail(Poll::fault);
+    if (lost || (status & 0x08)) return fail(Poll::lost);
+    bool changed = !count && keyboard.repeat(now, sink);
+    for (unsigned i = 0; i < count; ++i)
+        changed |= keyboard.apply(events[i], sink, now);
+    return changed ? Poll::changed : Poll::idle;
+}
+
+} // namespace basalt::device

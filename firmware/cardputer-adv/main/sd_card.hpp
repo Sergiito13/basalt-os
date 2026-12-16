@@ -14,7 +14,7 @@ class SdCard final : public Card::Provider {
     SdCard &operator=(const SdCard &) = delete;
     ~SdCard() { unmount(); }
 
-    // The smoke target owns SPI2. Do not initialize a second owner on the same host.
+    // SdCard owns SPI2. The display uses SPI3.
     esp_err_t mount() noexcept;
     void unmount() noexcept;
     bool mounted() const noexcept override { return card_ != nullptr; }

@@ -1,0 +1,198 @@
+#include "input.hpp"
+#include "display.hpp"
+
+using namespace basalt;
+using namespace basalt::device;
+
+namespace {
+struct Sink {
+    LockScreen current = LockScreen::menu;
+    LockScreen screen() const { return current; }
+    bool accept = true;
+    int calls = 0;
+    LockKey key{};
+    char16_t character{};
+    bool press(LockKey value) { ++calls; key = value; return accept; }
+    bool type(char16_t value) { ++calls; character = value; return true; }
+};
+
+struct Bus {
+    unsigned status = 1, count = 0, reads = 0, fail_at = 99, ack = 0;
+    unsigned events[10]{};
+    bool read(unsigned reg, std::uint8_t &out) {
+        if (reg == 4 && (reads >= 10 || reads == fail_at)) return false;
+        out = static_cast<std::uint8_t>(reg == 2 ? status : reg == 3 ? count : events[reads++]);
+        return true;
+    }
+    bool write(unsigned reg, unsigned value) { ack = value; return reg == 2; }
+};
+} // namespace
+
+#define CHECK(expr) do { if (!(expr)) return __LINE__; } while (false)
+
+int main() {
+    bool seen[56]{};
+    int valid = 0;
+    for (unsigned i = 0; i < 128; ++i) {
+        const int index = position(i);
+        CHECK(index == position(i | 128));
+        if (index < 0) continue;
+        CHECK(index < 56 && !seen[index]);
+        seen[index] = true;
+        ++valid;
+    }
+    CHECK(valid == 56 && position(0) < 0 && position(9) < 0 && position(69) < 0);
+    Sink sink;
+    Keyboard keyboard;
+    CHECK(!keyboard.apply(135, sink)); // Shift
+    CHECK(keyboard.apply(134, sink) && sink.character == 'Q');
+    CHECK(!keyboard.apply(134, sink) && sink.calls == 1);
+    keyboard.apply(6, sink);
+    keyboard.apply(7, sink);
+    CHECK(keyboard.apply(134, sink) && sink.character == 'q');
+    keyboard.reset();
+    keyboard.apply(131, sink); // Fn
+    const unsigned codes[] = {1, 5, 11, 15, 57, 54, 58, 64};
+    const LockKey actions[] = {LockKey::escape, LockKey::help, LockKey::commands, LockKey::clear,
+                               LockKey::up, LockKey::left, LockKey::down, LockKey::right};
+    for (unsigned i = 0; i < 8; ++i)
+        CHECK(keyboard.apply(128 + codes[i], sink) && sink.key == actions[i]);
+    Bus overflow{9, 10};
+    for (auto &event : overflow.events) event = 134;
+    CHECK(drain(overflow, keyboard, sink) == Poll::lost && overflow.reads == 10 && overflow.ack == 9);
+    CHECK(keyboard.apply(129, sink) && sink.character == 96);
+    Bus bad{1, 11};
+    CHECK(drain(bad, keyboard, sink) == Poll::fault && !bad.reads);
+    Bus unexpected{4, 1};
+    CHECK(drain(unexpected, keyboard, sink) == Poll::fault);
+    const int before = sink.calls;
+    Bus partial{1, 2, 0, 1, 0, {130, 195}};
+    CHECK(drain(partial, keyboard, sink) == Poll::fault && before == sink.calls);
+    Bus invalid{1, 2, 0, 99, 0, {130, 137}};
+    CHECK(drain(invalid, keyboard, sink) == Poll::lost && before == sink.calls);
+    Bus next{1, 3, 0, 99, 0, {130, 193, 195}};
+    CHECK(drain(next, keyboard, sink) == Poll::changed && sink.calls == before + 3);
+    CHECK(sink.key == LockKey::enter);
+    Bus idle{0};
+    for (unsigned i = 0; i < 8; ++i) {
+        keyboard.reset();
+        Bus start{1, 2, 0, 99, 0, {131, 128 + codes[i]}};
+        CHECK(drain(start, keyboard, sink, 0xffffff00u) == Poll::changed);
+        const int initial = sink.calls;
+        CHECK(drain(idle, keyboard, sink, 143) == Poll::idle);
+        Bus duplicate{1, 1, 0, 99, 0, {128 + codes[i]}};
+        CHECK(drain(duplicate, keyboard, sink, 144) == Poll::idle && sink.calls == initial);
+        if (i < 4) {
+            CHECK(drain(idle, keyboard, sink, 5000) == Poll::idle && sink.calls == initial);
+            continue;
+        }
+        CHECK(drain(idle, keyboard, sink, 144) == Poll::changed && sink.key == actions[i]);
+        CHECK(drain(idle, keyboard, sink, 243) == Poll::idle);
+        CHECK(drain(idle, keyboard, sink, 244) == Poll::changed);
+        CHECK(drain(idle, keyboard, sink, 5000) == Poll::changed && sink.calls == initial + 3);
+        CHECK(drain(idle, keyboard, sink, 5001) == Poll::idle);
+        Bus release{1, 1, 0, 99, 0, {i % 2 ? 3u : codes[i]}};
+        CHECK(drain(release, keyboard, sink, 5100) == Poll::idle);
+        CHECK(drain(idle, keyboard, sink, 6000) == Poll::idle && sink.calls == initial + 3);
+    }
+    const unsigned single[] = {193, 195, 134, 130}; // Backspace, Enter, q, Tab
+    for (unsigned raw : single) {
+        keyboard.reset();
+        keyboard.apply(raw, sink);
+        const int initial = sink.calls;
+        CHECK(drain(idle, keyboard, sink, 5000) == Poll::idle && sink.calls == initial);
+    }
+    auto hold = [&] {
+        keyboard.reset();
+        keyboard.apply(131, sink);
+        keyboard.apply(185, sink);
+    };
+    hold();
+    sink.current = LockScreen::files;
+    CHECK(!keyboard.repeat(10, sink));
+    sink.current = LockScreen::menu;
+    CHECK(!keyboard.repeat(500, sink));
+    hold();
+    keyboard.apply(135, sink);
+    CHECK(!keyboard.repeat(500, sink));
+    keyboard.apply(7, sink);
+    CHECK(!keyboard.repeat(1000, sink));
+    const unsigned modifiers[] = {4, 8, 14, 7}; // positions 42, 43, 44 and Shift
+    for (unsigned modifier : modifiers) {
+        keyboard.reset();
+        keyboard.apply(131, sink);
+        keyboard.apply(128 + modifier, sink);
+        keyboard.apply(185, sink);
+        const int initial = sink.calls;
+        CHECK(drain(idle, keyboard, sink, 500) == Poll::idle && sink.calls == initial);
+        keyboard.apply(modifier, sink);
+        CHECK(drain(idle, keyboard, sink, 1000) == Poll::idle && sink.calls == initial);
+    }
+    sink.accept = false;
+    hold();
+    sink.accept = true;
+    CHECK(!keyboard.repeat(500, sink));
+    hold();
+    Bus lost{9};
+    CHECK(drain(lost, keyboard, sink, 500) == Poll::lost && !keyboard.repeat(600, sink));
+    hold();
+    CHECK(drain(bad, keyboard, sink, 500) == Poll::fault && !keyboard.repeat(600, sink));
+
+    UiState state;
+    Refresh frame;
+    CHECK(frame.update(0xffffff00u, false, state) == Redraw::full);
+    CHECK(frame.update(243, false, state) == Redraw::none);
+    CHECK(frame.update(244, false, state) == Redraw::cursor && !frame.cursor);
+    CHECK(frame.update(744, true, state) == Redraw::full && frame.cursor);
+    state.lock_notice = "blocked";
+    CHECK(frame.update(745, false, state) == Redraw::full);
+    CHECK(frame.update(1800, false, state) == Redraw::none);
+    state.lock_notice = nullptr;
+    CHECK(frame.update(1900, false, state) == Redraw::full);
+    for (auto screen : {Screen::menu, Screen::terminal, Screen::files, Screen::editor,
+                        Screen::unavailable, Screen::powered_off}) {
+        state.screen = screen;
+        CHECK(frame.update(2000, false, state) == Redraw::full);
+        CHECK(frame.update(5000, false, state) == Redraw::none);
+        CHECK(frame.update(5100, true, state) == Redraw::full);
+    }
+    CHECK(duty(-1) == 102 && duty(10) == 102 && duty(50) == 512);
+    CHECK(duty(100) == 1024 && duty(101) == 1024);
+    for (int i = 11; i <= 100; ++i) CHECK(duty(i) > duty(i - 1));
+    CHECK(wire565(0xf800) == 0x00f8 && wire565(0x001f) == 0x1f00);
+    CHECK(expected_id(0x40, 0x80) && !expected_id(0xff, 0xff));
+    bool busy = false, unsafe = false;
+    int rows = 0, end = 0, waits = 0;
+    auto render = [&](int y, int slot) {
+        if (busy || y != rows || slot != y - end || slot >= 8) unsafe = true;
+        ++rows;
+    };
+    auto submit = [&](int first, int next) {
+        if (busy || first != end || next != rows) unsafe = true;
+        end = next;
+        busy = true;
+        return true;
+    };
+    auto wait = [&] {
+        if (!busy) unsafe = true;
+        busy = false;
+        ++waits;
+        return true;
+    };
+    CHECK(send_frame(Redraw::none, render, submit, wait) && !rows && !waits);
+    rows = end = 88;
+    CHECK(send_frame(Redraw::cursor, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 97 && waits == 2);
+    rows = end = waits = 0;
+    CHECK(send_frame(Redraw::full, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 135 && waits == 17);
+    rows = end = 88;
+    CHECK(!send_frame(Redraw::cursor, render, submit, [] { return false; }));
+    CHECK(!unsafe && busy && rows == 96);
+    CHECK(Refresh{}.update(6000, false, state) == Redraw::full);
+    busy = false;
+    rows = end = waits = 0;
+    CHECK(!send_frame(Redraw::full, render, [](int, int) { return false; }, wait));
+    CHECK(!unsafe && rows == 8 && waits == 0);
+    return 0;
+}

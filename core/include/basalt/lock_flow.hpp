@@ -57,6 +57,8 @@ class LockFlow {
     const TextEditor &editor() const noexcept { return editor_; }
     int brightness() const noexcept { return system_.brightness; }
     void power_off() noexcept;
+    void disable_power_control() noexcept { system_.power_control_unavailable = true; }
+    void set_battery_reader(int (*read_mv)() noexcept) noexcept { system_.battery_mv = read_mv; }
 
   private:
     Verify verify_;

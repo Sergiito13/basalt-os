@@ -1,0 +1,18 @@
+config BASALT_SD_SMOKE
+    bool "Basalt serial SD diagnostic"
+    default n
+    help
+        Lab only. Reports only metadata check success or failure over serial and exits.
+        Disables the LCD and keyboard runtime.
+
+config BASALT_MOCK_NETWORK
+    bool "Show simulated ifconfig data (no radio)"
+    depends on !BASALT_SD_SMOKE
+    default n
+
+config BASALT_BATTERY_MV
+    bool "Read calibrated ADV battery voltage on status"
+    depends on !BASALT_SD_SMOKE
+    default n
+    help
+        Single task only. No other ADC, RF or temporary entropy users allowed.

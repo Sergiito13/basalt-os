@@ -124,6 +124,8 @@ Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_
 
 Error SdCard::space(Card::Space &out) const noexcept {
     if (!mounted()) return Error::missing;
+    // FAT capacity can be cached even after removal.
+    if (sdmmc_get_status(card_) != ESP_OK) return Error::io;
     return esp_vfs_fat_info(mount_path, &out.total, &out.free) == ESP_OK ? Error::none : Error::io;
 }
 

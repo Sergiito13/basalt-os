@@ -1,0 +1,68 @@
+#pragma once
+
+#include "basalt/pixel_ui.hpp"
+
+namespace basalt {
+namespace device {
+enum class Redraw { none, full, cursor };
+
+// Session-local so a failed transfer always forces a new first paint.
+struct Refresh {
+    std::uint32_t last = 0;
+    Screen previous{};
+    bool first = true, cursor = true, blinking = false;
+    Redraw update(std::uint32_t now, bool dirty, const UiState &state) {
+        const bool active = state.screen == Screen::lock && !state.lock_notice &&
+                            state.overlay == LockOverlay::none;
+        if (first || dirty || state.screen != previous || active != blinking) {
+            previous = state.screen;
+            blinking = active;
+            first = false;
+            cursor = true;
+            last = now;
+            return Redraw::full;
+        }
+        if (!active || now - last < 500) return Redraw::none;
+        last = now;
+        cursor = !cursor;
+        return Redraw::cursor;
+    }
+};
+
+bool open_display();
+void close_display();
+bool paint(const UiState &, int brightness = 100, Redraw redraw = Redraw::full);
+
+constexpr unsigned duty(int percent) {
+    const int clamped = percent < 10 ? 10 : percent > 100 ? 100 : percent;
+    // 10-bit timer at 5 kHz, below the S3 maximum resolution.
+    // 1024 ticks keeps the shared supply continuously high at full brightness.
+    return (1024u * clamped + 50) / 100;
+}
+
+constexpr unsigned short wire565(unsigned short pixel) {
+    return static_cast<unsigned short>((pixel << 8) | (pixel >> 8));
+}
+
+constexpr bool expected_id(unsigned first, unsigned second) {
+    return (((first << 1) | (second >> 7)) & 0xfb) == 0x81;
+}
+
+inline constexpr int strip_rows = 8;
+
+// A submit only borrows the strip until completion. A failed wait requires
+// tearing down the IO before another frame can use the buffer.
+template<class Render, class Submit, class Wait>
+bool send_frame(Redraw redraw, Render render, Submit submit, Wait wait) {
+    if (redraw == Redraw::none) return true;
+    const int top = redraw == Redraw::cursor ? lock_layout::cursor_top : 0;
+    const int height = redraw == Redraw::cursor ? lock_layout::cursor_bottom : screen_height;
+    for (int y = top; y < height; y += strip_rows) {
+        const int n = height - y < strip_rows ? height - y : strip_rows;
+        for (int i = 0; i < n; ++i) render(y + i, i);
+        if (!submit(y, y + n) || !wait()) return false;
+    }
+    return true;
+}
+} // namespace device
+} // namespace basalt

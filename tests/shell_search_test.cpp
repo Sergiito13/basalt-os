@@ -76,7 +76,7 @@ int main() {
         return search.press(LockKey::enter);
     };
     const auto grep_line = [&] { return std::string_view(search.shell().lines()[0].value.data()); };
-    CHECK(grep() && search.shell().searching() && grep_line().substr(0, 3) == "1: ");
+    CHECK(grep() && search.shell().searching() && grep_line() == "1: xxxxxxxxxxxxxxxxxxxxxxxx");
     CHECK(log.largest == 96 && log.bytes_read == 512);
     CHECK(search.press(LockKey::enter) && search.shell().searching() &&
           grep_line().substr(0, 3) == "2: " && log.bytes_read == 1024);
@@ -92,6 +92,12 @@ int main() {
     CHECK(search.press(LockKey::down) && !search.shell().length());
     for (auto ch : std::u16string_view(u"pwd")) CHECK(search.type(ch));
     CHECK(search.press(LockKey::enter) && grep_line() == "/" && log.bytes_read == before);
+
+    log.log.assign(99'999, '\n');
+    log.log += "abcdefghijklmnopqrstuvwxERROR";
+    CHECK(grep());
+    for (int page = 0; page < 195; ++page) CHECK(search.press(LockKey::enter));
+    CHECK(!search.shell().searching() && grep_line() == "100000: abcdefghijklmnopqrstuvwx");
 
     preview::SimCard full{1};
     CHECK(Card{full}.append_note("no hay espacio") == Card::Error::full);

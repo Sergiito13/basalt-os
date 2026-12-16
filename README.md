@@ -50,9 +50,13 @@ The display keeps the most recent result and accepts up to 56 printable ASCII
 characters per line. Left, Right and Backspace edit at the cursor. Long commands
 scroll horizontally without changing the layout.
 
-- `help` or F1 shows usage. `help COMMAND` explains one command. F2 lists commands.
-- Tab completes a unique command or path at the end of the line, leaving
-  ambiguous prefixes untouched. Use double quotes for names with spaces,
+- Mix [English and Spanish commands](docs/shell-bilingual-commands.md) in one
+  session, e.g. `listar -l /sd`, `cd /sd`, then `teide`.
+- `help`, `ayuda`, F1 and F2 list all 33 pairs. Press Enter on an empty
+  line for the next page. Try `ayuda mv` or `help mover` for details.
+- Tab keeps exact names, completes `edi` to `editar` and leaves prefixes
+  shared by distinct operations untouched. It also completes paths at the
+  end of the line. Use double quotes for names with spaces,
   e.g. `cat "/sd/docs/Mis notas.txt"`.
 - `history` lists recent commands; press Up to reach older entries.
 - `pwd` prints the current directory. `cd PATH` changes it.

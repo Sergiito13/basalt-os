@@ -108,11 +108,9 @@ bool take_argument(std::string_view &remaining, std::string_view &arg, bool allo
     return true;
 }
 
-// Resolve a single read-only pipe into views of the original input. Never run the producer.
-bool parse_pipe(std::string_view command, std::string_view &verb, std::string_view &args,
-                std::string_view &source) noexcept {
+bool find_pipe(std::string_view command, std::size_t &split) noexcept {
     bool quoted = false;
-    auto split = command.npos;
+    split = command.npos;
     for (std::size_t i = 0; i < command.size(); ++i) {
         if (command[i] == '"') quoted = !quoted;
         if (quoted || command[i] != '|' || (i && command[i - 1] != ' ') ||
@@ -120,17 +118,29 @@ bool parse_pipe(std::string_view command, std::string_view &verb, std::string_vi
         if (split != command.npos) return false;
         split = i;
     }
-    if (split == command.npos) return !quoted || command.find('|') == command.npos;
-    if (quoted || verb != "cat") return false;
+    return !quoted || (split == command.npos && command.find('|') == command.npos);
+}
+
+bool pipe_filter(const Command &command) noexcept {
+    return command.name == "grep" || command.name == "wc";
+}
+
+// Resolve a single read-only pipe into views of the original input. Never run the producer.
+bool parse_pipe(std::string_view command, std::string_view &verb, std::string_view &args,
+                std::string_view &source) noexcept {
+    std::size_t split;
+    if (!find_pipe(command, split)) return false;
+    if (split == command.npos) return true;
+    if (verb != "cat") return false;
     auto left = command.substr(0, split);
-    left.remove_prefix(command.find(' ')); // Skip cat or leer, including when the path is missing.
+    left.remove_prefix(command.find(' '));
     if (!take_argument(left, source) || !left.empty()) return false;
     args = command.substr(split + 1);
     while (!args.empty() && args.front() == ' ') args.remove_prefix(1);
     const auto end = args.find(' ');
     if (end == args.npos) return false;
     const auto *sink = lookup(args.substr(0, end));
-    if (!sink || (sink->name != "grep" && sink->name != "wc")) return false;
+    if (!sink || !pipe_filter(*sink)) return false;
     verb = sink->name;
     args.remove_prefix(end);
     return true;
@@ -204,11 +214,25 @@ bool Shell::complete() noexcept {
     bool quote = false, descend = false;
     const auto *item = space == full.npos ? nullptr : lookup(full.substr(first, space - first));
     if (space != full.npos && !item) return false;
-    if (!item || item->name == "help") {
-        if (lookup(prefix)) {
+    std::size_t pipe;
+    const bool pipe_syntax = find_pipe(full, pipe);
+    const bool completing_filter = pipe != full.npos;
+    if (completing_filter) {
+        if (!pipe_syntax || !item || item->name != "cat" || pipe < start) return false;
+        auto left = full.substr(start, pipe - start);
+        std::string_view source;
+        if (!take_argument(left, source) || !left.empty()) return false;
+        start = full.find_first_not_of(' ', pipe + 1);
+        if (start == full.npos) return false; // Multiple filters are possible without a prefix.
+        prefix = full.substr(start);
+    }
+    if (!item || item->name == "help" || completing_filter) {
+        const auto *exact = lookup(prefix);
+        if (exact && (!completing_filter || pipe_filter(*exact))) {
             match = prefix;
         } else {
             for (const auto &command : commands) {
+                if (completing_filter && !pipe_filter(command)) continue;
                 // Both spellings can match one operation (edi -> editar).
                 const bool spanish = starts_with(command.spanish, prefix);
                 if (!spanish && !starts_with(command.name, prefix)) continue;

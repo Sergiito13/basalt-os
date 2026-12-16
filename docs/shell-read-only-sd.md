@@ -17,24 +17,15 @@ El proveedor para el Cardputer ADV solo abre archivos para leer (`rb`), no
 expone operaciones de escritura y no formatea una tarjeta si falla el montaje.
 Se ha seguido el [mapa SPI oficial de M5Stack](https://docs.m5stack.com/en/arduino/m5cardputer/sdcard):
 CS 12, MOSI 14, SCK 40, MISO 39. La integración usa el
-[módulo FAT de ESP-IDF 5.4](https://docs.espressif.com/projects/esp-idf/en/v5.4.4/esp32s3/api-reference/storage/fatfs.html).
+[módulo FAT de ESP-IDF 5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/storage/fatfs.html).
 
 ## Prueba física pendiente
 
-En una terminal con ESP-IDF 5.4 y sus herramientas configuradas:
+Consulta [Cardputer ADV](cardputer-adv.md) para compilar las dos configuraciones.
+La interfaz interactiva monta la tarjeta al desbloquear y reintenta cada cinco
+segundos. El diagnóstico opcional CONFIG_BASALT_SD_SMOKE=y informa únicamente
+del resultado de la comprobación de metadatos. No imprime nombres ni contenido.
 
-```text
-cd firmware/cardputer-adv
-idf.py set-target esp32s3
-idf.py build
-idf.py -p COMx flash monitor
-```
-
-El objetivo de firmware es un diagnóstico por consola serie (montaje, `ls`,
-`df` y desmontaje), no el launcher completo. Utiliza una tarjeta FAT32 de prueba.
-Comprueba con y sin tarjeta, compara los tamaños con el ordenador y verifica que
-no se crea ni modifica nada en la tarjeta. El simulador verifica además las
-rutas, la paginación y los errores de lectura; no prueba pines ni extracción en
-caliente. Para volver a montar tras quitar la tarjeta, reinicia el diagnóstico.
-Solo se enumeran nombres ASCII de hasta 34 caracteres y rutas de hasta 48;
-caracteres no ASCII en el contenido se muestran como `?`.
+Queda pendiente comprobar la extracción y reinserción con una tarjeta de prueba
+prescindible. El editor solo modifica su copia en RAM. Se mantienen los límites
+de 34 caracteres ASCII por nombre y 48 por ruta.

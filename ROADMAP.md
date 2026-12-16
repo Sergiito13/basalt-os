@@ -1,6 +1,10 @@
 # Basalt OS roadmap
 
-Phase 01 is in progress. This first step covers only the C++17 desktop structure, shared system identity, console entry point, tests, and docs. Firmware and CI have not been implemented. Later phases and branches are planned, not started.
+The original phase plan below tracks desktop milestones separately from the
+[Cardputer ADV inventory and bench checklist](docs/cardputer-adv.md). HW-007
+has offline interface simulation only. HW-008 adds opt-in voltage reporting.
+HW-009–011 cover build checks, recovery and physical validation. Board results
+remain pending.
 
 | Phase | Branch | Goal | Status |
 | --- | --- | --- | --- |
@@ -15,7 +19,7 @@ Phase 01 is in progress. This first step covers only the C++17 desktop structure
 | 09 · Application manager | `feature/application-manager` | Application lifecycle | Pending |
 | 10 · Settings | `feature/settings` | Persistent settings | Pending |
 | 11 · Storage service | `feature/storage-service` | Storage service | Pending |
-| 12 · Cardputer integration | `feature/cardputer-integration` | Physical device integration | Pending |
+| 12 · Cardputer integration | `feature/cardputer-integration` | Physical device integration | In progress |
 | 13 · Network service | `feature/network-service` | Connectivity | Pending |
 | 14 · Power management | `feature/power-management` | Power optimization | Pending |
 | 15 · Firmware updates | `feature/firmware-updates` | OTA updates | Pending |

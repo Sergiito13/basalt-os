@@ -12,6 +12,8 @@ namespace basalt {
 struct SystemControls {
     int brightness = 100;
     bool simulated = false;
+    bool power_control_unavailable = false;
+    int (*battery_mv)() noexcept = nullptr;
 };
 
 enum class ShellOutput { welcome, cleared, listing, help, commands, unknown, text, error };

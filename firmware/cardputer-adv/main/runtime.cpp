@@ -1,0 +1,176 @@
+#include "input.hpp"
+#include "sdkconfig.h"
+#ifdef CONFIG_BASALT_MOCK_NETWORK
+#include "mock_network.hpp"
+#endif
+#include "local_store.hpp"
+#include <optional>
+#include "display.hpp"
+#include "sd_card.hpp"
+#include "media_poll.hpp"
+#include "basalt/pixel_ui.hpp"
+
+#include "driver/i2c_master.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+namespace basalt::device {
+#ifdef CONFIG_BASALT_BATTERY_MV
+int read_pin_mv() noexcept;
+#endif
+namespace {
+constexpr char tag[] = "Basalt ADV";
+
+struct Controller {
+    i2c_master_bus_handle_t bus{};
+    i2c_master_dev_handle_t chip{};
+
+    bool read(std::uint8_t reg, std::uint8_t &value) {
+        return i2c_master_transmit_receive(chip, &reg, 1, &value, 1, 50) == ESP_OK;
+    }
+
+    bool write(std::uint8_t reg, std::uint8_t value) {
+        const std::uint8_t data[] = {reg, value};
+        return i2c_master_transmit(chip, data, sizeof data, 50) == ESP_OK;
+    }
+
+    bool configure(std::uint8_t reg, std::uint8_t value) {
+        std::uint8_t actual{};
+        return write(reg, value) && read(reg, actual) && actual == value;
+    }
+
+    bool start() {
+        i2c_master_bus_config_t config{};
+        config.i2c_port = I2C_NUM_0;
+        config.clk_source = I2C_CLK_SRC_DEFAULT;
+        config.sda_io_num = GPIO_NUM_8;
+        config.scl_io_num = GPIO_NUM_9;
+        config.glitch_ignore_cnt = 7;
+        config.flags.enable_internal_pullup = true;
+        if (i2c_new_master_bus(&config, &bus) != ESP_OK) return false;
+        i2c_device_config_t dev{};
+        dev.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+        dev.device_address = 0x34;
+        dev.scl_speed_hz = 100000;
+        if (i2c_master_bus_add_device(bus, &dev, &chip) != ESP_OK) return false;
+        // KP_GPIO1..3, then CFG with key and overflow reporting enabled.
+        if (!configure(0x1d, 0x7f) || !configure(0x1e, 0xff) ||
+            !configure(0x1f, 0) || !configure(1, 9)) return false;
+        std::uint8_t n{}, ignored{};
+        if (!read(3, n) || n > 10) return false;
+        while (n--) if (!read(4, ignored)) return false;
+        return write(2, 9);
+    }
+
+    ~Controller() {
+        if (chip) i2c_master_bus_rm_device(chip);
+        if (bus) i2c_del_master_bus(bus);
+    }
+};
+
+UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
+    UiState state{};
+    switch (flow.screen()) {
+    case LockScreen::lock: state.screen = Screen::lock; break;
+    case LockScreen::menu: state.screen = Screen::menu; break;
+    case LockScreen::unavailable: state.screen = Screen::unavailable; break;
+    case LockScreen::terminal: state.screen = Screen::terminal; break;
+    case LockScreen::files: state.screen = Screen::files; break;
+    case LockScreen::editor: state.screen = Screen::editor; break;
+    case LockScreen::powered_off: state.screen = Screen::powered_off; break;
+    }
+    state.selection = flow.selection();
+    state.password_length = flow.password_length();
+    state.invalid = flow.invalid();
+    state.cursor = cursor;
+    state.physical_keyboard = true;
+    state.clock = nullptr;
+    state.date = "";
+    state.lock_notice = notice;
+    state.terminal = &flow.shell();
+    state.files = &flow.files();
+    state.editor = &flow.editor();
+    // Hardware PWM replaces simulator pixel dimming.
+    return state;
+}
+
+using Access = Owner<LocalStore>;
+
+void session(Access &gate) {
+    static SdCard sd;
+    static std::optional<LockFlow> storage;
+    NetworkDiagnostics *network = nullptr;
+#ifdef CONFIG_BASALT_MOCK_NETWORK
+    static MockNetwork example;
+    network = &example;
+#endif
+    auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network);
+#ifdef CONFIG_BASALT_BATTERY_MV
+    flow.set_battery_reader([]() noexcept { return analog.battery_mv(read_pin_mv); });
+#endif
+    flow.disable_power_control();
+    struct Cleanup {
+        Access &owner;
+        ~Cleanup() {
+            storage.reset();
+            owner.cancel();
+            sd.unmount();
+        }
+    } cleanup{gate};
+    Controller controller;
+    if (!controller.start()) {
+        ESP_LOGW(tag, "Keyboard unavailable");
+        if (paint(snapshot(flow, false, "Teclado no disponible")))
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        return;
+    }
+    Keyboard keys;
+    SessionInput input(gate, flow);
+    bool waiting = gate.waiting();
+    Refresh refresh;
+    bool dirty = true;
+    MediaPoll media;
+    for (;;) {
+        const auto now = xTaskGetTickCount();
+        const bool unlocked = flow.screen() != LockScreen::lock &&
+                              flow.screen() != LockScreen::powered_off;
+        dirty |= media.update(sd, unlocked, now * portTICK_PERIOD_MS);
+        const auto result = drain(controller, keys, input, xTaskGetTickCount() * portTICK_PERIOD_MS);
+        if (result == Poll::lost || result == Poll::fault) {
+            ESP_LOGW(tag, "Keyboard desynchronized");
+            return;
+        }
+        dirty |= result == Poll::changed;
+        dirty |= flow.poll_network();
+        dirty |= waiting != gate.waiting();
+        waiting = gate.waiting();
+        auto state = snapshot(flow, refresh.cursor, gate.notice());
+        const auto redraw = refresh.update(xTaskGetTickCount() * portTICK_PERIOD_MS, dirty, state);
+        if (redraw != Redraw::none) {
+            state.cursor = refresh.cursor;
+            state.lock_hint = gate.hint();
+            if (state.lock_hint) state.password_length = gate.length();
+            if (!paint(state, flow.brightness(), redraw)) {
+                ESP_LOGW(tag, "Display transfer failed");
+                return;
+            }
+            dirty = false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10) + 1);
+    }
+}
+} // namespace
+
+void run() {
+    LocalStore store;
+    Access gate(store);
+    if (nvs_flash_init() == ESP_OK) gate.start();
+    for (;;) {
+        if (open_display()) session(gate);
+        else ESP_LOGW(tag, "LCD unavailable");
+        close_display();
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+}
+} // namespace basalt::device

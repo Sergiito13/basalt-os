@@ -48,6 +48,24 @@ bool check_mask_dot() {
     return changes == 4;
 }
 
+bool check_device_notice() {
+    UiState device;
+    device.clock = nullptr;
+    device.date = "";
+    device.lock_notice = "Fn+1: crear clave local";
+    auto other = device;
+    other.lock_notice = "Teclado no disponible";
+    other.password_length = 4;
+    other.invalid = true;
+    other.cursor = false;
+    if (!bounded_change(device, other, {0, 85, screen_width, 100})) return false;
+    device.lock_notice = nullptr;
+    device.lock_hint = "Repite la clave";
+    other = device;
+    other.lock_hint = "12-19: letras y numero o signo";
+    return bounded_change(device, other, {0, 103, screen_width, 112});
+}
+
 bool check_menu() {
     UiState menu;
     menu.screen = Screen::menu;
@@ -93,6 +111,12 @@ bool check_regions() {
     auto shorter = typed;
     shorter.password_length = 18;
     blurred.cursor = false;
+    std::array<std::uint16_t, screen_width> on{}, off{};
+    for (int y = 0; y < screen_height; ++y) {
+        render_row(base, y, on.data());
+        render_row(blurred, y, off.data());
+        if ((on != off) != (y >= cursor_top && y < cursor_bottom)) return false;
+    }
     wrong.invalid = true;
     minute.clock = "19:43";
     date.date = "Dom, 13 Dic 2026";
@@ -147,7 +171,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_regions() || !check_mask_dot() || !check_menu()) {
+    if (!check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

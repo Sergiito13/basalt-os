@@ -108,6 +108,34 @@ bool take_argument(std::string_view &remaining, std::string_view &arg, bool allo
     return true;
 }
 
+// Resolve a single read-only pipe into views of the original input. Never run the producer.
+bool parse_pipe(std::string_view command, std::string_view &verb, std::string_view &args,
+                std::string_view &source) noexcept {
+    bool quoted = false;
+    auto split = command.npos;
+    for (std::size_t i = 0; i < command.size(); ++i) {
+        if (command[i] == '"') quoted = !quoted;
+        if (quoted || command[i] != '|' || (i && command[i - 1] != ' ') ||
+            (i + 1 < command.size() && command[i + 1] != ' ')) continue;
+        if (split != command.npos) return false;
+        split = i;
+    }
+    if (split == command.npos) return !quoted || command.find('|') == command.npos;
+    if (quoted || verb != "cat") return false;
+    auto left = command.substr(0, split);
+    left.remove_prefix(command.find(' ')); // Skip cat or leer, including when the path is missing.
+    if (!take_argument(left, source) || !left.empty()) return false;
+    args = command.substr(split + 1);
+    while (!args.empty() && args.front() == ' ') args.remove_prefix(1);
+    const auto end = args.find(' ');
+    if (end == args.npos) return false;
+    const auto *sink = lookup(args.substr(0, end));
+    if (!sink || (sink->name != "grep" && sink->name != "wc")) return false;
+    verb = sink->name;
+    args.remove_prefix(end);
+    return true;
+}
+
 const char *message(Card::Error error) noexcept {
     using Error = Card::Error;
     switch (error) {
@@ -300,8 +328,8 @@ Shell::Result Shell::submit() noexcept {
     }
     const auto word = command.substr(0, command.find(' '));
     const auto *item = lookup(word);
-    const auto verb = item ? item->name : std::string_view{};
-    const auto args = command.substr(word.size());
+    auto verb = item ? item->name : std::string_view{};
+    auto args = command.substr(word.size());
     if (verb == "exit" && args.empty()) return Result::exit;
     if (verb == "lock" && args.empty()) return Result::lock;
     if (verb == "open" && args == " archivos") {
@@ -319,7 +347,12 @@ Shell::Result Shell::submit() noexcept {
         lines_ = {};
         paging_ = ping_pending_ = interface_page_ = false;
         search_.cancel();
-        execute(verb, args);
+        std::string_view source;
+        if (parse_pipe(command, verb, args, source)) execute(verb, args, source);
+        else {
+            output_ = ShellOutput::error;
+            print("Usa cat ruta | grep ... o wc -l");
+        }
     }
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
@@ -659,7 +692,7 @@ void Shell::show_catalogue(std::size_t first) noexcept {
     lines_.back() = paging_ ? Line{"Enter: mas  Esc: cancelar"} : Line{"help/ayuda comando  Tab: completar"};
 }
 
-void Shell::execute(std::string_view verb, std::string_view args) noexcept {
+void Shell::execute(std::string_view verb, std::string_view args, std::string_view source) noexcept {
     if (verb == "clear" && args.empty()) return clear();
     if (verb == "help" && args.empty()) { output_ = ShellOutput::help; return show_catalogue(0); }
     output_ = ShellOutput::text;
@@ -887,15 +920,16 @@ void Shell::execute(std::string_view verb, std::string_view args) noexcept {
     while (!text_args.empty() && text_args.front() == ' ') text_args.remove_prefix(1);
     if (verb == "wc" || ((verb == "head" || verb == "tail") && starts_with(text_args, "-"))) {
         auto rest = args;
-        std::string_view flag, value, path;
+        std::string_view flag, value, path = source;
         unsigned limit = 0;
         const bool count_only = verb == "wc";
         if (!take_argument(rest, flag, true) ||
             (count_only ? flag != "-l" :
              (flag != "-n" || !take_argument(rest, value) ||
               !parse_number(value, ShellSearch::text_line_limit, limit))) ||
-            !take_argument(rest, path) || !rest.empty()) {
+            (source.empty() && !take_argument(rest, path)) || !rest.empty()) {
             output_ = ShellOutput::error;
+            if (!source.empty()) return print("Usa cat ruta | wc -l");
             return print(count_only ? "Usa wc -l ruta" : "Usa -n N ruta (N: 0-24)");
         }
         const auto tool = count_only ? ShellSearch::TextTool::count_newlines :
@@ -906,7 +940,7 @@ void Shell::execute(std::string_view verb, std::string_view args) noexcept {
     }
     if (verb == "note" || verb == "find" || verb == "grep") {
         auto rest = text_args;
-        std::string_view text, path;
+        std::string_view text, path = source;
         const bool content = verb == "grep";
         bool ignore_case = false, numbers = false, valid = true;
         if (content) {
@@ -926,9 +960,11 @@ void Shell::execute(std::string_view verb, std::string_view args) noexcept {
             }
         }
         if (!valid || !take_argument(rest, text, true) ||
-            ((content || (verb == "find" && !rest.empty())) && !take_argument(rest, path)) ||
+            (source.empty() && (content || (verb == "find" && !rest.empty())) &&
+             !take_argument(rest, path)) ||
             !rest.empty()) {
             output_ = ShellOutput::error;
+            if (!source.empty()) return print("Usa cat ruta | grep [-in] texto");
             return print(verb == "note" ? "Usa note \"texto\"" :
                          content ? "Usa grep texto archivo" : "Usa find nombre [ruta]");
         }

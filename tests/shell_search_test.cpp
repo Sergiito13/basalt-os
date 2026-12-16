@@ -12,6 +12,9 @@ using namespace basalt;
 struct LogCard final : Card::Provider {
     std::string log = std::string(1100, 'x');
     mutable std::size_t largest = 0, bytes_read = 0;
+    mutable int stats = 0;
+    int writes = 0;
+    bool present = true;
     LogCard() {
         log.replace(93, 5, "ERROR");
         log[98] = '\r';
@@ -20,9 +23,19 @@ struct LogCard final : Card::Provider {
         log[530] = '\n';
         log.replace(1095, 5, "ERROR");
     }
-    bool mounted() const noexcept override { return true; }
+    bool mounted() const noexcept override { return present; }
+    Card::Error mutate(Card::Write, const char *, const char *) noexcept override {
+        ++writes;
+        return Card::Error::read_only;
+    }
+    Card::Error append_note(std::string_view) noexcept override {
+        ++writes;
+        return Card::Error::read_only;
+    }
     Card::Error stat(const char *path, Card::Info &info) const noexcept override {
-        if (std::string_view(path) != "/sd/LOG.TXT") return Card::Error::absent;
+        ++stats;
+        if (std::string_view(path) != "/sd/LOG.TXT" && std::string_view(path) != "/sd/a | b")
+            return Card::Error::absent;
         info = {false, log.size()};
         return Card::Error::none;
     }
@@ -71,10 +84,12 @@ int main() {
     LogCard log;
     LockFlow search([](const void *, std::u16string_view) noexcept { return true; }, nullptr, Card{log});
     CHECK(search.type(u'p') && search.press(LockKey::enter) && search.press(LockKey::enter));
-    const auto grep = [&] {
-        for (auto ch : std::u16string_view(u"grep ERROR /sd/LOG.TXT")) if (!search.type(ch)) return false;
+    const auto submit = [&](std::u16string_view cmd) {
+        if (cmd.size() > Shell::capacity) return false;
+        for (auto ch : cmd) if (!search.type(ch)) return false;
         return search.press(LockKey::enter);
     };
+    const auto grep = [&] { return submit(u"grep ERROR /sd/LOG.TXT"); };
     const auto grep_line = [&] { return std::string_view(search.shell().lines()[0].value.data()); };
     CHECK(grep() && search.shell().searching() && grep_line() == "1: xxxxxxxxxxxxxxxxxxxxxxxx");
     CHECK(log.largest == 96 && log.bytes_read == 512);
@@ -98,6 +113,62 @@ int main() {
     CHECK(grep());
     for (int page = 0; page < 195; ++page) CHECK(search.press(LockKey::enter));
     CHECK(!search.shell().searching() && grep_line() == "100000: abcdefghijklmnopqrstuvwx");
+
+    const auto stats = log.stats;
+    before = log.bytes_read;
+    for (auto bad : {u"|", u"| grep x", u"cat /sd/LOG.TXT |", u"cat | wc -l",
+                     u"cat /sd/LOG.TXT | grep", u"cat /sd/LOG.TXT | wc",
+                     u"cat /sd/LOG.TXT | grep x | wc -l", u"cat /sd/LOG.TXT | | grep x",
+                     u"cat /sd/LOG.TXT x | grep x", u"cat /sd/LOG.TXT | grep x /sd/LOG.TXT",
+                     u"cat /sd/LOG.TXT | wc -l extra", u"cat /sd/LOG.TXT | contar -n",
+                     u"cat /sd/LOG.TXT | grep -ii x", u"cat /sd/LOG.TXT | grep -x x",
+                     u"cat /sd/LOG.TXT | grep \"\"", u"cat /sd/LOG.TXT | grep \"x",
+                     u"leer \"/sd/LOG.TXT | contar -l", u"cat /sd/LOG.TXT | head -n 1",
+                     u"borrar /sd/LOG.TXT | grep x", u"cat /sd/LOG.TXT | editar /sd/LOG.TXT",
+                     u"note x | wc -l", u"crear /sd/x | grep x", u"salir | grep x",
+                     u"apagar | wc -l", u"cat /sd/LOG.TXT | eco 127.0.0.1"}) {
+        CHECK(submit(bad) && search.screen() == LockScreen::terminal);
+        CHECK(search.shell().output() == ShellOutput::error && !search.shell().searching());
+        CHECK(!search.shell().confirming_remove() && !search.shell().confirming_poweroff());
+        CHECK(log.stats == stats && log.bytes_read == before && !log.writes);
+    }
+    log.log = "A | B\r\na|b\n-FLAG";
+    CHECK(submit(u"leer \"/sd/a | b\" | grep -ni \"a | b\"") && grep_line() == "1: A | B");
+    CHECK(submit(u"cat /sd/LOG.TXT | filtrar a|b") && grep_line() == "2: a|b");
+    CHECK(submit(u"grep a|b /sd/LOG.TXT") && grep_line() == "2: a|b");
+    CHECK(submit(u"grep \"A | B\" /sd/LOG.TXT") && grep_line() == "1: A | B");
+    CHECK(submit(u"cat /sd/LOG.TXT | grep \"-FLAG\"") && grep_line() == "3: -FLAG");
+    CHECK(submit(u"leer /sd/LOG.TXT | contar -l") && grep_line() == "2 lineas");
+    log.log.clear();
+    CHECK(submit(u"cat /sd/LOG.TXT | wc -l") && grep_line() == "0 lineas");
+    log.log.assign(1, '\0');
+    CHECK(submit(u"cat /sd/LOG.TXT | grep x") && grep_line() == "Archivo no es texto legible");
+    log.present = false;
+    CHECK(submit(u"cat /sd/LOG.TXT | wc -l") && grep_line() == "Sin tarjeta SD");
+    log.present = true;
+
+    log.log.assign(1024 * 1024, 'x');
+    log.log.replace(510, 6, "ERROR\n");
+    log.log.back() = '\n';
+    log.bytes_read = 0;
+    CHECK(submit(u"leer /sd/LOG.TXT | filtrar -in error") && log.bytes_read == 512);
+    CHECK(search.press(LockKey::enter) && log.bytes_read == 1024 && grep_line().substr(0, 3) == "1: ");
+    CHECK(search.press(LockKey::escape) && !search.shell().searching());
+    CHECK(search.press(LockKey::up));
+    CHECK(std::string_view(search.shell().input()) == "leer /sd/LOG.TXT | filtrar -in error");
+    CHECK(search.press(LockKey::down) && submit(u"pwd") && grep_line() == "/" && log.bytes_read == 1024);
+    log.bytes_read = 0;
+    CHECK(submit(u"leer /sd/LOG.TXT | wc -l") && log.bytes_read == 8192);
+    CHECK(search.press(LockKey::escape) && !search.poll_network() && log.bytes_read == 8192);
+    log.bytes_read = 0;
+    CHECK(submit(u"cat /sd/LOG.TXT | contar -l") && log.bytes_read == 8192);
+    while (search.shell().searching()) {
+        before = log.bytes_read;
+        search.poll_network();
+        CHECK(log.bytes_read > before && log.bytes_read - before <= 8192);
+    }
+    CHECK(log.bytes_read == log.log.size() && log.largest == 96 && grep_line() == "2 lineas");
+    CHECK(!log.writes);
 
     preview::SimCard full{1};
     CHECK(Card{full}.append_note("no hay espacio") == Card::Error::full);

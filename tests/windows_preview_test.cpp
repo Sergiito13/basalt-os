@@ -6,6 +6,7 @@
 #include <array>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 
 namespace {
@@ -31,8 +32,12 @@ bool check_panels() {
 
 using Frame = std::array<std::uint16_t, screen_width * screen_height>;
 
-Frame render(const LockFlow &flow) {
-    Frame frame{};
+struct Frames {
+    Frame lock, masked, menu, moved, scratch;
+};
+
+const Frame &render(const LockFlow &flow, Frame &frame) {
+    frame.fill(0);
     const auto state = ui_state(flow);
     for (int y = 0; y < screen_height; ++y) {
         render_row(state, y, frame.data() + y * screen_width);
@@ -62,19 +67,22 @@ bool run(const std::filesystem::path &path) {
         return false;
     }
     LockFlow flow(verify_credential, &loaded);
-    const auto lock = render(flow);
+    // Keep full-screen buffers off the Windows Debug stack.
+    const auto frames = std::make_unique<Frames>();
+    auto &scratch = frames->scratch;
+    const auto &lock = render(flow, frames->lock);
     type(flow, wrong);
-    const auto masked = render(flow);
+    const auto &masked = render(flow, frames->masked);
     LockFlow same_length(nullptr, nullptr);
     for (std::size_t index = 0; index < wrong.size(); ++index) {
         same_length.type(u'x');
     }
-    if (lock == masked || masked != render(same_length)) {
+    if (lock == masked || masked != render(same_length, scratch)) {
         return false;
     }
     flow.press(LockKey::enter);
     if (flow.screen() != LockScreen::lock || !flow.invalid() || flow.password_length() ||
-        render(flow) == lock) {
+        render(flow, scratch) == lock) {
         return false;
     }
     type(flow, correct);
@@ -82,22 +90,22 @@ bool run(const std::filesystem::path &path) {
     if (flow.screen() != LockScreen::menu) {
         return false;
     }
-    const auto menu = render(flow);
+    const auto &menu = render(flow, frames->menu);
     for (int i = 0; i < 5; ++i) flow.press(LockKey::down);
-    if (flow.selection() != 5 || render(flow) == menu) {
+    if (flow.selection() != 5 || render(flow, scratch) == menu) {
         return false;
     }
-    const auto moved = render(flow);
+    const auto &moved = render(flow, frames->moved);
     flow.press(LockKey::enter);
-    if (flow.screen() != LockScreen::unavailable || render(flow) == moved) {
+    if (flow.screen() != LockScreen::unavailable || render(flow, scratch) == moved) {
         return false;
     }
     flow.press(LockKey::escape);
-    if (render(flow) != moved) {
+    if (render(flow, scratch) != moved) {
         return false;
     }
     flow.press(LockKey::escape);
-    if (flow.screen() != LockScreen::lock || render(flow) != lock) {
+    if (flow.screen() != LockScreen::lock || render(flow, scratch) != lock) {
         return false;
     }
 
@@ -137,10 +145,10 @@ int main() {
         return 1;
     }
     const auto path = directory / L"credential.bin";
-    const bool passed = run(path);
+    const bool passed = run(path) && check_panels();
     std::filesystem::remove(path);
     std::filesystem::remove(directory);
-    if (!passed || !check_panels()) {
+    if (!passed) {
         std::cerr << "Preview credential, navigation or rendering invariant failed\n";
     }
     return passed ? 0 : 1;

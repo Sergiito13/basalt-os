@@ -8,42 +8,68 @@
 namespace basalt {
 namespace {
 constexpr struct Command {
-    std::string_view name, usage, summary;
+    std::string_view name, spanish, usage, summary;
 } commands[] = {
-    {"help", "help [comando]", "Ayuda general o de un comando"},
-    {"clear", "clear", "Limpia la pantalla"},
-    {"history", "history", "Muestra comandos recientes"},
-    {"pwd", "pwd", "Muestra la ruta actual"},
-    {"ls", "ls [-l] [ruta]", "Lista un directorio"},
-    {"cd", "cd ruta", "Cambia de directorio"},
-    {"cat", "cat ruta", "Lee un archivo de texto"},
-    {"head", "head [-n N] ruta", "Vista previa de un archivo"},
-    {"more", "more ruta", "Lee por paginas; Enter avanza"},
-    {"hex", "hex ruta", "Inspecciona bytes en hexadecimal"},
-    {"df", "df", "Espacio total y libre en /sd"},
-    {"mkdir", "mkdir ruta", "Crea un directorio en /sd"},
-    {"touch", "touch ruta", "Crea un archivo vacio en /sd"},
-    {"cp", "cp origen destino", "Copia sin sobrescribir"},
-    {"mv", "mv origen destino", "Mueve sin sobrescribir"},
-    {"rm", "rm ruta", "Borra un archivo con permiso"},
-    {"status", "status", "Bateria, memoria y SD"},
-    {"ifconfig", "ifconfig [-a|ifN]", "Interfaces IPv4 en solo lectura"},
-    {"ping", "ping [-c N] [-W s] IPv4", "1-10 ecos, espera de 1-3 s"},
-    {"ssh", "ssh usuario@IP [-p puerto]", "Abre SSH con clave y huella fija"},
-    {"brightness", "brightness [10-100]", "Consulta o cambia el brillo"},
-    {"open", "open archivos", "Abre Archivos"},
-    {"lock", "lock", "Bloquea la pantalla"},
-    {"poweroff", "poweroff", "Apaga tras confirmacion"},
-    {"note", "note \"texto\"", "Anade una nota en /sd"},
-    {"find", "find nombre [ruta]", "Busca nombres en la SD"},
-    {"grep", "grep [-in] texto archivo", "Busca texto literal por linea"},
-    {"sysinfo", "sysinfo", "El Teide y datos del sistema"},
-    {"tail", "tail [-n N] ruta", "Ultimas filas de un archivo"},
-    {"wc", "wc -l ruta", "Cuenta saltos de linea"},
-    {"edit", "edit ruta", "Edita texto en la SD simulada"},
-    {"rmdir", "rmdir ruta", "Borra solo carpetas vacias"},
-    {"exit", "exit", "Vuelve al menu"},
+    {"help", "ayuda", "help [comando]", "Ayuda general o de un comando"},
+    {"clear", "limpiar", "clear", "Limpia la pantalla"},
+    {"history", "historial", "history", "Muestra comandos recientes"},
+    {"pwd", "ruta", "pwd", "Muestra la ruta actual"},
+    {"ls", "listar", "ls [-l] [ruta]", "Lista un directorio"},
+    {"cd", "ir", "cd ruta", "Cambia de directorio"},
+    {"cat", "leer", "cat ruta", "Lee un archivo de texto"},
+    {"head", "inicio", "head [-n N] ruta", "Vista previa de un archivo"},
+    {"more", "paginar", "more ruta", "Lee por paginas; Enter avanza"},
+    {"hex", "hexadecimal", "hex ruta", "Inspecciona bytes en hexadecimal"},
+    {"df", "espacio", "df", "Espacio total y libre en /sd"},
+    {"mkdir", "carpeta", "mkdir ruta", "Crea un directorio en /sd"},
+    {"touch", "crear", "touch ruta", "Crea un archivo vacio en /sd"},
+    {"cp", "copiar", "cp origen destino", "Copia sin sobrescribir"},
+    {"mv", "mover", "mv origen destino", "Mueve sin sobrescribir"},
+    {"rm", "borrar", "rm ruta", "Borra un archivo con permiso"},
+    {"status", "estado", "status", "Bateria, memoria y SD"},
+    {"ifconfig", "red", "ifconfig [-a|ifN]", "Interfaces IPv4 en solo lectura"},
+    {"ping", "eco", "ping [-c N] [-W s] IPv4", "1-10 ecos, espera de 1-3 s"},
+    {"ssh", "conectar", "ssh usuario@IP [-p puerto]", "Abre SSH con clave y huella fija"},
+    {"brightness", "brillo", "brightness [10-100]", "Consulta o cambia el brillo"},
+    {"open", "abrir", "open archivos", "Abre Archivos"},
+    {"lock", "bloquear", "lock", "Bloquea la pantalla"},
+    {"poweroff", "apagar", "poweroff", "Apaga tras confirmacion"},
+    {"note", "nota", "note \"texto\"", "Anade una nota en /sd"},
+    {"find", "buscar", "find nombre [ruta]", "Busca nombres en la SD"},
+    {"grep", "filtrar", "grep [-in] texto archivo", "Busca texto literal por linea"},
+    {"sysinfo", "teide", "sysinfo", "El Teide y datos del sistema"},
+    {"tail", "final", "tail [-n N] ruta", "Ultimas filas de un archivo"},
+    {"wc", "contar", "wc -l ruta", "Cuenta saltos de linea"},
+    {"edit", "editar", "edit ruta", "Edita texto en la SD simulada"},
+    {"rmdir", "borrardir", "rmdir ruta", "Borra solo carpetas vacias"},
+    {"exit", "salir", "exit", "Vuelve al menu"},
 };
+
+constexpr bool valid_catalogue() noexcept {
+    for (const auto &a : commands) {
+        if (a.name.empty() || a.spanish.empty() || a.name == a.spanish ||
+            a.usage.size() > Shell::columns || a.summary.size() > Shell::columns ||
+            a.name.size() + 3 + a.spanish.size() > Shell::columns) return false;
+        for (const auto &b : commands) {
+            if (&a == &b) break;
+            if (a.name == b.name || a.name == b.spanish ||
+                a.spanish == b.name || a.spanish == b.spanish) return false;
+        }
+    }
+    return true;
+}
+static_assert(valid_catalogue());
+
+// The original name identifies the operation. Arguments stay in the input buffer.
+const Command *lookup(std::string_view word) noexcept {
+    for (const auto &item : commands)
+        if (word == item.name || word == item.spanish) return &item;
+    return nullptr;
+}
+
+void pair_line(Shell::Line &line, const Command &item) noexcept {
+    std::snprintf(line.value.data(), line.value.size(), "%s / %s", item.name.data(), item.spanish.data());
+}
 
 bool starts_with(std::string_view value, std::string_view prefix) noexcept {
     return value.substr(0, prefix.size()) == prefix;
@@ -148,14 +174,22 @@ bool Shell::complete() noexcept {
     std::string_view match, directory;
     std::array<char, Card::name_limit + 1> found{};
     bool quote = false, descend = false;
-    const auto verb = space == full.npos ? std::string_view{} : full.substr(first, space - first);
-    if (verb.empty() || verb == "help") {
-        for (const auto &command : commands) {
-            if (!starts_with(command.name, prefix)) continue;
-            if (!match.empty()) return false;
-            match = command.name;
+    const auto *item = space == full.npos ? nullptr : lookup(full.substr(first, space - first));
+    if (space != full.npos && !item) return false;
+    if (!item || item->name == "help") {
+        if (lookup(prefix)) {
+            match = prefix;
+        } else {
+            for (const auto &command : commands) {
+                // Both spellings can match one operation (edi -> editar).
+                const bool spanish = starts_with(command.spanish, prefix);
+                if (!spanish && !starts_with(command.name, prefix)) continue;
+                if (!match.empty()) return false;
+                match = spanish ? command.spanish : command.name;
+            }
         }
     } else {
+        const auto verb = item->name;
         const bool reading = verb == "cat" || verb == "head" || verb == "more" ||
                              verb == "tail" || verb == "edit" || verb == "hex";
         if (!reading && verb != "cd" && verb != "ls" && verb != "rmdir") return false;
@@ -236,7 +270,8 @@ Shell::Result Shell::submit() noexcept {
         if (searching()) { search_page(); return Result::redraw; }
         if (interface_page_) { show_interfaces(interface_offset_); return Result::redraw; }
         if (!paging_) return Result::unchanged;
-        if (hex_page_) show_hex(page_path_, next_offset_);
+        if (catalogue()) show_catalogue(next_offset_);
+        else if (hex_page_) show_hex(page_path_, next_offset_);
         else show_file(page_path_, next_offset_, rows - 1, true);
         return Result::redraw;
     }
@@ -263,9 +298,13 @@ Shell::Result Shell::submit() noexcept {
         cancel_poweroff();
         return confirmed ? Result::power_off : Result::redraw;
     }
-    if (command == "exit") return Result::exit;
-    if (command == "lock") return Result::lock;
-    if (command == "open archivos") {
+    const auto word = command.substr(0, command.find(' '));
+    const auto *item = lookup(word);
+    const auto verb = item ? item->name : std::string_view{};
+    const auto args = command.substr(word.size());
+    if (verb == "exit" && args.empty()) return Result::exit;
+    if (verb == "lock" && args.empty()) return Result::lock;
+    if (verb == "open" && args == " archivos") {
         input_ = {};
         length_ = cursor_ = first_visible_ = offset_ = 0;
         show(ShellOutput::cleared);
@@ -280,7 +319,7 @@ Shell::Result Shell::submit() noexcept {
         lines_ = {};
         paging_ = ping_pending_ = interface_page_ = false;
         search_.cancel();
-        execute(command);
+        execute(verb, args);
     }
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
@@ -325,8 +364,12 @@ bool Shell::poll_network() noexcept {
         lines_[1] = reply.status == PingStatus::timeout ? Line{"Sin respuesta"} : Line{"Destino no alcanzable"};
     }
     const unsigned lost = (ping_sent_ - ping_received_) * 100u / ping_sent_;
-    std::snprintf(lines_[3].value.data(), columns + 1, "%u env / %u rec / %u%% perdidos",
+    char summary[sizeof("255 env / 255 rec / 4294967295% perdidos")];
+    std::snprintf(summary, sizeof(summary), "%u env / %u rec / %u%% perdidos",
                   unsigned(ping_sent_), unsigned(ping_received_), lost);
+    auto &line = lines_[3].value;
+    const auto length = std::string_view(summary).copy(line.data(), columns);
+    line[length] = 0;
     if (ping_sent_ < ping_count_) {
         if (network_->start_ping(ping_target_, ping_timeout_) == PingStart::started) {
             ++ping_sent_;
@@ -606,13 +649,23 @@ void Shell::search_page() noexcept {
         lines_.back() = search_.matched() ? Line{"Fin de la busqueda"} : Line{"Sin coincidencias"};
 }
 
-void Shell::execute(std::string_view command) noexcept {
-    if (command == "clear") return clear();
-    if (command == "help") { output_ = ShellOutput::help; return; }
+void Shell::show_catalogue(std::size_t first) noexcept {
+    lines_ = {};
+    int row = 0;
+    while (row < rows - 1 && first < std::size(commands))
+        pair_line(lines_[row++], commands[first++]);
+    next_offset_ = first;
+    paging_ = first < std::size(commands);
+    lines_.back() = paging_ ? Line{"Enter: mas  Esc: cancelar"} : Line{"help/ayuda comando  Tab: completar"};
+}
+
+void Shell::execute(std::string_view verb, std::string_view args) noexcept {
+    if (verb == "clear" && args.empty()) return clear();
+    if (verb == "help" && args.empty()) { output_ = ShellOutput::help; return show_catalogue(0); }
     output_ = ShellOutput::text;
-    if (command == "pwd") return print(cwd());
-    if (command == "ssh" || starts_with(command, "ssh ")) {
-        auto rest = command.substr(3);
+    if (verb == "pwd" && args.empty()) return print(cwd());
+    if (verb == "ssh") {
+        auto rest = args;
         std::string_view token, destination;
         unsigned port = 22;
         bool port_given = false, valid = true;
@@ -662,8 +715,8 @@ void Shell::execute(std::string_view command) noexcept {
         }
         return;
     }
-    if (command == "ifconfig" || starts_with(command, "ifconfig ")) {
-        auto rest = command.substr(8);
+    if (verb == "ifconfig") {
+        auto rest = args;
         while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
         unsigned index = 0;
         if (!rest.empty() && rest != "-a" &&
@@ -711,8 +764,8 @@ void Shell::execute(std::string_view command) noexcept {
         } else lines_[2] = {"Sin IPv4"};
         return;
     }
-    if (command == "ping" || starts_with(command, "ping ")) {
-        auto rest = command.substr(4);
+    if (verb == "ping") {
+        auto rest = args;
         std::string_view token, target;
         unsigned count = 1, timeout = 750;
         bool seen_count = false, seen_timeout = false, valid = true;
@@ -760,7 +813,7 @@ void Shell::execute(std::string_view command) noexcept {
         lines_[2] = {"ESC: cancelar"};
         return;
     }
-    if (command == "sysinfo") {
+    if (verb == "sysinfo" && args.empty()) {
         lines_[0] = {"        /\\       Basalt OS"};
         lines_[1] = {"    ___/  \\__    Basalt Shell"};
         lines_[2] = {"___/  El Teide \\____"};
@@ -773,11 +826,11 @@ void Shell::execute(std::string_view command) noexcept {
         else lines_[5] = {"SD: no disponible"};
         return;
     }
-    if (command == "poweroff") {
+    if (verb == "poweroff" && args.empty()) {
         power_pending_ = true;
         return print("Apagar Basalt OS?\nEscribe si y pulsa Enter\nESC: cancelar");
     }
-    if (command == "status") {
+    if (verb == "status" && args.empty()) {
         if (system_ && system_->simulated) {
             lines_[0] = {"SIMULADOR - datos de ejemplo"};
             lines_[1] = {"Bateria: 92%"};
@@ -796,13 +849,13 @@ void Shell::execute(std::string_view command) noexcept {
             std::snprintf(lines_[4].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
         return;
     }
-    if (command == "brightness" || starts_with(command, "brightness ")) {
+    if (verb == "brightness") {
         if (!system_) {
             output_ = ShellOutput::error;
             return print("Control de brillo no disponible");
         }
-        if (command != "brightness") {
-            auto value = command.substr(10);
+        if (!args.empty()) {
+            auto value = args;
             while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
             int level = 0;
             bool valid = !value.empty() && value.size() <= 3;
@@ -819,7 +872,7 @@ void Shell::execute(std::string_view command) noexcept {
         std::snprintf(lines_[0].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
         return;
     }
-    if (command == "df" || command == "df /sd") {
+    if (verb == "df" && (args.empty() || args == " /sd")) {
         Card::Space info;
         const auto status = card_.space(info);
         if (status != Card::Error::none) return fail(status);
@@ -830,12 +883,10 @@ void Shell::execute(std::string_view command) noexcept {
         return;
     }
 
-    const auto space = command.find(' ');
-    const auto verb = command.substr(0, space);
-    auto text_args = command.substr(verb.size());
+    auto text_args = args;
     while (!text_args.empty() && text_args.front() == ' ') text_args.remove_prefix(1);
     if (verb == "wc" || ((verb == "head" || verb == "tail") && starts_with(text_args, "-"))) {
-        auto rest = command.substr(verb.size());
+        auto rest = args;
         std::string_view flag, value, path;
         unsigned limit = 0;
         const bool count_only = verb == "wc";
@@ -893,7 +944,7 @@ void Shell::execute(std::string_view command) noexcept {
     }
     if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" ||
         verb == "rm" || verb == "rmdir" || verb == "edit") {
-        auto rest = command.substr(verb.size());
+        auto rest = args;
         std::string_view first, second;
         const bool pair = verb == "cp" || verb == "mv";
         if (!take_argument(rest, first) || (pair && !take_argument(rest, second)) || !rest.empty()) {
@@ -938,18 +989,18 @@ void Shell::execute(std::string_view command) noexcept {
                    : verb == "cp" ? "Archivo copiado" : "Archivo movido");
     }
     if (verb == "help") {
-        auto name = command.substr(verb.size());
+        auto name = args;
         while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-        for (const auto &item : commands) {
-            if (item.name != name) continue;
-            item.usage.copy(lines_[0].value.data(), item.usage.size());
-            item.summary.copy(lines_[1].value.data(), item.summary.size());
+        if (const auto *item = lookup(name)) {
+            item->usage.copy(lines_[0].value.data(), item->usage.size());
+            item->summary.copy(lines_[1].value.data(), item->summary.size());
+            pair_line(lines_[2], *item);
             return;
         }
         output_ = ShellOutput::error;
         return print("Sin ayuda para ese comando");
     }
-    if (command == "history") {
+    if (verb == "history" && args.empty()) {
         const int shown = std::min(count_, rows);
         const int first = count_ > rows ? 1 : 0;
         if (first) lines_[0] = {"Arriba: ver historial anterior"};
@@ -969,7 +1020,7 @@ void Shell::execute(std::string_view command) noexcept {
         output_ = ShellOutput::unknown;
         return;
     }
-    auto path = command.substr(verb.size());
+    auto path = args;
     while (!path.empty() && path.front() == ' ') path.remove_prefix(1);
     const bool long_list = verb == "ls" && (path == "-l" || starts_with(path, "-l "));
     if (long_list) {

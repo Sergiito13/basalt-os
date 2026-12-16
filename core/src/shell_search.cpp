@@ -152,8 +152,13 @@ Error ShellSearch::scan_text(const Card &card, Page &page) noexcept {
             --remaining_lines_;
             matched_ = true;
         } else if (line_hit_) {
-            std::snprintf(page[row++].data(), columns + 1, "%llu: %s",
-                          static_cast<unsigned long long>(line_no_), current_line_.data());
+            auto &line = page[row++];
+            const int written = std::snprintf(line.data(), line.size(), "%llu: ",
+                                              static_cast<unsigned long long>(line_no_));
+            const auto prefix = std::clamp(written, 0, columns);
+            const auto count = std::min<int>(preview_size_, columns - prefix);
+            std::copy_n(current_line_.begin(), count, line.begin() + prefix);
+            line[prefix + count] = 0;
             matched_ = true;
         }
         ++line_no_;

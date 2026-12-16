@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <string>
 
 using namespace basalt;
 
@@ -109,7 +110,7 @@ int main() {
     CHECK(!shell.length() && !flow.press(LockKey::down));
 
     Shell missing{Card{false}};
-    for (auto cmd : {"ls", "cd /sd", "cat /sd/readme.txt", "ls sd"}) {
+    for (auto cmd : {"ls", "cd /sd", "cat /sd/readme.txt", "ls sd", "listar", "ir /sd", "leer /sd/readme.txt"}) {
         for (char c : std::string_view(cmd)) CHECK(missing.type(c));
         CHECK(missing.submit() == Shell::Result::redraw);
         CHECK(std::string_view(missing.lines()[0].value.data()) == "Sin tarjeta SD");
@@ -120,6 +121,39 @@ int main() {
     CHECK(card.resolve(card.root(), "01234567890123456789012345678901234567890123456789", entry)
           == Card::Error::too_long && !entry);
     CHECK(run(u"ls; exit") && shell.output() == ShellOutput::unknown);
+    CHECK(run(u"salir ahora") && shell.output() == ShellOutput::unknown);
+    CHECK(run(u"abrir  archivos") && shell.output() == ShellOutput::unknown);
+    CHECK(run(u"bloquear x") && shell.output() == ShellOutput::unknown);
+    CHECK(run(u"  leer  \"/sd/docs/Mis notas.txt\"  ") && line() == "Notas de prueba.");
+    CHECK(std::string_view(shell.submitted()) == "  leer  \"/sd/docs/Mis notas.txt\"  ");
+    CHECK(flow.press(LockKey::up) && std::string_view(shell.input()) == shell.submitted());
+    CHECK(flow.press(LockKey::down) && !shell.length());
+
+    const auto tab = [&](std::u16string_view input, std::string_view expected, bool completes = true) {
+        flow.press(LockKey::clear);
+        for (auto ch : input) if (!flow.type(ch)) return false;
+        return flow.press(LockKey::tab) == completes && shell.input() == expected;
+    };
+    CHECK(tab(u"mov", "mover "));
+    CHECK(tab(u"edi", "editar "));
+    CHECK(tab(u"edit", "edit "));
+    CHECK(tab(u"editar", "editar "));
+    CHECK(tab(u"hex", "hex "));
+    CHECK(tab(u"rm", "rm "));
+    CHECK(tab(u"borrar", "borrar "));
+    CHECK(tab(u"ayu", "ayuda "));
+    CHECK(tab(u"ayuda mov", "ayuda mover "));
+    CHECK(tab(u"ayuda bor", "ayuda bor", false));
+    CHECK(tab(u"mo", "mo", false));
+    CHECK(tab(u"con", "con", false));
+    std::u16string limit(Shell::capacity - 3, u' ');
+    limit += u"edi";
+    CHECK(tab(limit, std::string(limit.begin(), limit.end()), false));
+    CHECK(tab(u"listar -l /sd/d", "listar -l /sd/docs/"));
+    CHECK(tab(u"leer /sd/docs/M", "leer \"/sd/docs/Mis notas.txt\""));
+    CHECK(flow.press(LockKey::enter) && line() == "Notas de prueba.");
+    CHECK(run(u"ayuda") && shell.paging() && line() == "help / ayuda");
+    CHECK(flow.press(LockKey::escape) && !shell.paging());
     CHECK(run(u"help") && shell.output() == ShellOutput::help);
     CHECK(run(u"help cat") && line() == "cat ruta");
     CHECK(run(u"help potato") && shell.output() == ShellOutput::error);
@@ -149,7 +183,23 @@ int main() {
     CHECK(run(u"clear") && shell.output() == ShellOutput::cleared);
     CHECK(row(state, 20)[32] == orange);
     CHECK(flow.press(LockKey::commands) && shell.output() == ShellOutput::commands);
+    CHECK(row(state, 111)[32] == orange);
+    int pairs = 0;
+    for (int page = 0; page < 7; ++page) {
+        CHECK(shell.output() == ShellOutput::commands);
+        for (int i = 0; i < Shell::rows - 1; ++i) {
+            if (line(i).empty()) continue;
+            CHECK(line(i).size() <= Shell::columns && line(i).find(" / ") != line(i).npos);
+            const auto pixels = row(state, 47 + i * 9);
+            CHECK(std::find(pixels.begin(), pixels.end(), 0xffff) != pixels.end());
+            ++pairs;
+        }
+        CHECK(shell.paging() == (page < 6));
+        if (shell.paging()) CHECK(flow.press(LockKey::enter));
+    }
+    CHECK(pairs == 33 && line(2) == "exit / salir");
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
+    CHECK(line() == "help / ayuda" && shell.paging());
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));
     CHECK(flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     CHECK(flow.press(LockKey::enter) && !shell.length() && shell.output() == ShellOutput::welcome);

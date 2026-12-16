@@ -35,7 +35,7 @@ class Shell {
     ShellOutput output() const noexcept { return output_; }
     const auto &lines() const noexcept { return lines_; }
     const char *cwd() const noexcept { return cwd_.data(); }
-    bool paging() const noexcept { return paging_ || interface_page_; }
+    bool paging() const noexcept { return interface_page_ || (paging_ && (!catalogue() || !length_)); }
     void cancel_page() noexcept;
     bool ping_pending() const noexcept { return ping_pending_; }
     bool poll_network() noexcept;
@@ -66,6 +66,7 @@ class Shell {
         submitted_ = {};
         lines_ = {};
         output_ = output;
+        if (catalogue()) show_catalogue(0);
     }
 
     void clear() noexcept;
@@ -82,7 +83,11 @@ class Shell {
     void show_hex(const Card::Path &, std::uint64_t offset) noexcept;
     void tail_file(const Card::Path &, std::uint64_t size) noexcept;
     void show_file(const Card::Path &, std::uint64_t offset, int rows, bool paginate) noexcept;
-    void execute(std::string_view command) noexcept;
+    bool catalogue() const noexcept {
+        return output_ == ShellOutput::help || output_ == ShellOutput::commands;
+    }
+    void show_catalogue(std::size_t first) noexcept;
+    void execute(std::string_view verb, std::string_view args) noexcept;
     using Input = std::array<char, capacity + 1>;
     Input input_{}, submitted_{}, draft_{};
     std::array<Input, history_limit> history_{};

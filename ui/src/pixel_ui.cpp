@@ -632,6 +632,8 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
     };
     if (*session.submitted()) prompt(37, session.submitted());
     switch (output) {
+    case ShellOutput::help:
+    case ShellOutput::commands:
     case ShellOutput::error:
     case ShellOutput::text:
     case ShellOutput::listing: {
@@ -656,24 +658,6 @@ void terminal_screen(const Row& row, const Shell& session) noexcept {
         }
         break;
     }
-    case ShellOutput::help:
-        text(row, 8, 48, "pwd         Ruta actual", white);
-        text(row, 8, 57, "cd ruta     Cambia directorio", white);
-        text(row, 8, 66, "ls o ls ruta: lista directorio", white);
-        text(row, 8, 75, "cat ruta    Lee texto", white);
-        text(row, 8, 84, "Tab: completar  Flechas: editar", white);
-        text(row, 8, 93, "help comando  history  clear  exit", white);
-        break;
-    case ShellOutput::commands:
-        text(row, 8, 48, "help  history  clear  exit", white);
-        text(row, 8, 56, "pwd  cd  ls [-l]  cat  df", white);
-        text(row, 8, 64, "head  more  tail  hex  edit", white);
-        text(row, 8, 72, "mkdir  touch  cp  mv  rm  rmdir", white);
-        text(row, 8, 80, "status  brightness  lock  poweroff", white);
-        text(row, 8, 88, "open archivos  sysinfo", white);
-        text(row, 8, 96, "note  find  grep", white);
-        text(row, 8, 104, "ifconfig  ping  ssh", white);
-        break;
     case ShellOutput::unknown:
         text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
         break;

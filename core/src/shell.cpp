@@ -1,10 +1,12 @@
 #include "basalt/shell.hpp"
+#include "basalt/system_identity.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 #include <new>
+#include <ctime>
 
 namespace basalt {
 namespace {
@@ -44,11 +46,26 @@ constexpr struct Command {
     {"edit", "editar", "edit ruta", "Edita texto en la SD simulada"},
     {"rmdir", "borrardir", "rmdir ruta", "Borra solo carpetas vacias"},
     {"exit", "salir", "exit", "Vuelve al menu"},
+    {"tree", "arbol", "tree [ruta]", "Arbol de carpetas, max. 4 niveles"},
+    {"stat", "detalle", "stat ruta", "Tipo y tamano del archivo"},
+    {"du", "tamano", "du [ruta]", "Suma bytes de datos en la ruta"},
+    {"rename", "renombrar", "rename origen destino", "Mueve sin sobrescribir"},
+    {"echo", "mostrar", "echo texto", "Muestra texto"},
+    {"date", "fecha", "date", "Fecha UTC si esta disponible"},
+    {"uptime", "actividad", "uptime", "Tiempo desde arranque"},
+    {"sleep", "esperar", "sleep segundos", "Espera 0-60 s; Esc cancela"},
+    {"sort", "ordenar", "sort ruta", "Ordena hasta 32 lineas"},
+    {"uniq", "unicos", "uniq ruta", "Quita duplicados consecutivos"},
+    {"diff", "comparar", "diff archivoA archivoB", "Compara en la misma posicion"},
+    {"calc", "calcular", "calc expresion", "Aritmetica entera + - * / %"},
+    {"checksum", "huella", "checksum ruta", "CRC32; no es criptografico"},
+    {"version", "version", "version", "Version de Basalt OS"},
+    {"reboot", "reiniciar", "reboot", "Reinicia tras confirmacion"},
 };
 
 constexpr bool valid_catalogue() noexcept {
     for (const auto &a : commands) {
-        if (a.name.empty() || a.spanish.empty() || a.name == a.spanish ||
+        if (a.name.empty() || a.spanish.empty() ||
             a.usage.size() > Shell::columns || a.summary.size() > Shell::columns ||
             a.name.size() + 3 + a.spanish.size() > Shell::columns) return false;
         for (const auto &b : commands) {
@@ -69,7 +86,8 @@ const Command *lookup(std::string_view word) noexcept {
 }
 
 void pair_line(Shell::Line &line, const Command &item) noexcept {
-    std::snprintf(line.value.data(), line.value.size(), "%s / %s", item.name.data(), item.spanish.data());
+    std::snprintf(line.value.data(), line.value.size(), item.name == item.spanish ? "%s" : "%s / %s",
+                  item.name.data(), item.spanish.data());
 }
 
 bool starts_with(std::string_view value, std::string_view prefix) noexcept {
@@ -670,9 +688,16 @@ bool Shell::complete() noexcept {
                 directories = verb == "ls";
             }
         } else if (!filter) {
-            directories = verb == "cd" || verb == "ls" || verb == "rmdir";
+            directories = verb == "cd" || verb == "ls" || verb == "rmdir" || verb == "tree";
             path = directories || verb == "cat" || verb == "head" || verb == "more" ||
-                   verb == "tail" || verb == "edit" || verb == "hex";
+                   verb == "tail" || verb == "edit" || verb == "hex" || verb == "stat" ||
+                   verb == "du" || verb == "sort" || verb == "uniq" || verb == "checksum";
+            if (verb == "diff" || verb == "rename") {
+                std::string_view first;
+                const auto initial = arg;
+                path = true;
+                if (!consume(first)) arg = initial;
+            }
         }
     }
 
@@ -793,7 +818,7 @@ void Shell::archive_output() noexcept {
         return;
     }
     // Keep interior blank lines and real results, not the live Enter/Esc page prompt.
-    int end = paging_ || interface_page_ || searching() ? rows - 1 : rows;
+    int end = paging_ || interface_page_ || searching() || utility_pending() ? rows - 1 : rows;
     while (end && !lines_[end - 1].value[0]) --end;
     const auto ink = output_ == ShellOutput::error ? HistoryInk::error : HistoryInk::output;
     for (int i = 0; i < end; ++i) record_line(lines_[i].value.data(), ink);
@@ -804,7 +829,9 @@ void Shell::show(ShellOutput output) noexcept {
     dismiss_suggestions();
     if (output == ShellOutput::help || output == ShellOutput::commands) archive_output();
     follow_output();
-    paging_ = power_pending_ = ping_pending_ = interface_page_ = false;
+    paging_ = power_pending_ = reboot_pending_ = ping_pending_ = interface_page_ = false;
+    tools_.cancel();
+    sleeping_ = utility_more_ = false;
     search_.cancel();
     remove_path_ = {};
     submitted_ = {};
@@ -846,6 +873,8 @@ Shell::Result Shell::submit() noexcept {
     if (accept_suggestion()) return Result::redraw;
     if (follow_output() && !length_) return Result::redraw;
     if (!length_) {
+        if (utility_more_) { next_utility_page(); return Result::redraw; }
+        if (utility_pending()) return Result::unchanged;
         if (searching()) { if (!search_.counting()) archive_output(); search_page(); return Result::redraw; }
         if (interface_page_) { archive_output(); show_interfaces(interface_offset_); return Result::redraw; }
         if (!paging_) return Result::unchanged;
@@ -875,8 +904,16 @@ Shell::Result Shell::submit() noexcept {
     }
     if (confirming_poweroff()) {
         const bool confirmed = command == "si";
+        const bool reboot = reboot_pending_;
         cancel_poweroff();
-        return confirmed ? Result::power_off : Result::redraw;
+        if (!confirmed) return Result::redraw;
+        if (!reboot) return Result::power_off;
+        if (system_ && system_->reboot) {
+            lines_ = {};
+            print("Reinicio solicitado");
+            system_->reboot();
+        }
+        return Result::redraw;
     }
     const auto word = command.substr(0, command.find(' '));
     const auto *item = lookup(word);
@@ -915,6 +952,8 @@ Shell::Result Shell::submit() noexcept {
         lines_ = {};
         paging_ = ping_pending_ = interface_page_ = false;
         search_.cancel();
+        tools_.cancel();
+        sleeping_ = utility_more_ = false;
         if (valid_pipe) execute(verb, args, source);
         else {
             output_ = ShellOutput::error;
@@ -1051,10 +1090,11 @@ void Shell::cancel_remove() noexcept {
 }
 
 void Shell::cancel_poweroff() noexcept {
+    const bool reboot = reboot_pending_;
     archive_output();
     reset_input_and_output();
     output_ = ShellOutput::text;
-    print("Apagado cancelado");
+    print(reboot ? "Reinicio cancelado" : "Apagado cancelado");
 }
 
 void Shell::print(std::string_view text) noexcept {
@@ -1263,11 +1303,184 @@ void Shell::show_catalogue(std::size_t first) noexcept {
     lines_.back() = paging_ ? Line{"Enter: mas  Esc: cancelar"} : Line{"help/ayuda comando  Tab: completar"};
 }
 
+
+bool Shell::execute_utility(std::string_view verb, std::string_view args) noexcept {
+    const auto error = [&](std::string_view msg) noexcept {
+        output_ = ShellOutput::error;
+        print(msg);
+        return true;
+    };
+    if (verb == "echo") {
+        while (!args.empty() && args.front() == ' ') args.remove_prefix(1);
+        if (!args.empty() && args.front() == '"') {
+            std::string_view text;
+            if (args == "\"\"") args = {};
+            else if (!take_argument(args, text, true) || !args.empty())
+                return error("Usa echo \"texto\" o texto libre");
+            else args = text;
+        } else if (args.find('"') != args.npos) {
+            return error("Comillas no validas");
+        }
+        print(args);
+        return true;
+    }
+    if (verb == "calc") {
+        std::int64_t result = 0;
+        switch (calculate(args, result)) {
+        case CalcError::zero: return error("Division por cero");
+        case CalcError::overflow: return error("Entero fuera de rango");
+        case CalcError::too_deep: return error("Maximo 8 parentesis anidados");
+        case CalcError::syntax: return error("Expresion no valida");
+        case CalcError::none: break;
+        }
+        std::snprintf(lines_[0].value.data(), columns + 1, "%lld", static_cast<long long>(result));
+        return true;
+    }
+    if (verb == "date" || verb == "uptime" || verb == "reboot" || verb == "version") {
+        if (!args.empty()) return error("Este comando no usa argumentos");
+        if (verb == "version") {
+            const auto v = system_ && system_->firmware_version ? system_->firmware_version()
+                                                                : system_identity().version;
+            print("Basalt OS");
+            const auto n = v.copy(lines_[1].value.data(), columns);
+            if (n < v.size()) lines_[1].value[n - 1] = '~';
+            return true;
+        }
+        if (verb == "reboot") {
+            if (!system_ || !system_->reboot) return error("Reinicio no disponible");
+            reboot_pending_ = true;
+            print("Reiniciar Basalt OS?\nEscribe si y pulsa Enter\nESC: cancelar");
+            return true;
+        }
+        if (verb == "uptime") {
+            if (!system_ || !system_->monotonic_ms) return error("Actividad no disponible");
+            const auto total = system_->monotonic_ms() / 1000;
+            std::snprintf(lines_[0].value.data(), columns + 1, "%llu d %02u:%02u:%02u",
+                          static_cast<unsigned long long>(total / 86400),
+                          unsigned(total / 3600 % 24), unsigned(total / 60 % 60), unsigned(total % 60));
+            lines_[1] = system_->simulated ? Line{"Fuente: arranque del anfitrion"}
+                                           : Line{"Fuente: arranque del dispositivo"};
+            return true;
+        }
+        if (!system_ || !system_->utc_seconds) return error("Fecha no disponible");
+        const auto seconds = system_->utc_seconds();
+        if (seconds <= 0 || seconds > 253402300799LL) return error("Fecha no disponible");
+        const auto time = static_cast<std::time_t>(seconds);
+        if (static_cast<std::int64_t>(time) != seconds) return error("Fecha no disponible");
+        const auto *const utc = std::gmtime(&time);
+        if (!utc || !std::strftime(lines_[0].value.data(), columns + 1, "%Y-%m-%d %H:%M:%S UTC", utc))
+            return error("Fecha no disponible");
+        lines_[1] = system_->simulated ? Line{"Fuente: reloj del anfitrion"} : Line{"Fuente: reloj del dispositivo"};
+        return true;
+    }
+    if (verb == "sleep") {
+        std::string_view value;
+        unsigned seconds;
+        if (!take_argument(args, value) || !args.empty() || !parse_number(value, 60, seconds))
+            return error("Usa sleep segundos (0-60)");
+        if (!system_ || !system_->monotonic_ms) return error("Temporizador no disponible");
+        sleeping_ = seconds != 0;
+        sleep_start_ = system_->monotonic_ms();
+        sleep_length_ = std::uint64_t(seconds) * 1000;
+        if (sleeping_) lines_.back() = {"Esperando...  Esc: cancelar"};
+        else print("Espera terminada");
+        return true;
+    }
+
+    using Kind = ShellTools::Kind;
+    const auto kind = verb == "tree" ? Kind::tree : verb == "du" ? Kind::du :
+                      verb == "sort" ? Kind::sort : verb == "uniq" ? Kind::uniq :
+                      verb == "diff" ? Kind::diff : verb == "checksum" ? Kind::checksum : Kind::none;
+    if (kind == Kind::none && verb != "stat") return false;
+    std::string_view first, second;
+    if (args.empty() && (kind == Kind::tree || kind == Kind::du)) first = ".";
+    else if (!take_argument(args, first) ||
+             (kind == Kind::diff && !take_argument(args, second)) || !args.empty()) {
+        return error(kind == Kind::diff ? "Usa dos rutas de texto" : "Usa una ruta, sin flags");
+    }
+    if (verb == "stat") {
+        Card::Path path;
+        Card::Info info;
+        const auto result = card_.locate(cwd_, first, path, info);
+        if (result != Card::Error::none) { fail(result); return true; }
+        print(path.data()); // a normalized path occupies up to two rows
+        lines_[2] = info.directory ? Line{"Tipo: directorio"} : Line{"Tipo: archivo"};
+        if (!info.directory)
+            std::snprintf(lines_[3].value.data(), columns + 1, "Datos: %llu B",
+                          static_cast<unsigned long long>(info.bytes));
+        return true;
+    }
+    const auto result = tools_.begin(kind, card_, cwd_, first, second);
+    if (result != Card::Error::none) { fail(result); return true; }
+    utility_rows_ = 0;
+    lines_.back() = {"Procesando...  Esc: cancelar"};
+    return true;
+}
+
+bool Shell::poll_utility() noexcept {
+    if (sleeping_) {
+        const auto now = system_->monotonic_ms();
+        if (now < sleep_start_ || now - sleep_start_ < sleep_length_) return false;
+        sleeping_ = false;
+        lines_ = {};
+        print("Espera terminada");
+        return true;
+    }
+    if (!tools_.active() || utility_more_) return false;
+    static_assert(std::tuple_size_v<ShellTools::Row> == columns + 1);
+    const auto progress = tools_.step(card_, utility_next_);
+    switch (progress) {
+    case ShellTools::Step::pending: return false;
+    case ShellTools::Step::row:
+        if (!utility_next_[0]) utility_next_ = {"[linea vacia]"};
+        if (utility_rows_ == rows - 1) {
+            utility_more_ = true;
+            lines_.back() = {"Enter: mas  Esc: cancelar"};
+        } else {
+            lines_[utility_rows_++].value = utility_next_;
+        }
+        return true;
+    case ShellTools::Step::failed:
+        output_ = ShellOutput::error;
+        lines_.back() = {};
+        {
+            const auto *msg = tools_.limit_error() ? tools_.limit_error() : message(tools_.error());
+            std::snprintf(lines_.back().value.data(), columns + 1, "%s", msg);
+        }
+        return true;
+    case ShellTools::Step::end:
+        lines_.back() = {};
+        if (!utility_rows_) lines_[0] = {"Sin resultados"};
+        return true;
+    }
+    return false;
+}
+
+void Shell::next_utility_page() noexcept {
+    archive_output();
+    lines_ = {};
+    lines_[0].value = utility_next_;
+    lines_.back() = {"Procesando...  Esc: cancelar"};
+    utility_rows_ = 1;
+    utility_more_ = false;
+}
+
+void Shell::cancel_utility() noexcept {
+    archive_output();
+    const bool waiting = sleeping_;
+    tools_.cancel();
+    sleeping_ = utility_more_ = false;
+    lines_ = {};
+    output_ = ShellOutput::text;
+    print(waiting ? "Espera cancelada" : "Operacion cancelada");
+}
+
 void Shell::execute(std::string_view verb, std::string_view args, std::string_view source) noexcept {
     if (verb == "clear" && args.empty()) return clear();
     if (verb == "help" && args.empty()) { output_ = ShellOutput::help; return show_catalogue(0); }
     output_ = ShellOutput::text;
     if (verb == "pwd" && args.empty()) return print(cwd());
+    if (execute_utility(verb, args)) return;
     if (verb == "ssh") {
         auto rest = args;
         std::string_view token, destination;
@@ -1557,10 +1770,10 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         return search_page();
     }
     if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" ||
-        verb == "rm" || verb == "rmdir" || verb == "edit") {
+        verb == "rm" || verb == "rmdir" || verb == "edit" || verb == "rename") {
         auto rest = args;
         std::string_view first, second;
-        const bool pair = verb == "cp" || verb == "mv";
+        const bool pair = verb == "cp" || verb == "mv" || verb == "rename";
         if (!take_argument(rest, first) || (pair && !take_argument(rest, second)) || !rest.empty()) {
             output_ = ShellOutput::error;
             return print(pair ? "Usa origen y destino, sin flags" : "Usa una ruta, sin flags");

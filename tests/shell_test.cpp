@@ -202,7 +202,7 @@ int main() {
     CHECK(tab(u"ayu", "ayuda "));
     CHECK(tab(u"ayuda mov", "ayuda mover "));
     CHECK(tab(u"ayuda bor", "ayuda bor") && shell.suggestion_count() == 2);
-    CHECK(tab(u"mo", "mo") && shell.suggestion_count() == 2);
+    CHECK(tab(u"mo", "mo") && shell.suggestion_count() == 3);
     CHECK(tab(u"con", "con") && shell.suggestion_count() == 2);
     std::u16string limit(Shell::capacity - 3, u' ');
     limit += u"edi";
@@ -258,19 +258,19 @@ int main() {
     CHECK(flow.press(LockKey::commands) && shell.output() == ShellOutput::commands);
     CHECK(row(state, 111)[32] == orange);
     int pairs = 0;
-    for (int page = 0; page < 7; ++page) {
+    for (int page = 0; page < 10; ++page) {
         CHECK(shell.output() == ShellOutput::commands);
         for (int i = 0; i < Shell::rows - 1; ++i) {
             if (line(i).empty()) continue;
-            CHECK(line(i).size() <= Shell::columns && line(i).find(" / ") != line(i).npos);
+            CHECK(line(i).size() <= Shell::columns && (line(i) == "version" || line(i).find(" / ") != line(i).npos));
             const auto pixels = row(state, 47 + i * 9);
             CHECK(std::find(pixels.begin(), pixels.end(), 0xffff) != pixels.end());
             ++pairs;
         }
-        CHECK(shell.paging() == (page < 6));
+        CHECK(shell.paging() == (page < 9));
         if (shell.paging()) CHECK(flow.press(LockKey::enter));
     }
-    CHECK(pairs == 33 && line(2) == "exit / salir");
+    CHECK(pairs == 48 && line(2) == "reboot / reiniciar");
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
     CHECK(line() == "help / ayuda" && shell.paging());
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));

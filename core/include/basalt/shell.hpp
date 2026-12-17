@@ -5,6 +5,7 @@
 #include "basalt/network_diagnostics.hpp"
 #include "basalt/ssh_client.hpp"
 #include "basalt/shell_search.hpp"
+#include "basalt/shell_tools.hpp"
 
 #include <array>
 
@@ -15,6 +16,10 @@ struct SystemControls {
     bool simulated = false;
     bool power_control_unavailable = false;
     int (*battery_mv)() noexcept = nullptr;
+    std::uint64_t (*monotonic_ms)() noexcept = nullptr;
+    std::int64_t (*utc_seconds)() noexcept = nullptr;
+    const char *(*firmware_version)() noexcept = nullptr;
+    void (*reboot)() noexcept = nullptr;
 };
 
 enum class ShellOutput { welcome, cleared, listing, help, commands, unknown, text, error };
@@ -54,8 +59,12 @@ class Shell {
     ShellOutput output() const noexcept { return output_; }
     const auto &lines() const noexcept { return lines_; }
     const char *cwd() const noexcept { return cwd_.data(); }
-    bool paging() const noexcept { return interface_page_ || (paging_ && (!catalogue() || !length_)); }
+    bool paging() const noexcept { return utility_more_ || interface_page_ || (paging_ && (!catalogue() || !length_)); }
     void cancel_page() noexcept;
+    bool utility_pending() const noexcept { return sleeping_ || tools_.active(); }
+    bool utility_running() const noexcept { return sleeping_ || (tools_.active() && !utility_more_); }
+    bool poll_utility() noexcept;
+    void cancel_utility() noexcept;
     bool ping_pending() const noexcept { return ping_pending_; }
     bool poll_network() noexcept;
     void cancel_ping() noexcept;
@@ -68,7 +77,7 @@ class Shell {
     bool searching() const noexcept { return search_.active(); }
     bool poll_text() noexcept;
     void cancel_search() noexcept;
-    bool confirming_poweroff() const noexcept { return power_pending_; }
+    bool confirming_poweroff() const noexcept { return power_pending_ || reboot_pending_; }
     void cancel_poweroff() noexcept;
 
     bool type(char16_t ch) noexcept;
@@ -130,6 +139,8 @@ class Shell {
         return output_ == ShellOutput::help || output_ == ShellOutput::commands;
     }
     void show_catalogue(std::size_t first) noexcept;
+    void next_utility_page() noexcept;
+    bool execute_utility(std::string_view verb, std::string_view args) noexcept;
     void execute(std::string_view verb, std::string_view args, std::string_view source) noexcept;
     using Input = std::array<char, capacity + 1>;
     int word_boundary(bool right) const noexcept;
@@ -176,6 +187,11 @@ class Shell {
     std::uint64_t next_offset_ = 0;
     bool paging_ = false, hex_page_ = false, power_pending_ = false;
     ShellSearch search_{};
+    ShellTools tools_{};
+    ShellTools::Row utility_next_{};
+    std::uint64_t sleep_start_ = 0, sleep_length_ = 0;
+    unsigned utility_rows_ = 0;
+    bool sleeping_ = false, utility_more_ = false, reboot_pending_ = false;
 };
 
 } // namespace basalt

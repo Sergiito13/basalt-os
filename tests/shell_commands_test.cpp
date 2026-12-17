@@ -54,6 +54,10 @@ struct Fixture {
                   nullptr, Card{card}, true, &net, &ssh};
 
     const Shell &shell() const { return flow.shell(); }
+    bool finish() {
+        for (unsigned i = 0; i < 2048 && shell().utility_running(); ++i) flow.poll_network();
+        return !shell().utility_running();
+    }
     bool key(LockKey value) { return flow.press(value); }
     bool run(std::u16string_view command) {
         // Replay the same scenario with only the operation under test in Spanish.
@@ -312,6 +316,143 @@ const Case cases[] = {
         CHECK(f.key(LockKey::enter) && f.run(u"pwd") && f.line() == "/");
         return true;
     }, "salir"},
+    {"tree", [](Fixture &f) {
+        CHECK(f.run(u"tree /sd/docs") && f.finish() && f.line() == "/sd/docs");
+        CHECK(f.line(1) == "nota.txt" || !f.line(1).empty());
+        CHECK(f.run(u"tree /sd/readme.txt") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"tree /sd/inexistente") && f.line() == "No existe la ruta");
+        CHECK(f.run(u"tree /sd") && f.finish() && f.shell().paging());
+        CHECK(f.key(LockKey::escape) && !f.shell().utility_pending() && f.line() == "Operacion cancelada");
+        return true;
+    }, "arbol"},
+    {"stat", [](Fixture &f) {
+        CHECK(f.run(u"stat /sd/readme.txt") && f.line(2) == "Tipo: archivo");
+        CHECK(f.line(3).find("Datos: ") == 0);
+        CHECK(f.run(u"stat /sd/docs") && f.line(2) == "Tipo: directorio");
+        CHECK(f.run(u"stat /sd/nope") && f.line() == "No existe la ruta");
+        CHECK(f.run(u"stat /sd/docs extra") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "detalle"},
+    {"du", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/nuevo.txt") && f.card.replace_text("/sd/nuevo.txt", "abc") == Card::Error::none);
+        CHECK(f.run(u"du /sd/nuevo.txt") && f.finish() && f.line() == "3 B (datos)");
+        CHECK(f.run(u"mkdir /sd/vacia") && f.run(u"du /sd/vacia") && f.finish() && f.line() == "0 B (datos)");
+        CHECK(f.run(u"du /sd/nope") && f.line() == "No existe la ruta");
+        return true;
+    }, "tamano"},
+    {"rename", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/origen.txt") && f.card.replace_text("/sd/origen.txt", "safe") == Card::Error::none);
+        CHECK(f.run(u"rename /sd/origen.txt /sd/readme.txt") && f.shell().output() == ShellOutput::error);
+        CHECK(f.contents("/sd/origen.txt", "safe"));
+        CHECK(f.run(u"rename /sd/origen.txt \"/sd/Mi doc.txt\"") && f.absent("/sd/origen.txt"));
+        CHECK(f.contents("/sd/Mi doc.txt", "safe"));
+        CHECK(f.run(u"rename /sd/origen.txt /sd/destino") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "renombrar"},
+    {"echo", [](Fixture &f) {
+        CHECK(f.run(u"echo \"hola | mundo\"") && f.line() == "hola | mundo");
+        CHECK(f.run(u"echo texto libre") && f.line() == "texto libre");
+        CHECK(f.run(u"echo \"\"") && f.line().empty());
+        CHECK(f.run(u"echo \"texto") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "mostrar"},
+    {"date", [](Fixture &f) {
+        CHECK(f.run(u"date") && f.line() == "Fecha no disponible");
+        f.flow.set_clocks(nullptr, []() noexcept -> std::int64_t { return 1704067200; });
+        CHECK(f.run(u"date") && f.line() == "2024-01-01 00:00:00 UTC" && f.line(1) == "Fuente: reloj del anfitrion");
+        CHECK(f.run(u"date xyz") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "fecha"},
+    {"uptime", [](Fixture &f) {
+        CHECK(f.run(u"uptime") && f.line() == "Actividad no disponible");
+        f.flow.set_clocks([]() noexcept -> std::uint64_t { return 90061000; }, nullptr);
+        CHECK(f.run(u"uptime") && f.line() == "1 d 01:01:01");
+        CHECK(f.run(u"uptime xyz") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "actividad"},
+    {"sleep", [](Fixture &f) {
+        CHECK(f.run(u"sleep 2") && f.line() == "Temporizador no disponible");
+        static std::uint64_t now;
+        now = 100;
+        f.flow.set_clocks([]() noexcept { return now; }, nullptr);
+        CHECK(f.run(u"sleep 2") && f.shell().utility_running() && !f.flow.poll_network());
+        now += 1999;
+        CHECK(!f.flow.poll_network());
+        ++now;
+        CHECK(f.flow.poll_network() && f.line() == "Espera terminada");
+        CHECK(f.run(u"sleep 60") && f.shell().utility_running());
+        CHECK(f.flow.type(u'x') && f.key(LockKey::escape) && f.line() == "Espera cancelada");
+        CHECK(std::string_view(f.shell().input()) == "x" && f.key(LockKey::backspace));
+        CHECK(f.run(u"sleep 61") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"sleep 0") && !f.shell().utility_running() && f.line() == "Espera terminada");
+        return true;
+    }, "esperar"},
+    {"sort", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/lista.txt") && f.card.replace_text("/sd/lista.txt", "b\na\nb\nc\nd\ne\n") == Card::Error::none);
+        CHECK(f.run(u"sort /sd/lista.txt") && f.finish() && f.shell().paging());
+        CHECK(f.line() == "a" && f.line(1) == "b" && f.line(2) == "b" && f.line(4) == "d");
+        CHECK(f.key(LockKey::enter) && f.finish() && f.line() == "e" && !f.shell().paging());
+        CHECK(f.shell().scrollback_size() > 5);
+        CHECK(f.run(u"sort /sd/nope") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "ordenar"},
+    {"uniq", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/lista.txt") && f.card.replace_text("/sd/lista.txt", "b\nb\na\nb\n\n\n") == Card::Error::none);
+        CHECK(f.run(u"uniq /sd/lista.txt") && f.finish() && !f.shell().paging());
+        CHECK(f.line() == "b" && f.line(1) == "a" && f.line(2) == "b" && f.line(3) == "[linea vacia]");
+        CHECK(f.run(u"uniq /sd/docs") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "unicos"},
+    {"diff", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/a") && f.run(u"touch /sd/b"));
+        CHECK(f.run(u"diff /sd/a /sd/b") && f.finish() && f.line() == "Archivos iguales");
+        CHECK(f.card.replace_text("/sd/a", "a\n") == Card::Error::none &&
+              f.card.replace_text("/sd/b", "a\n\n") == Card::Error::none);
+        CHECK(f.run(u"diff /sd/a /sd/b") && f.finish() && f.line() == "L2 A:EOF B:NL");
+        CHECK(f.line(1) == "[EOF]" && f.line(2) == "[linea vacia]");
+        CHECK(f.card.replace_text("/sd/a", "a") == Card::Error::none &&
+              f.card.replace_text("/sd/b", "a\n") == Card::Error::none);
+        CHECK(f.run(u"diff /sd/a /sd/b") && f.finish() && f.line() == "L1 A:sin NL B:NL");
+        CHECK(f.run(u"diff /sd/a") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "comparar"},
+    {"calc", [](Fixture &f) {
+        CHECK(f.run(u"calc -(2+3)*4 + 19%5") && f.line() == "-16");
+        CHECK(f.run(u"calc -9223372036854775808") && f.line() == "-9223372036854775808");
+        CHECK(f.run(u"calc -9223372036854775808/-1") && f.line() == "Entero fuera de rango");
+        CHECK(f.run(u"calc 9223372036854775807+1") && f.line() == "Entero fuera de rango");
+        CHECK(f.run(u"calc (10/0)") && f.line() == "Division por cero");
+        CHECK(f.run(u"calc a(2)") && f.line() == "Expresion no valida");
+        CHECK(f.run(u"calc (((((((((1)))))))))") && f.line() == "Maximo 8 parentesis anidados");
+        return true;
+    }, "calcular"},
+    {"checksum", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/crc.txt") && f.card.replace_text("/sd/crc.txt", "123456789") == Card::Error::none);
+        CHECK(f.run(u"checksum /sd/crc.txt") && f.finish() && f.line() == "CRC32: cbf43926");
+        CHECK(f.card.replace_text("/sd/crc.txt", "") == Card::Error::none);
+        CHECK(f.run(u"checksum /sd/crc.txt") && f.finish() && f.line() == "CRC32: 00000000");
+        CHECK(f.run(u"checksum /sd/nope") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "huella"},
+    {"version", [](Fixture &f) {
+        CHECK(f.run(u"version") && f.line() == "Basalt OS" && !f.line(1).empty());
+        f.flow.set_firmware_version([]() noexcept { return "test-firmware"; });
+        CHECK(f.run(u"version") && f.line(1) == "test-firmware");
+        CHECK(f.run(u"version xyz") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "version"},
+    {"reboot", [](Fixture &f) {
+        CHECK(f.run(u"reboot") && f.line() == "Reinicio no disponible");
+        static int called;
+        called = 0;
+        f.flow.set_rebooter([]() noexcept { ++called; });
+        CHECK(f.run(u"reboot") && f.shell().confirming_poweroff() && called == 0);
+        CHECK(f.key(LockKey::escape) && called == 0 && f.line() == "Reinicio cancelado");
+        CHECK(f.run(u"reboot") && f.run(u"no") && called == 0);
+        CHECK(f.run(u"reboot") && f.run(u"si") && called == 1 && f.line() == "Reinicio solicitado");
+        CHECK(f.run(u"reboot xyz") && called == 1 && !f.shell().confirming_poweroff());
+        return true;
+    }, "reiniciar"},
 };
 } // namespace
 
@@ -323,7 +464,8 @@ int main(int argc, char **argv) {
             Fixture fixture;
             if (!fixture.run(u"qa") || !fixture.key(LockKey::enter) ||
                 fixture.flow.screen() != LockScreen::terminal) return 1;
-            const auto pair = std::string(entry.name) + " / " + std::string(entry.spanish);
+            const auto pair = entry.name == entry.spanish ? std::string(entry.name)
+                : std::string(entry.name) + " / " + std::string(entry.spanish);
             std::string usage, summary;
             for (auto help : {"help ", "ayuda "}) {
                 for (auto target : {entry.name, entry.spanish}) {

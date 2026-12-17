@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <optional>
+#include <ctime>
 
 namespace {
 using namespace basalt;
@@ -20,7 +21,7 @@ using namespace basalt::preview;
 constexpr int scale = 3;
 constexpr int client_width = screen_width * scale;
 constexpr int client_height = screen_height * scale;
-constexpr UINT_PTR clock_timer = 1;
+constexpr UINT_PTR clock_timer = 1, utility_timer = 2;
 constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
@@ -59,6 +60,8 @@ std::optional<LockKey> lock_key(WPARAM key, bool control) noexcept {
 class Preview {
   public:
     explicit Preview(WelcomeArt art) : art_(art) {
+        flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
+                         []() noexcept -> std::int64_t { return std::time(nullptr); });
         switch (load_credential(path_, credential_)) {
         case CredentialStatus::missing:
             setup_ = Setup::choose;
@@ -94,6 +97,8 @@ class Preview {
             if (wparam == clock_timer) {
                 if (flow_.poll_network()) refresh(window);
                 refresh_clock(window);
+            } else if (wparam == utility_timer) {
+                if (flow_.poll_network()) refresh(window);
             }
             return 0;
         case WM_TIMECHANGE:
@@ -153,6 +158,7 @@ class Preview {
             return 0;
         case WM_DESTROY:
             KillTimer(window, clock_timer);
+            KillTimer(window, utility_timer);
             PostQuitMessage(0);
             return 0;
         default:
@@ -215,6 +221,14 @@ class Preview {
     }
 
     void refresh(HWND window, bool editing = false) {
+        const bool running = setup_ == Setup::none && flow_.screen() == LockScreen::terminal &&
+                             flow_.shell().utility_running();
+        if (running && !utility_timer_active_)
+            utility_timer_active_ = SetTimer(window, utility_timer, 16, nullptr) != 0;
+        else if (!running && utility_timer_active_) {
+            KillTimer(window, utility_timer);
+            utility_timer_active_ = false;
+        }
         if (setup_ != Setup::none) {
             painted_state_.reset();
             InvalidateRect(window, nullptr, FALSE);
@@ -409,7 +423,7 @@ class Preview {
     LockOverlay overlay_ = LockOverlay::none;
     bool control_pending_ = false;
     WelcomeArt art_;
-    bool focused_ = false;
+    bool focused_ = false, utility_timer_active_ = false;
     SYSTEMTIME shown_time_{};
     std::array<char, 6> clock_{};
     std::array<char, 24> date_{};

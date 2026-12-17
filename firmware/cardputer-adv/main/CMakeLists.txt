@@ -1,6 +1,6 @@
 set(core "../../../core/src")
 set(ui "../../../ui")
-set(sources main.cpp sd_card.cpp "${core}/card.cpp" "${core}/shell.cpp" "${core}/shell_search.cpp")
+set(sources main.cpp sd_card.cpp "${core}/card.cpp" "${core}/shell.cpp" "${core}/shell_search.cpp" "${core}/shell_tools.cpp" "${core}/system_identity.cpp")
 if(NOT CONFIG_BASALT_SD_SMOKE)
     if(CONFIG_BASALT_BATTERY_MV)
         list(APPEND sources battery.cpp)
@@ -13,7 +13,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "../../../core/include" "${ui}/include"
     PRIV_REQUIRES fatfs sdmmc esp_driver_spi esp_driver_sdspi esp_driver_i2c esp_driver_gpio esp_lcd
-                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc
+                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc esp_app_format
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
 if(NOT CONFIG_BASALT_SD_SMOKE)

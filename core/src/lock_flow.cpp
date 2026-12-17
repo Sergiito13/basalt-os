@@ -194,6 +194,10 @@ bool LockFlow::press(LockKey key) noexcept {
                 shell_.cancel_search();
                 return true;
             }
+            if (shell_.utility_pending()) {
+                shell_.cancel_utility();
+                return true;
+            }
             if (shell_.paging()) {
                 shell_.cancel_page();
                 return true;

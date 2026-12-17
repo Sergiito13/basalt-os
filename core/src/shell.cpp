@@ -168,6 +168,62 @@ const char *message(Card::Error error) noexcept {
     }
     return "";
 }
+
+// Serialized values are IDs into this immutable, explicit allowlist.
+// The on-disk format does not have any way to represent arbitrary command text.
+constexpr std::string_view durable_history[] = {
+    "pwd", "ruta", "ls", "listar", "status", "estado",
+    "sysinfo", "teide", "df", "espacio", "help", "ayuda"
+};
+
+std::uint8_t history_id(std::string_view raw) noexcept {
+    for (std::size_t i = 0; i < std::size(durable_history); ++i)
+        if (raw == durable_history[i]) return static_cast<std::uint8_t>(i + 1);
+    return 0;
+}
+
+std::uint32_t history_checksum(const HistoryStore::Record &record) noexcept {
+    std::uint32_t sum = 2166136261u;
+    for (std::size_t i = 0; i < record.size() - 4; ++i)
+        sum = (sum ^ record[i]) * 16777619u;
+    return sum;
+}
+
+bool valid_history(const HistoryStore::Record &data) noexcept {
+    if (data[0] != 'B' || data[1] != 'S' || data[2] != 'H' ||
+        data[3] != 1 || data[4] > HistoryStore::slots) return false;
+    for (unsigned i = 0; i < HistoryStore::slots; ++i) {
+        const auto id = data[5 + i];
+        if (i < data[4]) {
+            if (!id || id > std::size(durable_history) || (i && id == data[4 + i])) return false;
+        } else if (id) return false;
+    }
+    std::uint32_t stored = 0;
+    for (int i = 0; i < 4; ++i)
+        stored |= std::uint32_t(data[data.size() - 4 + i]) << (8 * i);
+    return stored == history_checksum(data);
+}
+
+bool private_arguments(std::string_view verb, std::string_view command) noexcept {
+    if (verb == "ssh" || verb == "note" || verb == "grep" || verb == "find") return true;
+    constexpr std::string_view markers[] = {
+        "password=", "passwd=", "secret=", "token=", "api_key=", "apikey=", "clave=",
+        "--password", "--token", "--secret", "--api-key", "authorization:"
+    };
+    for (auto marker : markers) {
+        for (std::size_t i = 0; i + marker.size() <= command.size(); ++i) {
+            std::size_t n = 0;
+            while (n < marker.size()) {
+                auto ch = command[i + n];
+                if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+                if (ch != marker[n]) break;
+                ++n;
+            }
+            if (n == marker.size()) return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 void Shell::follow_cursor() noexcept {
@@ -177,7 +233,15 @@ void Shell::follow_cursor() noexcept {
 
 bool Shell::type(char16_t ch) noexcept {
     if (ssh_active_) return false;
-    if (ch < 32 || ch > 126 || length_ == capacity) return false;
+    if (ch < 32 || ch > 126) return false;
+    if (history_search_active_) {
+        if (history_query_size_ == history_query_limit) return false;
+        history_query_[history_query_size_++] = static_cast<char>(ch);
+        history_query_[history_query_size_] = 0;
+        refresh_history_match(true, true);
+        return true;
+    }
+    if (length_ == capacity) return false;
     dismiss_suggestions();
     std::memmove(input_.data() + cursor_ + 1, input_.data() + cursor_, length_ - cursor_ + 1);
     input_[cursor_++] = static_cast<char>(ch);
@@ -187,6 +251,12 @@ bool Shell::type(char16_t ch) noexcept {
 }
 
 bool Shell::backspace() noexcept {
+    if (history_search_active_) {
+        if (!history_query_size_) return false;
+        history_query_[--history_query_size_] = 0;
+        refresh_history_match(true, true);
+        return true;
+    }
     const bool dismissed = dismiss_suggestions();
     if (!cursor_) return dismissed;
     std::memmove(input_.data() + cursor_ - 1, input_.data() + cursor_, length_ - cursor_ + 1);
@@ -197,10 +267,217 @@ bool Shell::backspace() noexcept {
 }
 
 bool Shell::move(bool right) noexcept {
+    if (history_search_active_) return false;
     const bool dismissed = dismiss_suggestions();
     if (right ? cursor_ == length_ : cursor_ == 0) return dismissed;
     cursor_ += right ? 1 : -1;
     follow_cursor();
+    return true;
+}
+
+
+
+int Shell::word_boundary(bool right) const noexcept {
+    int index = cursor_;
+    // Whitespace-delimited editing, independent of the command parser.
+    if (right) {
+        while (index < length_ && input_[index] == ' ') ++index;
+        while (index < length_ && input_[index] != ' ') ++index;
+    } else {
+        while (index && input_[index - 1] == ' ') --index;
+        while (index && input_[index - 1] != ' ') --index;
+    }
+    return index;
+}
+
+bool Shell::move_boundary(bool end) noexcept {
+    if (history_search_active_) return false;
+    const bool dismissed = dismiss_suggestions();
+    const int next = end ? length_ : 0;
+    if (next == cursor_) return dismissed;
+    cursor_ = next;
+    follow_cursor();
+    return true;
+}
+
+bool Shell::move_word(bool right) noexcept {
+    if (history_search_active_) return false;
+    const bool dismissed = dismiss_suggestions();
+    const auto next = word_boundary(right);
+    if (next == cursor_) return dismissed;
+    cursor_ = next;
+    follow_cursor();
+    return true;
+}
+
+bool Shell::erase_word(bool right) noexcept {
+    if (history_search_active_) return false;
+    const bool dismissed = dismiss_suggestions();
+    const int edge = word_boundary(right);
+    if (edge == cursor_) return dismissed;
+    const int low = std::min(cursor_, edge), high = std::max(cursor_, edge);
+    std::memmove(input_.data() + low, input_.data() + high, length_ - high + 1);
+    length_ -= high - low;
+    cursor_ = low;
+    follow_cursor();
+    return true;
+}
+
+const Shell::Input& Shell::history_at(int offset) const noexcept {
+    return history_[(history_next_ + history_limit - offset) % history_limit];
+}
+
+void Shell::wipe_history() noexcept {
+    for (auto &entry : history_) entry.fill(0);
+    draft_.fill(0);
+    count_ = offset_ = history_next_ = draft_cursor_ = 0;
+    for (auto &entry : scrollback_) entry.value.fill(0);
+    scroll_next_ = scroll_count_ = scroll_offset_ = 0;
+    submitted_.fill(0);
+    cancel_history_search();
+}
+
+void Shell::remember(std::string_view command) noexcept {
+    if (!history_enabled_ || (count_ && command == std::string_view(history_at(1).data()))) return;
+    auto &entry = history_[history_next_];
+    const auto n = command.copy(entry.data(), capacity);
+    entry[n] = 0;
+    history_next_ = (history_next_ + 1) % history_limit;
+    if (count_ < history_limit) ++count_;
+}
+
+void Shell::refresh_history_match(bool newest, bool older) noexcept {
+    int pos = newest || !history_match_ ? (older ? 1 : count_) : history_match_ + (older ? 1 : -1);
+    history_match_ = 0;
+    const std::string_view query(history_query_.data(), history_query_size_);
+    for (int i = 0; i < count_; ++i) {
+        if (pos > count_) pos = 1;
+        if (pos < 1) pos = count_;
+        if (std::string_view(history_at(pos).data()).find(query) != query.npos) {
+            history_match_ = static_cast<unsigned char>(pos);
+            break;
+        }
+        pos += older ? 1 : -1;
+    }
+}
+
+bool Shell::history_search(bool older) noexcept {
+    if (!history_enabled_ || confirming_remove() || confirming_poweroff() || ssh_active()) return false;
+    dismiss_suggestions();
+    const bool fresh = !history_search_active_;
+    history_search_active_ = true;
+    refresh_history_match(fresh, older);
+    return true;
+}
+
+const char* Shell::history_match() const noexcept {
+    return history_match_ ? history_at(history_match_).data() : "";
+}
+
+bool Shell::cancel_history_search() noexcept {
+    if (!history_search_active_) return false;
+    history_query_.fill(0);
+    history_query_size_ = history_match_ = 0;
+    history_search_active_ = false;
+    return true;
+}
+
+bool Shell::accept_history_search() noexcept {
+    if (!history_search_active_) return false;
+    if (history_match_) {
+        if (!offset_) { draft_ = input_; draft_cursor_ = cursor_; }
+        offset_ = history_match_;
+        input_ = history_at(offset_);
+        length_ = cursor_ = static_cast<int>(std::strlen(input()));
+        follow_cursor();
+    }
+    return cancel_history_search();
+}
+
+void Shell::record_persistent(std::string_view raw) noexcept {
+    if (!history_persistent_) return;
+    const auto id = history_id(raw);
+    if (!id || (history_id_count_ && history_ids_[history_id_count_ - 1] == id)) return;
+
+    auto ids = history_ids_;
+    auto count = history_id_count_;
+    if (count == ids.size()) {
+        for (std::size_t i = 1; i < ids.size(); ++i) ids[i - 1] = ids[i];
+        --count;
+    }
+    ids[count++] = id;
+    HistoryStore::Record data{'B','S','H',1,count};
+    std::copy(ids.begin(), ids.end(), data.begin() + 5);
+    const auto checksum = history_checksum(data);
+    for (int i = 0; i < 4; ++i)
+        data[data.size() - 4 + i] = static_cast<std::uint8_t>(checksum >> (8 * i));
+    if (history_store_->write(data)) {
+        history_ids_ = ids;
+        history_id_count_ = count;
+        history_io_error_ = false;
+    } else {
+        history_io_error_ = true;
+    }
+}
+
+void Shell::enable_persistence() noexcept {
+    if (!history_enabled_ || !history_store_) return print("Guardado no disponible");
+    if (history_persistent_) return print(history_io_error_ ? "Error de historial guardado" : "Guardado activo");
+    HistoryStore::Record data{};
+    const auto result = history_store_->read(data);
+    if (result == HistoryStore::Read::io) return print("Error de historial guardado");
+    if (result == HistoryStore::Read::invalid ||
+        (result == HistoryStore::Read::ready && !valid_history(data)))
+        return print("Historial guardado no valido");
+    history_ids_.fill(0);
+    history_id_count_ = result == HistoryStore::Read::ready ? data[4] : 0;
+    for (unsigned i = 0; i < history_id_count_; ++i) history_ids_[i] = data[5 + i];
+    // Merge oldest-to-newest external records beneath this session's draft list.
+    for (int i = history_id_count_ - 1; i >= 0 && count_ < history_limit; --i) {
+        const auto text = durable_history[history_ids_[i] - 1];
+        if (count_ && text == std::string_view(history_at(count_).data())) continue;
+        auto &entry = history_[(history_next_ + history_limit - count_ - 1) % history_limit];
+        const auto n = text.copy(entry.data(), capacity);
+        entry[n] = 0;
+        ++count_;
+    }
+    history_persistent_ = true;
+    history_io_error_ = false;
+    print("Guardado activo");
+}
+
+bool Shell::erase_persistence() noexcept {
+    history_ids_.fill(0);
+    history_id_count_ = 0;
+    history_io_error_ = history_store_ && !history_store_->erase();
+    if (history_io_error_) history_persistent_ = false;
+    return !history_io_error_;
+}
+
+bool Shell::history_control(std::string_view args) noexcept {
+    while (!args.empty() && args.front() == ' ') args.remove_prefix(1);
+    if (args.empty()) return false;
+    if (args == "on" || args == "activar") {
+        history_enabled_ = true;
+        print("Historial activo");
+    } else if (args == "off" || args == "desactivar") {
+        history_enabled_ = history_persistent_ = false;
+        wipe_history();
+        print(erase_persistence() ? "Historial desactivado" : "Inactivo; no se pudo borrar");
+    } else if (args == "clear" || args == "borrar") {
+        wipe_history();
+        print(erase_persistence() ? "Historial borrado" : "No se pudo borrar el guardado");
+    } else if (args == "save" || args == "guardar") {
+        enable_persistence();
+    } else if (args == "no-save" || args == "no-guardar") {
+        history_persistent_ = false;
+        print(erase_persistence() ? "Guardado desactivado" : "Inactivo; no se pudo borrar");
+    } else if (args == "clear-saved" || args == "borrar-guardado") {
+        print(erase_persistence() ? "Historial guardado borrado" : "No se pudo borrar el guardado");
+    } else {
+        output_ = ShellOutput::error;
+        print("history: on off clear save\nno-save clear-saved");
+    }
     return true;
 }
 
@@ -241,6 +518,7 @@ bool Shell::accept_suggestion() noexcept {
 }
 
 bool Shell::complete() noexcept {
+    if (history_search_active_) return history_search(true);
     if (confirming_remove() || confirming_poweroff() || ssh_active()) return false;
     if (suggestion_count_) {
         if (suggestion_common_ && suggestion_end_ == cursor_) {
@@ -452,8 +730,11 @@ void Shell::reset() noexcept {
     auto *system = system_;
     auto *network = network_;
     auto *ssh = ssh_;
+    auto *history_store = history_store_;
+    const bool history_enabled = history_enabled_;
     this->~Shell();
-    ::new (this) Shell{card, system, network, ssh};
+    ::new (this) Shell{card, system, network, ssh, history_store};
+    history_enabled_ = history_enabled;
 }
 
 int Shell::scrollback_first() const noexcept {
@@ -503,7 +784,7 @@ void Shell::archive_command(std::string_view command) noexcept {
 
 void Shell::archive_output() noexcept {
     if (output_ == ShellOutput::welcome || output_ == ShellOutput::cleared) return;
-    if (*submitted() && !recorded_command_) {
+    if (history_enabled_ && *submitted() && !recorded_command_) {
         archive_command(submitted());
         recorded_command_ = true;
     }
@@ -519,6 +800,7 @@ void Shell::archive_output() noexcept {
 }
 
 void Shell::show(ShellOutput output) noexcept {
+    cancel_history_search();
     dismiss_suggestions();
     if (output == ShellOutput::help || output == ShellOutput::commands) archive_output();
     follow_output();
@@ -545,11 +827,14 @@ void Shell::clear() noexcept {
 }
 
 bool Shell::recall(bool older) noexcept {
+    if (history_search_active_) return history_search(older);
+    if (!history_enabled_) return false;
+    dismiss_suggestions();
     if (confirming_remove() || confirming_poweroff()) return false;
     if (older ? offset_ == count_ : offset_ == 0) return false;
     if (!offset_) { draft_ = input_; draft_cursor_ = cursor_; }
     offset_ += older ? 1 : -1;
-    input_ = offset_ ? history_[offset_ - 1] : draft_;
+    input_ = offset_ ? history_at(offset_) : draft_;
     length_ = static_cast<int>(std::strlen(input()));
     cursor_ = offset_ ? length_ : draft_cursor_;
     follow_cursor();
@@ -557,6 +842,7 @@ bool Shell::recall(bool older) noexcept {
 }
 
 Shell::Result Shell::submit() noexcept {
+    if (accept_history_search()) return Result::redraw;
     if (accept_suggestion()) return Result::redraw;
     if (follow_output() && !length_) return Result::redraw;
     if (!length_) {
@@ -600,7 +886,7 @@ Shell::Result Shell::submit() noexcept {
     if (verb == "lock" && args.empty()) return Result::lock;
     if (verb == "open" && args == " archivos") {
         archive_output();
-        archive_command(command);
+        if (history_enabled_) archive_command(command);
         input_ = {};
         length_ = cursor_ = first_visible_ = offset_ = 0;
         show(ShellOutput::cleared);
@@ -610,15 +896,26 @@ Shell::Result Shell::submit() noexcept {
     if (!command.empty()) {
         archive_output();
         recorded_command_ = false;
-        for (int i = history_limit - 1; i > 0; --i) history_[i] = history_[i - 1];
-        history_[0] = input_;
-        if (count_ < history_limit) ++count_;
-        submitted_ = input_;
+        std::string_view source;
+        const bool valid_pipe = parse_pipe(command, verb, args, source);
+        const bool redacted = private_arguments(verb, command);
+        const bool control = verb == "history" && !args.empty();
+        if (item && valid_pipe && !redacted && !control) {
+            remember(input());
+            record_persistent(input());
+        }
+        if (redacted) {
+            submitted_.fill(0);
+            const auto label = item ? word : std::string_view{"comando"};
+            std::snprintf(submitted_.data(), submitted_.size(), "%.*s [privado]",
+                          static_cast<int>(label.size()), label.data());
+        } else {
+            submitted_ = input_;
+        }
         lines_ = {};
         paging_ = ping_pending_ = interface_page_ = false;
         search_.cancel();
-        std::string_view source;
-        if (parse_pipe(command, verb, args, source)) execute(verb, args, source);
+        if (valid_pipe) execute(verb, args, source);
         else {
             output_ = ShellOutput::error;
             print("Usa cat ruta | grep ... o wc -l");
@@ -1317,12 +1614,13 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         output_ = ShellOutput::error;
         return print("Sin ayuda para ese comando");
     }
-    if (verb == "history" && args.empty()) {
+    if (verb == "history") {
+        if (history_control(args)) return;
         const int shown = std::min(count_, rows);
         const int first = count_ > rows ? 1 : 0;
         if (first) lines_[0] = {"Arriba: ver historial anterior"};
         for (int i = first; i < shown; ++i) {
-            const auto &item = history_[shown - 1 - i];
+            const auto &item = history_at(shown - i);
             const auto length = std::strlen(item.data());
             if (length <= columns) std::copy_n(item.begin(), length, lines_[i].value.begin());
             else {

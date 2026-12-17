@@ -102,9 +102,7 @@ int main() {
     CHECK(search.press(LockKey::escape) && search.screen() == LockScreen::terminal);
     CHECK(!search.shell().searching() && grep_line() == "Busqueda cancelada");
     CHECK(!search.press(LockKey::enter) && log.bytes_read == before);
-    CHECK(search.press(LockKey::up));
-    CHECK(std::string_view(search.shell().input()) == "grep ERROR /sd/LOG.TXT");
-    CHECK(search.press(LockKey::down) && !search.shell().length());
+    CHECK(!search.press(LockKey::up) && !search.shell().length());
     for (auto ch : std::u16string_view(u"pwd")) CHECK(search.type(ch));
     CHECK(search.press(LockKey::enter) && grep_line() == "/" && log.bytes_read == before);
 
@@ -155,7 +153,7 @@ int main() {
     CHECK(search.press(LockKey::enter) && log.bytes_read == 1024 && grep_line().substr(0, 3) == "1: ");
     CHECK(search.press(LockKey::escape) && !search.shell().searching());
     CHECK(search.press(LockKey::up));
-    CHECK(std::string_view(search.shell().input()) == "leer /sd/LOG.TXT | filtrar -in error");
+    CHECK(std::string_view(search.shell().input()) == "cat /sd/LOG.TXT | wc -l");
     CHECK(search.press(LockKey::down) && submit(u"pwd") && grep_line() == "/" && log.bytes_read == 1024);
     log.bytes_read = 0;
     CHECK(submit(u"leer /sd/LOG.TXT | wc -l") && log.bytes_read == 8192);

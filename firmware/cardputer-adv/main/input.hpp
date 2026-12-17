@@ -48,6 +48,8 @@ class Keyboard {
         held |= mask;
         if (down(42) || down(43) || down(44)) return false;
         if (down(28)) {
+            const bool editing = sink.screen() == LockScreen::terminal;
+            const bool shift_edit = editing && down(29);
             switch (i) {
             case 0: return sink.press(LockKey::escape);
             case 1: return sink.press(LockKey::help);
@@ -56,16 +58,19 @@ class Keyboard {
             case 4: arrow = LockKey::output_older; break;
             case 5: arrow = LockKey::output_newer; break;
             case 6: return sink.press(LockKey::output_latest);
-            case 39: arrow = LockKey::up; break;
-            case 52: arrow = LockKey::left; break;
-            case 53: arrow = LockKey::down; break;
-            case 54: arrow = LockKey::right; break;
+            case 13: return editing && sink.press(shift_edit ? LockKey::erase_word_right : LockKey::erase_word_left);
+            case 18: return editing && sink.press(LockKey::history_search);
+            case 39: arrow = shift_edit ? LockKey::line_home : LockKey::up; break;
+            case 52: arrow = shift_edit ? LockKey::word_left : LockKey::left; break;
+            case 53: arrow = shift_edit ? LockKey::line_end : LockKey::down; break;
+            case 54: arrow = shift_edit ? LockKey::word_right : LockKey::right; break;
             default: return false;
             }
             origin = sink.screen();
             const bool changed = sink.press(arrow);
-            // Only a fresh, accepted Fn+arrow can arm a hold.
-            if (changed && sink.screen() == origin && held == (mask | (std::uint64_t{1} << 28))) {
+            // Only the accepted key and its exact modifiers can arm a hold.
+            const auto modifiers = (std::uint64_t{1} << 28) | (shift_edit ? (std::uint64_t{1} << 29) : 0);
+            if (changed && sink.screen() == origin && held == (mask | modifiers)) {
                 last = now;
                 delay = 400;
             }

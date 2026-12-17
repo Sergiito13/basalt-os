@@ -31,15 +31,17 @@ class LockInput {
 };
 
 enum class LockScreen { lock, menu, unavailable, terminal, files, editor, powered_off };
-enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest };
+enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
+                     line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search };
 
 class LockFlow {
   public:
     using Verify = bool (*)(const void *, std::u16string_view) noexcept;
 
     LockFlow(Verify verify, const void *credential, Card card = {}, bool simulated = false,
-             NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr) noexcept
-        : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_, network, ssh),
+             NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr,
+             HistoryStore *history_store = nullptr) noexcept
+        : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_, network, ssh, history_store),
           files_(card), editor_(card) {}
 
     bool type(char16_t character) noexcept;

@@ -766,10 +766,31 @@ void completion_view(const Row& row, const Shell& session) noexcept {
 }
 
 
+
+void history_search_view(const Row& row, const Shell& session) noexcept {
+    text(row, 8, 24, "Buscar en historial", accent);
+    const char *query = session.history_query();
+    text(row, 8, 42, "?", accent);
+    text(row, 20, 42, query, white);
+    if (*session.history_match()) {
+        text(row, 8, 68, "Coincidencia", gray);
+        const auto candidate = std::string_view(session.history_match());
+        if (row.y >= 82 && row.y < 89) {
+            for (std::size_t i = 0; i < std::min(candidate.size(), std::size_t{36}); ++i)
+                draw_glyph(row, 8 + 6 * static_cast<int>(i), 82, 1, candidate[i], white);
+            if (candidate.size() > 36) text(row, 229, 82, ">", accent);
+        }
+    } else {
+        text(row, 8, 68, "Sin coincidencias", gray);
+    }
+}
+
+
 void terminal_screen(const Row& row, const Shell& session, const UiState& state) noexcept {
     const bool physical = state.physical_keyboard;
+    const bool history = session.history_search_active();
     const bool completing = session.suggestion_count() != 0;
-    const bool teide_start = !completing && session.output() == ShellOutput::welcome &&
+    const bool teide_start = !history && !completing && session.output() == ShellOutput::welcome &&
                              state.welcome_art == WelcomeArt::teide;
     if (teide_start) row.fill(0, row.y, screen_width, 1, 0);
     else launcher_header(row, !physical);
@@ -781,6 +802,11 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
             description(row, x + 3, 125, cap, accent);
             description(row, x + w + 4, 125, label, white);
         };
+        if (history) {
+            text(row, 8, 123, physical ? "Fn+R busca  Enter OK  Fn+" "\x60" " Esc" :
+                "Ctrl+R busca  Enter OK  Esc", white);
+            return;
+        }
         if (completing) {
             text(row, 8, 123, physical ? "Tab/Fn+flechas  Enter OK  Fn+" "\x60" " Esc" :
                 "Tab/Flechas  Enter OK  Esc Cancela", white);
@@ -805,6 +831,14 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
         return;
     }
 
+    if (history) {
+        history_search_view(row, session);
+        if (state.cursor) {
+            const auto cursor = 20 + 6 * static_cast<int>(std::strlen(session.history_query()));
+            row.fill(cursor, 42, 5, 8, accent);
+        }
+        return;
+    }
     const auto output = session.output();
     if (completing) {
         completion_view(row, session);

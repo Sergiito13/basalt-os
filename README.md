@@ -52,7 +52,8 @@ Open Terminal with Enter in the launcher. Type a lowercase command and press Ent
 The display keeps the most recent result and accepts up to 56 printable ASCII
 characters per line. Left, Right and Backspace edit at the cursor. Long commands
 scroll horizontally without changing the layout. PgUp/PgDn/End (Fn+4/5/6
-on Cardputer ADV) browse previous output and return to the bottom. Up/Down
+on Cardputer ADV) browse previous output and return to the bottom. In the live view,
+End moves to the end of the line. Up/Down
 still recall commands. See the [Shell 2.0 roadmap](docs/shell-v2-roadmap.md).
 
 Each Terminal session opens with the Teide in volcanic orange under a blue
@@ -90,8 +91,15 @@ equivalent (0xEC46). Firmware defaults to Teide.
 - `pwd` prints the current directory. `cd PATH` changes it.
 - `ls` lists the current directory. `ls PATH` lists another directory.
 - `cat PATH` reads a text file. Names are case-sensitive.
-- Up and Down recall the last eight nonblank commands. Down past the newest
-  restores the input you were editing.
+- Up/Down recall up to 16 previous commands without consecutive duplicates.
+  Down past the newest restores your draft. Ctrl+R (Fn+R on Cardputer ADV)
+  searches the history; Enter takes a match without running it and Esc cancels.
+- Home/End and Ctrl+Left/Right move in a line. Ctrl+Backspace/Delete remove
+  words. On Cardputer, Fn+Shift+arrows and Fn+Backspace/Fn+Shift+Backspace
+  provide those edits.
+- `history off` disables recall and clears it; `history clear` erases it.
+  The Windows preview supports an explicit `history save` for a narrow list
+  of exact, harmless commands. It is off by default and stores no arguments.
 - `clear` or F3 clears the display and input, keeping the directory and history.
 - `exit` or Esc returns to the same launcher selection and resets the session.
 

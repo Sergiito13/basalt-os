@@ -18,6 +18,19 @@ constexpr std::uint32_t preview_rgb(std::uint16_t color) noexcept {
            (((color >> 5) & 63) * 255 / 63 << 8) | ((color & 31) * 255 / 31);
 }
 
+enum class TerminalView { live, scrollback, suggestions, search };
+
+inline TerminalView terminal_view(const Shell &shell) noexcept {
+    if (shell.history_search_active()) return TerminalView::search;
+    if (shell.suggestion_count()) return TerminalView::suggestions;
+    return shell.viewing_output() ? TerminalView::scrollback : TerminalView::live;
+}
+
+constexpr bool terminal_prompt_only(bool editing, TerminalView previous, TerminalView current) noexcept {
+    return editing && previous == current &&
+           (current == TerminalView::live || current == TerminalView::scrollback);
+}
+
 enum class PanelKey { control, escape, enter, other };
 enum class PanelAction { pass, consume, close_preview };
 

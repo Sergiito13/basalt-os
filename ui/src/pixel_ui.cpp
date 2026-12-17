@@ -825,6 +825,7 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
         key(59, 13, "F2", "Comandos");
         key(122, 13, "F3", "Limpiar");
         const bool cancels = session.searching() || session.paging() || session.ping_pending() ||
+                             session.utility_pending() ||
                              session.ssh_active() || session.confirming_remove() ||
                              session.confirming_poweroff();
         key(181, 17, "ESC", cancels ? "Cancelar" : "Salir");

@@ -138,3 +138,18 @@ See [notes and search](docs/shell-notes-and-search.md) for literal search,
 recursive filename lookup, the notes file and the Teide system card.
 See [text tools](docs/shell-text-tools.md) for tail, the text editor and
 removing empty directories.
+
+
+#### Utilidades (Basalt Shell 2.0)
+
+`tree/arbol`, `stat/detalle`, `du/tamano`, `rename/renombrar`,
+`echo/mostrar`, `date/fecha`, `uptime/actividad`, `sleep/esperar`,
+`sort/ordenar`, `uniq/unicos`, `diff/comparar`, `calc/calcular`,
+`checksum/huella`, `version` y `reboot/reiniciar`.
+
+`help/ayuda comando` y Tab describen los dos nombres. Enter avanza página,
+Esc cancela operaciones activas. `checksum` es CRC32, no criptográfico;
+`diff` compara por posición y `rename` no permite sobrescribir. Reinicio
+requiere confirmación y solo se ofrece si la plataforma lo admite.
+Consulta los tamaños, cuotas y fuentes de reloj en
+[la hoja de ruta de la Shell](docs/shell-v2-roadmap.md#fase-4-utilidades-de-archivos-y-sistema).

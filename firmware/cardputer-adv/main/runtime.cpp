@@ -12,6 +12,9 @@
 
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_system.h"
+#include "esp_app_desc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -110,6 +113,12 @@ void session(Access &gate) {
     flow.set_battery_reader([]() noexcept { return analog.battery_mv(read_pin_mv); });
 #endif
     flow.disable_power_control();
+    // ESP-IDF boot timer is monotonic. No trusted/synchronized wall clock yet.
+    flow.set_clocks([]() noexcept -> std::uint64_t {
+        return static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+    }, nullptr);
+    flow.set_firmware_version([]() noexcept { return esp_app_get_description()->version; });
+    flow.set_rebooter([]() noexcept { esp_restart(); });
     struct Cleanup {
         Access &owner;
         ~Cleanup() {

@@ -47,7 +47,7 @@ class LockFlow {
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;
     bool poll_network() noexcept {
-        return screen_ == LockScreen::terminal && (shell_.poll_ssh() || shell_.poll_network() || shell_.poll_text());
+        return screen_ == LockScreen::terminal && (shell_.poll_ssh() || shell_.poll_network() || shell_.poll_text() || shell_.poll_utility());
     }
 
     LockScreen screen() const noexcept { return screen_; }
@@ -61,6 +61,11 @@ class LockFlow {
     void power_off() noexcept;
     void disable_power_control() noexcept { system_.power_control_unavailable = true; }
     void set_battery_reader(int (*read_mv)() noexcept) noexcept { system_.battery_mv = read_mv; }
+    void set_clocks(std::uint64_t (*mono)() noexcept, std::int64_t (*utc)() noexcept) noexcept {
+        system_.monotonic_ms = mono; system_.utc_seconds = utc;
+    }
+    void set_firmware_version(const char *(*read)() noexcept) noexcept { system_.firmware_version = read; }
+    void set_rebooter(void (*reboot)() noexcept) noexcept { system_.reboot = reboot; }
 
   private:
     Verify verify_;

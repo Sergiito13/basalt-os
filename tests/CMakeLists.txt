@@ -127,6 +127,10 @@ foreach(command IN LISTS tested_commands)
     add_test(NAME "shell.command.${command}" COMMAND basalt_shell_commands_test "${command}")
 endforeach()
 
+add_executable(basalt_shell_file_limits_test shell_file_limits_test.cpp)
+target_link_libraries(basalt_shell_file_limits_test PRIVATE basalt_core)
+add_test(NAME shell.utility_limits COMMAND basalt_shell_file_limits_test)
+
 add_executable(basalt_cardputer_owner_test cardputer_owner_test.cpp)
 target_include_directories(basalt_cardputer_owner_test PRIVATE ../firmware/cardputer-adv/main)
 target_link_libraries(basalt_cardputer_owner_test PRIVATE basalt_core)

@@ -233,3 +233,70 @@ Una prueba Linux Release con 16 registros y 100 000 ciclos
 de búsqueda sin coincidencia registró 0 asignaciones C++ y 0,38–0,43 µs
 por ciclo en tres repeticiones. No es una medición en hardware.
 Quedan pendientes pantalla, teclado, consumo y microSD físicos.
+
+Integración F3: [PR #14](https://github.com/Sergiito13/basalt-os/pull/14).
+Head publicado `150c289`, merge `e9aa4dd` a `develop` y CI 7/7.
+
+## Fase 4: utilidades de archivos y sistema
+
+El catálogo contiene 48 operaciones. Cada pareja reutiliza una implementación
+y se incluye en ayuda, catálogo F2 y Tab. El historial RAM y el scrollback
+usan las reglas de F1/F3; no se amplía la lista persistente ni se habilita
+escritura nueva en la microSD de Cardputer.
+
+| Comandos | Alcance |
+| --- | --- |
+| `tree/arbol [ruta]` | Árbol en orden del proveedor. Hasta 4 subdirectorios de profundidad y 128 entradas. Una abreviación visual de un nombre largo acaba en `~`. |
+| `stat/detalle ruta` | Ruta, tipo y bytes del archivo. No inventa permisos, marcas de tiempo ni tamaños de directorios. |
+| `du/tamano [ruta]` | Suma los bytes lógicos de los archivos, no la ocupación de los clústeres. Mismos límites de árbol. |
+| `rename/renombrar origen destino` | Usa la operación de `mv` existente, sin reemplazar destinos ni cambiar la protección de escritura física. |
+| `echo/mostrar texto` | Texto libre o una cadena entre comillas dobles; las comillas mantienen literal `|`. |
+| `date/fecha` | UTC y fuente. Windows lee el reloj del anfitrión; Cardputer no dispone de un reloj sincronizado en esta fase. |
+| `uptime/actividad` | Tiempo monotónico desde el arranque del dispositivo, o del anfitrión en la vista previa Windows, explícitamente identificado. |
+| `sleep/esperar segundos` | 0–60 segundos con reloj monotónico; teclado y panel siguen activos, Esc cancela. |
+| `sort/ordenar ruta` | Orden ASCII; hasta 32 líneas de 34 caracteres, sin recortar datos. |
+| `uniq/unicos ruta` | Quita solo duplicados de líneas consecutivas. |
+| `diff/comparar archivoA archivoB` | Compara líneas en la misma posición, sin alinear inserciones ni ejecutar LCS; diferencia EOF, línea vacía y falta de salto final. |
+| `calc/calcular expresion` | Enteros de 64 bits, signos, paréntesis hasta profundidad 8 y operadores `+ - * / %`. Sin evaluar código. Reporta división por cero y desbordamiento. |
+| `checksum/huella ruta` | CRC32/ISO-HDLC sobre bytes, para detectar cambios; no es una comprobación criptográfica. |
+| `version` | Versión del binario; una sola entrada en ambos idiomas. |
+| `reboot/reiniciar` | Pide escribir `si`. Solo ejecuta si la plataforma proporciona reinicio; la vista previa no reinicia Windows. |
+
+Los comandos de texto leen ASCII (tabulación y finales LF/CRLF admitidos),
+hasta 128 líneas por archivo de 34 caracteres. Un registro vacío se muestra
+como `[linea vacia]`. Las lecturas son de hasta 128 bytes por bloque y 64 KiB
+por archivo en estas herramientas. Cada ciclo procesa una entrada de árbol
+o hasta dos bloques de archivo, sin buffers dinámicos. Un directorio se
+reabre para avanzar al siguiente índice dentro del límite, por lo que no
+supone coste constante en una microSD real. Las páginas previas quedan en
+scrollback; Enter avanza, Esc cancela. Los fallos y los límites se muestran
+en pantalla y cualquier resultado ya visible no debe tomarse como completo.
+
+### Validación
+
+- Base `e9aa4dd`: Windows 55/55 y Linux 51/51 en Debug y Release.
+  F4: 71/71 Windows y 67/67 Linux en ambas configuraciones. Cada caso
+  ejecuta los dos nombres cuando son distintos. También se verificó
+  la salida paginada en el renderer compartido a 240×135.
+- Linux: 16/16 casos nuevos con ASan y UBSan (LeakSanitizer no disponible
+  bajo el sandbox). Un oráculo independiente de enteros Python confirmó
+  12 845 expresiones con UBSan, incluidos límites de 64 bits.
+- ESP-IDF 5.5.4, ESP32-S3: se compilaron y verificaron las tres
+  configuraciones sin conectar ni grabar hardware. Se reutiliza como
+  referencia el mismo código de F3.
+
+| Variante | Binario base → F4 | BSS base → F4 | App libre |
+| --- | ---: | ---: | ---: |
+| Interactive | 473 584 → 503 712 B | 8 368 → 10 096 B | 52 % |
+| SD smoke | 317 936 → 317 936 B | 2 904 → 2 904 B | 70 % |
+| Diagnostics | 487 648 → 517 904 B | 8 448 → 10 176 B | 51 % |
+
+`.dram0.data` e `.iram0.text` no crecen. `sizeof(Shell)` pasa de 4 104
+a 5 824 B en host y de 3 968 a 5 680 B en Xtensa; `LockFlow`, de 5 304
+a 7 032 B en Xtensa. El motor ocupa 1 648 B en Xtensa. Con `-Os
+-fstack-usage` los marcos individuales de reinicio de la Shell y
+`submit` quedan en 64 y 272 B; el sondeo de utilidades usa 48 B y el
+paso de árbol 192 B. No es el pico de toda la tarea. En Linux se midieron
+tres repeticiones de 500 CRC32 sobre entradas sintéticas de 64 KiB:
+0,52–0,96 ms por archivo y 0 asignaciones C++ en ese recorrido. No es una
+medición de velocidad en la microSD.

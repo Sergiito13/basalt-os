@@ -106,7 +106,9 @@ int main() {
     CHECK(s.key(LockKey::tab) && s.input() == "  help   ls");
     CHECK(s.key(LockKey::enter) && s.line() == "ls [-l] [ruta]");
     CHECK(s.key(LockKey::clear) && s.type(u"di"));
-    CHECK(!s.key(LockKey::tab) && !s.shell().suggestion_count() && s.input() == "di");
+    CHECK(s.key(LockKey::tab) && !s.shell().suggestion_count() && s.input() == "diff ");
+    CHECK(s.key(LockKey::clear) && s.type(u"zz"));
+    CHECK(!s.key(LockKey::tab) && !s.shell().suggestion_count() && s.input() == "zz");
     CHECK(s.key(LockKey::clear) && s.type(u"ls -") && s.key(LockKey::tab) && s.input() == "ls -l ");
     CHECK(s.key(LockKey::clear) && s.type(u"wc ") && s.key(LockKey::tab) && s.input() == "wc -l ");
     CHECK(s.key(LockKey::clear) && s.type(u"inicio -n 2 /sd/re") && s.key(LockKey::tab));
@@ -124,6 +126,12 @@ int main() {
     CHECK(s.key(LockKey::clear) && s.type(u"cat /sd/docs/M") && s.key(LockKey::tab));
     CHECK(s.input() == "cat \"/sd/docs/Mis notas.txt\"");
     CHECK(s.key(LockKey::clear) && s.type(u"cd /sd/docs/M") && !s.key(LockKey::tab));
+    CHECK(s.key(LockKey::clear) && s.type(u"arbol /sd/d") && s.key(LockKey::tab) &&
+          s.input() == "arbol /sd/docs/");
+    CHECK(s.key(LockKey::clear) && s.type(u"comparar /sd/largo.txt /sd/re") && s.key(LockKey::tab) &&
+          s.input() == "comparar /sd/largo.txt /sd/readme.txt ");
+    CHECK(s.key(LockKey::clear) && s.type(u"huella /sd/re") && s.key(LockKey::tab) &&
+          s.input() == "huella /sd/readme.txt ");
 
     CHECK(s.key(LockKey::clear) && s.run(u"pwd") && s.run(u"estado"));
     CHECK(s.key(LockKey::output_older) && s.type(u"ayuda bor") && s.key(LockKey::tab));

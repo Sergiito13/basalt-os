@@ -74,6 +74,19 @@ class Shell {
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
+    static constexpr int suggestion_limit = 4;
+    static constexpr unsigned suggestion_scan_limit = 256;
+    int suggestion_count() const noexcept { return suggestion_count_; }
+    int suggestion_selected() const noexcept { return suggestion_selected_; }
+    bool more_suggestions() const noexcept { return suggestion_more_; }
+    bool has_suggestion_prefix() const noexcept { return suggestion_common_ != 0; }
+    const char* suggestion(int index) const noexcept {
+        return index >= 0 && index < suggestion_count_ ? suggestions_[index].data() : "";
+    }
+    bool move_suggestion(bool down) noexcept;
+    bool accept_suggestion() noexcept;
+    bool dismiss_suggestions() noexcept;
+
     void reset() noexcept;
     void show(ShellOutput output) noexcept;
 
@@ -84,6 +97,7 @@ class Shell {
 
   private:
     void follow_cursor() noexcept;
+    bool apply_completion(int start, int end, std::string_view) noexcept;
     void archive_output() noexcept;
     void archive_command(std::string_view) noexcept;
     void record_line(std::string_view, HistoryInk) noexcept;
@@ -102,6 +116,10 @@ class Shell {
     void execute(std::string_view verb, std::string_view args, std::string_view source) noexcept;
     using Input = std::array<char, capacity + 1>;
     Input input_{}, submitted_{}, draft_{};
+    std::array<Input, suggestion_limit> suggestions_{};
+    unsigned char suggestion_count_ = 0, suggestion_selected_ = 0, suggestion_common_ = 0;
+    unsigned char suggestion_begin_ = 0, suggestion_end_ = 0;
+    bool suggestion_more_ = false;
     std::array<Input, history_limit> history_{};
     int length_ = 0, cursor_ = 0, first_visible_ = 0, draft_cursor_ = 0;
     int count_ = 0, offset_ = 0;

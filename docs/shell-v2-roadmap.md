@@ -82,5 +82,67 @@ millón de entradas y ejecuciones de `pwd`) pasó de 74,4 a 77,6 ms; no se
 observaron llamadas a `operator new` en la prueba. No se midieron heap,
 pila dinámica, consumo ni teclado/pantalla en una unidad física.
 
-Commit propuesto: `feat(shell): add bounded terminal scrollback buffer`.
+Integración F1: [PR #12](https://github.com/Sergiito13/basalt-os/pull/12).
+Commit publicado `a64b43c`, merge `4d7c8ab` a `develop` y CI 7/7.
+
+## Fase 2: autocompletado avanzado
+
+Tab mantiene el comportamiento inmediato en comandos exactos y candidatos
+únicos. Ante una ambigüedad, abre un menú sin modificar el prompt. Si todos
+los candidatos elegibles comparten un prefijo más largo que lo escrito,
+el menú ofrece aplicarlo con otro Tab. Ese paso no selecciona un candidato.
+
+- Flechas arriba/abajo (Fn+flechas en Cardputer) o Tab recorren las
+  sugerencias. Enter acepta la selección **sin ejecutar**; otro Enter
+  ejecuta el comando. Esc cancela el menú, sin cerrar la terminal ni mover
+  el historial visual. Escribir o mover el cursor también lo descarta.
+- El selector conserva los espacios y comillas del contexto, así como el
+  texto y los espacios posteriores al token que se completa. Si hace falta
+  entrecomillar una ruta para que siga siendo un solo argumento, se añaden
+  comillas dobles al token, no al resto del comando.
+- Se comparte el catálogo bilingüe, incluidos `help/ayuda` y los filtros
+  de la tubería de lectura. Las opciones de `ls`, `head/tail`, `wc` y
+  `grep` se ofrecen según el contexto; se completan rutas de lectura y
+  directorios donde el comando los admite. No se sugieren patrones ni
+  se ejecuta la tubería para obtener candidatos.
+- Máximo cuatro filas seleccionables, con `+` si hay más o el recorrido es
+  incompleto. La selección de un prefijo usa todas las coincidencias
+  examinadas, no solo las cuatro visibles. Tras 256 entradas de directorio,
+  el sistema no presupone unicidad ni aplica un prefijo incompleto. Es una
+  consulta local de metadatos, sin escrituras, almacenamiento dinámico ni
+  nuevas tareas. La enumeración sigue siendo síncrona y el coste real de
+  la microSD depende de la tarjeta; no se ha medido ese tiempo en hardware.
+  No se completan nombres que el parser no puede representar.
+- Cuando no hay menú, las flechas mantienen la recuperación de comandos
+  y las teclas de scrollback conservan su comportamiento. El menú usa el
+  mismo prompt a 240 × 135 y mantiene el parpadeo parcial.
+
+### Validación
+
+- Base `4d7c8ab`: Windows 52/52 en Debug y Release.
+- F2: Windows 53/53 en Debug y Release. Pruebas de selección, prefijo,
+  recorrido truncado, argumentos, rutas con espacios, sufijo intacto,
+  listado defectuoso y convivencia con paginación y scrollback.
+- Validación física del Cardputer ADV pendiente.
+
+- Linux Debug y Release: base 49/49, F2 50/50 por configuración. Captura
+  del renderizador compartido revisada a 240 × 135 y ampliada sin interpolar.
+- ESP32-S3 (ESP-IDF 5.5.4), tres compilaciones y comprobación de tamaños en
+  ambas fases. No se conectó ni flasheó ningún dispositivo.
+
+| Firmware | Binario base | Binario F2 | BSS base | BSS F2 |
+| --- | ---: | ---: | ---: | ---: |
+| Interactivo | 462.864 B | 466.768 B | 7.608 B | 7.848 B |
+| Prueba microSD | 317.936 B | 317.936 B | 2.904 B | 2.904 B |
+| Diagnóstico | 477.088 B | 480.912 B | 7.688 B | 7.928 B |
+
+Datos DRAM inicializados y código IRAM sin cambios. En Xtensa,
+`sizeof(Shell)` pasó de 3.208 a 3.448 B. Con `-Os -fstack-usage`, el marco
+de `Shell::complete` pasó de 240 a 336 B y el de `Shell::reset` se
+mantuvo en 48 B. Son marcos estáticos, no picos de pila. En Linux Release,
+20.000 consultas sobre un directorio sintético saturado dieron una mediana
+de 211,5 ms (tres series), sin llamadas observadas a `operator new`.
+No es una medida del tiempo de la microSD física.
+
+Commit propuesto: `feat(shell): improve bilingual command and path completion`.
 El enlace de integración y el estado de CI se registran con el PR.

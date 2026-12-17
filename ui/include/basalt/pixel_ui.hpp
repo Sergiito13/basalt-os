@@ -26,8 +26,9 @@ constexpr int prompt_top(ShellOutput output) noexcept {
     }
     return 20;
 }
-inline constexpr int scrollback_prompt_top = 108;
+inline constexpr int scrollback_prompt_top = 108, suggestion_prompt_top = 108;
 inline int prompt_top(const Shell &shell) noexcept {
+    if (shell.suggestion_count()) return suggestion_prompt_top;
     return shell.viewing_output() ? scrollback_prompt_top : prompt_top(shell.output());
 }
 } // namespace terminal_layout

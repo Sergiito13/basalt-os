@@ -178,6 +178,7 @@ void Shell::follow_cursor() noexcept {
 bool Shell::type(char16_t ch) noexcept {
     if (ssh_active_) return false;
     if (ch < 32 || ch > 126 || length_ == capacity) return false;
+    dismiss_suggestions();
     std::memmove(input_.data() + cursor_ + 1, input_.data() + cursor_, length_ - cursor_ + 1);
     input_[cursor_++] = static_cast<char>(ch);
     ++length_;
@@ -186,7 +187,8 @@ bool Shell::type(char16_t ch) noexcept {
 }
 
 bool Shell::backspace() noexcept {
-    if (!cursor_) return false;
+    const bool dismissed = dismiss_suggestions();
+    if (!cursor_) return dismissed;
     std::memmove(input_.data() + cursor_ - 1, input_.data() + cursor_, length_ - cursor_ + 1);
     --cursor_;
     --length_;
@@ -195,108 +197,251 @@ bool Shell::backspace() noexcept {
 }
 
 bool Shell::move(bool right) noexcept {
-    if (right ? cursor_ == length_ : cursor_ == 0) return false;
+    const bool dismissed = dismiss_suggestions();
+    if (right ? cursor_ == length_ : cursor_ == 0) return dismissed;
     cursor_ += right ? 1 : -1;
     follow_cursor();
     return true;
 }
 
+
+bool Shell::dismiss_suggestions() noexcept {
+    if (!suggestion_count_) return false;
+    suggestion_count_ = suggestion_selected_ = suggestion_common_ = 0;
+    suggestion_more_ = false;
+    return true;
+}
+
+bool Shell::move_suggestion(bool down) noexcept {
+    if (!suggestion_count_) return false;
+    suggestion_selected_ = static_cast<unsigned char>(
+        (suggestion_selected_ + (down ? 1 : suggestion_count_ - 1)) % suggestion_count_);
+    return true;
+}
+
+bool Shell::apply_completion(int start, int end, std::string_view replacement) noexcept {
+    const auto size = static_cast<int>(replacement.size());
+    const int next_length = start + size + length_ - end;
+    if (next_length > capacity) return false;
+    const bool changed = cursor_ != start + size || size != end - start ||
+                         replacement != std::string_view(input() + start, size);
+    std::memmove(input_.data() + start + size, input() + end, length_ - end + 1);
+    replacement.copy(input_.data() + start, replacement.size());
+    length_ = next_length;
+    cursor_ = start + size;
+    follow_cursor();
+    return changed;
+}
+
+bool Shell::accept_suggestion() noexcept {
+    if (!suggestion_count_) return false;
+    apply_completion(suggestion_begin_, suggestion_end_, suggestions_[suggestion_selected_].data());
+    dismiss_suggestions();
+    return true;
+}
+
 bool Shell::complete() noexcept {
-    if (confirming_remove() || confirming_poweroff() || cursor_ != length_) return false;
-    const auto full = std::string_view(input(), length_);
-    const auto first = full.find_first_not_of(' ');
-    if (first == full.npos) return false;
-    const auto space = full.find(' ', first);
-    auto start = space == full.npos ? first : full.find_first_not_of(' ', space);
-    if (start == full.npos) start = full.size();
-    auto prefix = full.substr(start);
-    std::string_view match, directory;
-    std::array<char, Card::name_limit + 1> found{};
-    bool quote = false, descend = false;
-    const auto *item = space == full.npos ? nullptr : lookup(full.substr(first, space - first));
-    if (space != full.npos && !item) return false;
+    if (confirming_remove() || confirming_poweroff() || ssh_active()) return false;
+    if (suggestion_count_) {
+        if (suggestion_common_ && suggestion_end_ == cursor_) {
+            apply_completion(suggestion_begin_, suggestion_end_,
+                             {suggestions_[0].data(), suggestion_common_});
+            suggestion_end_ = static_cast<unsigned char>(cursor_);
+            suggestion_common_ = 0;
+            return true;
+        }
+        return move_suggestion(true);
+    }
+
+    const std::string_view full(input(), length_), typed = full.substr(0, cursor_);
+    const auto first = typed.find_first_not_of(' ');
+    if (first == typed.npos) return false;
+    const auto word_end = typed.find(' ', first);
+    const auto *item = word_end == typed.npos ? nullptr : lookup(typed.substr(first, word_end - first));
+    std::size_t stage = first;
     std::size_t pipe;
-    const bool pipe_syntax = find_pipe(full, pipe);
-    const bool completing_filter = pipe != full.npos;
-    if (completing_filter) {
-        if (!pipe_syntax || !item || item->name != "cat" || pipe < start) return false;
-        auto left = full.substr(start, pipe - start);
+    if (!find_pipe(typed, pipe)) return false;
+    const bool filter = pipe != typed.npos;
+    if (filter) {
+        if (!item || item->name != "cat" || pipe <= word_end) return false;
+        auto left = typed.substr(word_end, pipe - word_end);
         std::string_view source;
         if (!take_argument(left, source) || !left.empty()) return false;
-        start = full.find_first_not_of(' ', pipe + 1);
-        if (start == full.npos) return false; // Multiple filters are possible without a prefix.
-        prefix = full.substr(start);
+        stage = typed.find_first_not_of(' ', pipe + 1);
+        if (stage == typed.npos) stage = typed.size();
     }
-    if (!item || item->name == "help" || completing_filter) {
-        const auto *exact = lookup(prefix);
-        if (exact && (!completing_filter || pipe_filter(*exact))) {
-            match = prefix;
+
+    const auto end_of_word = typed.find(' ', stage);
+    const auto *active = end_of_word == typed.npos ? nullptr :
+                         lookup(typed.substr(stage, end_of_word - stage));
+    if (end_of_word != typed.npos && (!active || (filter && !pipe_filter(*active)))) return false;
+    auto args_start = end_of_word == typed.npos ? stage : typed.find_first_not_of(' ', end_of_word);
+    if (args_start == typed.npos) args_start = typed.size();
+    auto arg = typed.substr(args_start);
+    const auto start = [&] { return typed.size() - arg.size(); };
+
+    int count = 0;
+    auto common = std::size_t{0};
+    bool overflow = false, scan_complete = true;
+    const auto add = [&](std::size_t from, std::string_view name, std::string_view directory = {},
+                         bool quote = false, bool descend = false, bool to_end = false) noexcept {
+        // Find the original token's end even when the caret is in the middle.
+        auto end = to_end ? full.size() : full.find(' ', from);
+        if (from < full.size() && full[from] == '"') {
+            const auto close = full.find('"', from + 1);
+            end = close == full.npos ? full.size() : close + 1;
+            if (end < full.size() && full[end] != ' ') return;
+        }
+        if (end == full.npos) end = full.size();
+        if (from == typed.size() && end > from) return; // Do not guess at an untouched token.
+        const bool trailing_tokens = end < full.size();
+        const bool closing_quote = quote && (!descend || trailing_tokens);
+        const bool separator = !trailing_tokens && !descend && !closing_quote;
+        const auto size = directory.size() + name.size() + quote + descend + closing_quote + separator;
+        if (from + size + full.size() - end > std::size_t(capacity)) { scan_complete = false; return; }
+
+        Input candidate{};
+        auto out = candidate.begin();
+        if (quote) *out++ = '"';
+        if (!directory.empty()) out = std::copy(directory.begin(), directory.end(), out);
+        out = std::copy(name.begin(), name.end(), out);
+        if (descend) *out++ = '/';
+        if (closing_quote) *out++ = '"';
+        if (separator) *out = ' ';
+
+        if (!count) {
+            common = size;
+            suggestion_begin_ = static_cast<unsigned char>(from);
+            suggestion_end_ = static_cast<unsigned char>(end);
+        } else {
+            const auto boundary = std::min(common, size);
+            common = 0;
+            while (common < boundary && suggestions_[0][common] == candidate[common]) ++common;
+        }
+        if (count < suggestion_limit) suggestions_[count++] = candidate;
+        else overflow = true;
+    };
+    const auto offer = [&](std::string_view name) noexcept {
+        if (starts_with(name, arg)) add(start(), name);
+    };
+    const auto consume = [&](std::string_view &value, bool allow_dash = false) noexcept {
+        // A complete previous token must end before the caret, not at it.
+        return take_argument(arg, value, allow_dash) && (!arg.empty() || typed.back() == ' ');
+    };
+    bool path = false, directories = false;
+    if (!active || active->name == "help") {
+        if (const auto *exact = lookup(arg); exact && (!filter || pipe_filter(*exact))) {
+            offer(arg);
         } else {
             for (const auto &command : commands) {
-                if (completing_filter && !pipe_filter(command)) continue;
-                // Both spellings can match one operation (edi -> editar).
-                const bool spanish = starts_with(command.spanish, prefix);
-                if (!spanish && !starts_with(command.name, prefix)) continue;
-                if (!match.empty()) return false;
-                match = spanish ? command.spanish : command.name;
+                if (filter && !pipe_filter(command)) continue;
+                // Keep one spelling per operation, as in the original completion.
+                if (arg.empty()) {
+                    const bool spanish = filter ? typed.substr(first, word_end - first) == item->spanish :
+                        active && typed.substr(stage, end_of_word - stage) == active->spanish;
+                    offer(spanish ? command.spanish : command.name);
+                } else if (starts_with(command.spanish, arg)) offer(command.spanish);
+                else offer(command.name);
             }
         }
     } else {
-        const auto verb = item->name;
-        const bool reading = verb == "cat" || verb == "head" || verb == "more" ||
-                             verb == "tail" || verb == "edit" || verb == "hex";
-        if (!reading && verb != "cd" && verb != "ls" && verb != "rmdir") return false;
-        if (verb == "ls" && starts_with(prefix, "-l ")) {
-            start = full.find_first_not_of(' ', start + 3);
-            if (start == full.npos) start = full.size();
-            prefix = full.substr(start);
+        const auto verb = active->name;
+        if (verb == "open") {
+            offer("archivos");
+        } else if (verb == "grep") {
+            bool ignore_case = false, numbers = false, stop_flags = false;
+            while (!stop_flags && !arg.empty() && arg.front() == '-') {
+                if (arg.find(' ') == arg.npos) {
+                    if (!ignore_case) offer("-i");
+                    if (!numbers) offer("-n");
+                    if (!ignore_case && !numbers) { offer("-in"); offer("-ni"); }
+                    offer("--");
+                    break;
+                }
+                std::string_view flag;
+                if (!consume(flag, true)) return false;
+                if (flag == "--") { stop_flags = true; break; }
+                if (flag.size() < 2) return false;
+                for (const char option : flag.substr(1)) {
+                    if (option == 'i' && !ignore_case) ignore_case = true;
+                    else if (option == 'n' && !numbers) numbers = true;
+                    else return false;
+                }
+            }
+            if (!count && (stop_flags || arg.empty() || arg.front() != '-') && !filter) {
+                std::string_view pattern;
+                path = consume(pattern, true);
+            }
+        } else if (verb == "find") {
+            std::string_view pattern;
+            path = consume(pattern, true);
+            directories = true;
+        } else if (verb == "wc" || ((verb == "ls" || verb == "head" || verb == "tail") &&
+                                   !arg.empty() && arg.front() == '-')) {
+            const bool number = verb == "head" || verb == "tail";
+            const std::string_view expected = number ? "-n" : "-l";
+            if (arg.find(' ') == arg.npos) {
+                offer(expected);
+            } else {
+                std::string_view flag, value;
+                unsigned n;
+                if (!consume(flag, true) || flag != expected ||
+                    (number && (!consume(value) || !parse_number(value, ShellSearch::text_line_limit, n))))
+                    return false;
+                path = !filter;
+                directories = verb == "ls";
+            }
+        } else if (!filter) {
+            directories = verb == "cd" || verb == "ls" || verb == "rmdir";
+            path = directories || verb == "cat" || verb == "head" || verb == "more" ||
+                   verb == "tail" || verb == "edit" || verb == "hex";
         }
-        quote = !prefix.empty() && prefix.front() == '"';
-        if (quote) prefix.remove_prefix(1);
-        if (prefix.find('"') != prefix.npos) return false;
-        const auto slash = prefix.rfind('/');
-        if (slash != prefix.npos) {
-            directory = prefix.substr(0, slash + 1);
-            prefix.remove_prefix(slash + 1);
-        }
+    }
+
+    if (path) {
+        const auto from = start();
+        const bool quote = !arg.empty() && arg.front() == '"';
+        if (quote) arg.remove_prefix(1);
+        const bool raw_spaces = !quote && arg.find(' ') != arg.npos;
+        if (arg.find('"') != arg.npos || (raw_spaces && cursor_ != length_)) return false;
+        const auto slash = arg.rfind('/');
+        const auto directory = slash == arg.npos ? std::string_view{} : arg.substr(0, slash + 1);
+        const auto prefix = slash == arg.npos ? arg : arg.substr(slash + 1);
         Card::Path parent;
         Card::Info info;
         if (card_.locate(cwd_, directory.empty() ? "." : directory, parent, info) != Card::Error::none)
             return false;
         struct Search {
-            std::string_view prefix;
-            decltype(found) &found_name;
-            bool directories_only, matched = false, ambiguous = false, directory = false;
-        } search{prefix, found, !reading};
+            decltype(add) &accept;
+            std::string_view directory, prefix;
+            std::size_t from;
+            bool only_directories, quote, raw_spaces, &complete;
+            unsigned inspected = 0;
+        } search{add, directory, prefix, from, directories, quote, raw_spaces, scan_complete};
         const auto visit = [](void *context, std::string_view name, Card::Info entry) noexcept {
             auto &state = *static_cast<Search *>(context);
-            if ((state.directories_only && !entry.directory) ||
-                name.size() > Card::name_limit || !starts_with(name, state.prefix)) return true;
-            if (state.matched) { state.ambiguous = true; return false; }
-            name.copy(state.found_name.data(), name.size());
-            state.matched = true;
-            state.directory = entry.directory;
+            if (++state.inspected > Shell::suggestion_scan_limit) { state.complete = false; return false; }
+            if (name.empty() || name.size() > Card::name_limit || !starts_with(name, state.prefix) ||
+                (state.only_directories && !entry.directory) ||
+                (name.front() == '-' && state.directory.empty())) return true;
+            for (unsigned char ch : name) if (ch < 32 || ch > 126 || ch == '"') return true;
+            const bool quoted = state.quote || name == "|" || name.find(' ') != name.npos ||
+                                state.directory.find(' ') != state.directory.npos;
+            state.accept(state.from, name, state.directory, quoted, entry.directory, state.raw_spaces);
             return true;
         };
-        if (card_.list(parent, visit, &search) != Card::Error::none || search.ambiguous)
-            return false;
-        match = found.data();
-        descend = search.directory;
-        quote = quote || directory.find(' ') != directory.npos || match.find(' ') != match.npos;
+        if (card_.list(parent, visit, &search) != Card::Error::none) return false;
     }
-    if (match.empty()) return false;
-    const auto size = start + quote + directory.size() + match.size() + 1;
-    if (size > capacity) return false;
-    auto next = input_;
-    auto out = next.data() + start;
-    if (quote) *out++ = '"';
-    if (!directory.empty()) out = std::copy(directory.begin(), directory.end(), out);
-    out = std::copy(match.begin(), match.end(), out);
-    *out++ = descend ? '/' : quote ? '"' : ' ';
-    *out = 0;
-    input_ = next;
-    length_ = cursor_ = static_cast<int>(size);
-    follow_cursor();
+    if (!count) return false;
+    if (count == 1 && scan_complete)
+        return apply_completion(suggestion_begin_, suggestion_end_, suggestions_[0].data());
+    suggestion_count_ = static_cast<unsigned char>(count);
+    suggestion_selected_ = 0;
+    suggestion_more_ = overflow || !scan_complete;
+    const auto prefix = typed.substr(suggestion_begin_);
+    if (scan_complete && suggestion_end_ == cursor_ && common > prefix.size() &&
+        starts_with({suggestions_[0].data(), common}, prefix))
+        suggestion_common_ = static_cast<unsigned char>(common);
     return true;
 }
 
@@ -374,6 +519,7 @@ void Shell::archive_output() noexcept {
 }
 
 void Shell::show(ShellOutput output) noexcept {
+    dismiss_suggestions();
     if (output == ShellOutput::help || output == ShellOutput::commands) archive_output();
     follow_output();
     paging_ = power_pending_ = ping_pending_ = interface_page_ = false;
@@ -411,6 +557,7 @@ bool Shell::recall(bool older) noexcept {
 }
 
 Shell::Result Shell::submit() noexcept {
+    if (accept_suggestion()) return Result::redraw;
     if (follow_output() && !length_) return Result::redraw;
     if (!length_) {
         if (searching()) { if (!search_.counting()) archive_output(); search_page(); return Result::redraw; }

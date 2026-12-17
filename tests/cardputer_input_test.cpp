@@ -225,5 +225,12 @@ int main() {
     waits = 0;
     CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
     CHECK(!unsafe && !busy && end == 116 && waits == 1);
+    CHECK(terminal.follow_output() && terminal.type(u'l') && terminal.complete());
+    CHECK(terminal.suggestion_count() > 1);
+    CHECK(terminal_layout::prompt_top(terminal.output()) != terminal_layout::suggestion_prompt_top);
+    rows = end = terminal_layout::suggestion_prompt_top;
+    waits = 0;
+    CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 116 && waits == 1);
     return 0;
 }

@@ -1017,6 +1017,24 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
          "F1 Ayuda   F2 Guardar   Esc Volver", muted);
 }
 
+void monitor_screen(const Row &row, const UiState &state) noexcept {
+    const auto *monitor = state.monitor;
+    if (!monitor) return;
+    text(row, 8, 10, monitor->title(), accent);
+    static_assert(ResourceMonitor::pages == 2);
+    text(row, 208, 10, monitor->page() == 0 ? "1/2" : "2/2", muted);
+    row.fill(4, 25, 232, 1, edge);
+    for (int i = 0; i < ResourceMonitor::rows; ++i) {
+        const int y = monitor_layout::row_top(i);
+        text(row, 8, y, monitor->label(i), muted);
+        const auto *value = monitor->value(i);
+        text(row, 102, y, value, std::strcmp(value, "No disponible") == 0 ? dim : white);
+    }
+    row.fill(4, 117, 232, 1, edge);
+    text(row, 8, 125, state.physical_keyboard ? "Fn+flechas Pag.  Fn+` Volver" :
+         "Flechas: pagina   Esc: volver", muted);
+}
+
 void files_screen(const Row& row, const UiState& state) noexcept {
     launcher_header(row, state.menu_demo_status);
     const auto *files = state.files;
@@ -1110,6 +1128,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     }
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;
+    case Screen::monitor: monitor_screen(row, state); break;
     case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;

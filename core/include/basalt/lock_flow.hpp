@@ -3,6 +3,7 @@
 #include "basalt/shell.hpp"
 #include "basalt/file_browser.hpp"
 #include "basalt/text_editor.hpp"
+#include "basalt/resource_monitor.hpp"
 
 #include <array>
 #include <cstddef>
@@ -30,7 +31,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable, terminal, files, editor, powered_off };
+enum class LockScreen { lock, menu, unavailable, terminal, files, editor, monitor, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -69,6 +70,11 @@ class LockFlow {
     }
     void set_firmware_version(const char *(*read)() noexcept) noexcept { system_.firmware_version = read; }
     void set_rebooter(void (*reboot)() noexcept) noexcept { system_.reboot = reboot; }
+    void set_monitor_probe(ResourceMonitor::Source source, ResourceMonitor::Probe probe, void *context) noexcept {
+        monitor_source_ = source; monitor_probe_ = probe; monitor_context_ = context;
+    }
+    ResourceMonitor::Mask poll_monitor(std::uint32_t now_ms) noexcept;
+    const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
     Verify verify_;
@@ -78,6 +84,10 @@ class LockFlow {
     Shell shell_;
     FileBrowser files_;
     TextEditor editor_;
+    ResourceMonitor monitor_{};
+    ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
+    ResourceMonitor::Probe monitor_probe_ = nullptr;
+    void *monitor_context_ = nullptr;
     LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;
     int selection_ = 0;

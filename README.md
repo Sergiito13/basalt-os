@@ -163,3 +163,13 @@ deshacer y rehacer, búsqueda y reemplazo confirmado, y resaltado básico
 para TXT, LOG, JSON, INI, CSV y Markdown. F2 (Fn+2) propone guardar; Enter
 confirma. En Cardputer los cambios solo viven en RAM, sin escritura nueva
 a microSD. Consulta los [controles y límites](docs/shell-v2-roadmap.md#fase-5-editor-de-texto-20).
+
+
+#### Caldera: monitor de recursos
+
+`monitor/recursos` abre dos páginas con memoria, actividad, almacenamiento y
+estado disponible de los periféricos. Flechas cambia de página y Esc
+vuelve a la terminal (con Fn en ADV). Se actualiza solo mientras está
+abierto. El simulador distingue métricas del anfitrión de su microSD demo;
+una métrica sin fuente fiable se muestra como «No disponible».
+[Fuentes y límites](docs/shell-v2-roadmap.md#fase-6-monitor-de-recursos).

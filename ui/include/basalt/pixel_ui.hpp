@@ -3,6 +3,7 @@
 #include "basalt/shell.hpp"
 #include "basalt/file_browser.hpp"
 #include "basalt/text_editor.hpp"
+#include "basalt/resource_monitor.hpp"
 
 #include <cstdint>
 
@@ -10,7 +11,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, powered_off };
+enum class Screen { lock, menu, unavailable, terminal, files, editor, monitor, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -68,6 +69,12 @@ constexpr lock_layout::Bounds card(int slot) noexcept {
 }
 } // namespace menu_layout
 
+namespace monitor_layout {
+// A metric's complete text band (and its stable label) is nine rows high.
+inline constexpr int top = 36, pitch = 11, height = 9;
+constexpr int row_top(int index) noexcept { return top + index * pitch; }
+} // namespace monitor_layout
+
 struct UiState {
     Screen screen = Screen::lock;
     int selection = 0;
@@ -81,6 +88,8 @@ struct UiState {
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;
+    const ResourceMonitor *monitor = nullptr;
+    ResourceMonitor::Mask monitor_changed = 0;
     int brightness = 100;
     bool physical_keyboard = false;
     const char *lock_hint = nullptr;

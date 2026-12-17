@@ -453,6 +453,14 @@ const Case cases[] = {
         CHECK(f.run(u"reboot xyz") && called == 1 && !f.shell().confirming_poweroff());
         return true;
     }, "reiniciar"},
+    {"monitor", [](Fixture &f) {
+        CHECK(f.run(u"monitor x") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"monitor") && f.flow.screen() == LockScreen::monitor);
+        CHECK(f.line() == "Monitor de recursos" && f.flow.monitor().active());
+        CHECK(f.key(LockKey::down) && f.flow.monitor().page() == 1);
+        CHECK(f.key(LockKey::escape) && f.flow.screen() == LockScreen::terminal && !f.flow.monitor().active());
+        return true;
+    }, "recursos"},
 };
 } // namespace
 

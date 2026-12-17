@@ -118,7 +118,7 @@ class Shell {
 
     void clear() noexcept;
     bool recall(bool older) noexcept;
-    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, power_off };
+    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, open_monitor, power_off };
     Result submit() noexcept;
 
   private:

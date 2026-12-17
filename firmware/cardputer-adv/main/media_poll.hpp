@@ -5,21 +5,31 @@ namespace basalt::device {
 // Single caller, between keyboard batches. Unsigned subtraction tolerates wrap.
 class MediaPoll {
     std::uint32_t last = 0;
-    bool active = false;
+    bool active = false, have_space = false;
+    Card::Space cached{};
   public:
+    bool snapshot(Card::Space &out) const noexcept {
+        if (!have_space) return false;
+        out = cached;
+        return true;
+    }
     template<class Media>
     bool update(Media &sd, bool unlocked, std::uint32_t now_ms) {
         const bool before = sd.mounted();
         if (!unlocked) {
             active = false;
+            have_space = false;
             if (before) sd.unmount();
         } else if (!active || now_ms - last >= 5000) {
             active = true;
             last = now_ms;
             if (before) {
                 Card::Space space{};
-                if (sd.space(space) != Card::Error::none) sd.unmount();
+                have_space = sd.space(space) == Card::Error::none;
+                if (have_space) cached = space;
+                else sd.unmount();
             } else {
+                have_space = false;
                 sd.mount();
             }
         }

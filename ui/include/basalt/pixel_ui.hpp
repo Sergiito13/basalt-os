@@ -16,7 +16,8 @@ enum class Screen { lock, menu, unavailable, terminal, files, editor, monitor, p
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
     switch (output) {
-    case ShellOutput::welcome: return 108;
+    case ShellOutput::welcome:
+    case ShellOutput::mascot: return 108;
     case ShellOutput::cleared: return 20;
     case ShellOutput::unknown: return 76;
     case ShellOutput::commands: return 111;
@@ -88,6 +89,7 @@ struct UiState {
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;
+    const Appearance *appearance = nullptr;
     const ResourceMonitor *monitor = nullptr;
     ResourceMonitor::Mask monitor_changed = 0;
     int brightness = 100;

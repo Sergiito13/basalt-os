@@ -461,6 +461,89 @@ const Case cases[] = {
         CHECK(f.key(LockKey::escape) && f.flow.screen() == LockScreen::terminal && !f.flow.monitor().active());
         return true;
     }, "recursos"},
+    {"peren", [](Fixture &f) {
+        CHECK(f.run(u"peren") && f.shell().output() == ShellOutput::mascot);
+        CHECK(f.run(u"peren x") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "peren"},
+    {"basalto", [](Fixture &f) {
+        CHECK(f.run(u"version"));
+        const auto expected = std::string(f.line(1));
+        CHECK(f.run(u"basalto") && f.line() == "Basalt OS" && f.line(1) == expected);
+        CHECK(f.run(u"basalto x") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "basalto"},
+    {"magma", [](Fixture &f) {
+        CHECK(f.run(u"magma") && f.line() == "Temperatura no disponible");
+        CHECK(f.run(u"magma x") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "magma"},
+    {"caldera", [](Fixture &f) {
+        CHECK(f.run(u"caldera") && f.flow.screen() == LockScreen::monitor);
+        CHECK(f.key(LockKey::escape) && f.flow.screen() == LockScreen::terminal);
+        CHECK(f.run(u"caldera x") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "caldera"},
+    {"aliseo", [](Fixture &f) {
+        const auto sent = f.net.sent;
+        CHECK(f.run(u"aliseo") && f.line() == "Red simulada" && f.net.sent == sent);
+        CHECK(f.run(u"aliseo -a") && f.shell().output() == ShellOutput::error && f.net.sent == sent);
+        return true;
+    }, "aliseo"},
+    {"tabaiba", [](Fixture &f) {
+        CHECK(f.run(u"tabaiba 40") && f.flow.brightness() == 40);
+        CHECK(f.line(1) == "Ahorro automatico no disponible");
+        CHECK(f.run(u"tabaiba 9") && f.shell().output() == ShellOutput::error && f.flow.brightness() == 40);
+        return true;
+    }, "tabaiba"},
+    {"tajinaste", [](Fixture &f) {
+        CHECK(f.run(u"tajinaste") && f.line() == "Tema: basalto");
+        CHECK(f.run(u"tajinaste laurisilva") && f.flow.appearance().theme == Theme::laurisilva);
+        CHECK(f.run(u"tajinaste color prompt ceniza") && f.flow.appearance().source(Tone::prompt) == 5);
+        CHECK(f.run(u"tajinaste arte peren") && f.shell().output() == ShellOutput::welcome);
+        CHECK(f.flow.appearance().welcome == WelcomeChoice::peren);
+        CHECK(f.run(u"tajinaste guardar") && f.line() == "Preferencias no disponibles");
+        CHECK(f.run(u"tajinaste borrar") && f.line() == "Preferencias no disponibles");
+        return true;
+    }, "tajinaste"},
+    {"gofio", [](Fixture &f) {
+        CHECK(f.run(u"gofio") && f.line() == "Gofio: combustible de Peren.");
+        CHECK(f.run(u"gofio x") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "gofio"},
+    {"chacho", [](Fixture &f) {
+        CHECK(f.run(u"chacho") && f.line() == "Chacho, que bueno verte.");
+        CHECK(f.run(u"chacho x") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "chacho"},
+    {"alias", [](Fixture &f) {
+        CHECK(f.run(u"alias hogar pwd") && f.run(u"hogar") && f.line() == "/");
+        CHECK(f.run(u"alias hogar2 hogar") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"alias listar pwd") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"alias hogar reiniciar") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"hogar") && f.line() == "/");
+        return true;
+    }, "alias"},
+    {"unalias", [](Fixture &f) {
+        CHECK(f.run(u"alias hogar pwd") && f.run(u"unalias hogar") && f.line() == "Alias quitado");
+        CHECK(f.run(u"hogar") && f.shell().output() == ShellOutput::unknown);
+        CHECK(f.run(u"unalias hogar") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "quitaralias"},
+    {"set", [](Fixture &f) {
+        CHECK(f.run(u"set nombre \"hola canarias\"") && f.run(u"echo $nombre") && f.line() == "hola canarias");
+        CHECK(f.run(u"set nested $nombre") && f.run(u"echo $nested") && f.line() == "$nombre");
+        CHECK(f.run(u"set borrar si") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"set path /sd/readme.txt") && f.run(u"cat $path") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"echo \"$nested\"") && f.line() == "$nested");
+        return true;
+    }, "variable"},
+    {"unset", [](Fixture &f) {
+        CHECK(f.run(u"set nombre demo") && f.run(u"unset nombre") && f.line() == "Variable quitada");
+        CHECK(f.run(u"echo $nombre") && f.line() == "Variable no encontrada");
+        CHECK(f.run(u"unset nombre") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "quitarvar"},
 };
 } // namespace
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "basalt/appearance.hpp"
 #include "basalt/history_store.hpp"
 #include "basalt/network_diagnostics.hpp"
 #include "basalt/ssh_client.hpp"
@@ -20,9 +21,12 @@ struct SystemControls {
     std::int64_t (*utc_seconds)() noexcept = nullptr;
     const char *(*firmware_version)() noexcept = nullptr;
     void (*reboot)() noexcept = nullptr;
+    bool (*temperature_tenths)(int &) noexcept = nullptr;
+    ThemeStore *theme_store = nullptr;
+    Appearance appearance{};
 };
 
-enum class ShellOutput { welcome, cleared, listing, help, commands, unknown, text, error };
+enum class ShellOutput { welcome, mascot, cleared, listing, help, commands, unknown, text, error };
 
 class Shell {
   public:
@@ -58,6 +62,7 @@ class Shell {
     int first_visible() const noexcept { return first_visible_; }
     ShellOutput output() const noexcept { return output_; }
     const auto &lines() const noexcept { return lines_; }
+    const Appearance &appearance() const noexcept;
     const char *cwd() const noexcept { return cwd_.data(); }
     bool paging() const noexcept { return utility_more_ || interface_page_ || (paging_ && (!catalogue() || !length_)); }
     void cancel_page() noexcept;
@@ -141,6 +146,11 @@ class Shell {
     void show_catalogue(std::size_t first) noexcept;
     void next_utility_page() noexcept;
     bool execute_utility(std::string_view verb, std::string_view args) noexcept;
+    bool execute_identity(std::string_view verb, std::string_view args) noexcept;
+    bool theme_command(std::string_view args) noexcept;
+    bool local_command(std::string_view verb, std::string_view args) noexcept;
+    const char* local_alias(std::string_view word) const noexcept;
+    const char* local_value(std::string_view word) const noexcept;
     void execute(std::string_view verb, std::string_view args, std::string_view source) noexcept;
     using Input = std::array<char, capacity + 1>;
     int word_boundary(bool right) const noexcept;
@@ -186,6 +196,11 @@ class Shell {
     bool remove_dir_ = false;
     std::uint64_t next_offset_ = 0;
     bool paging_ = false, hex_page_ = false, power_pending_ = false;
+    static constexpr unsigned local_name = 12, local_value_limit = 24;
+    struct AliasSlot { std::array<char, local_name + 1> name{}; const char *target = nullptr; };
+    struct VarSlot { std::array<char, local_name + 1> name{}; std::array<char, local_value_limit + 1> value{}; };
+    std::array<AliasSlot, 6> aliases_{};
+    std::array<VarSlot, 4> variables_{};
     ShellSearch search_{};
     ShellTools tools_{};
     ShellTools::Row utility_next_{};

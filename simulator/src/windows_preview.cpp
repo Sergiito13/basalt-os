@@ -2,6 +2,7 @@
 #include "sim_card.hpp"
 #include "windows_credential.hpp"
 #include "windows_history.hpp"
+#include "windows_theme.hpp"
 #include "windows_network.hpp"
 #include "windows_ssh.hpp"
 
@@ -88,6 +89,7 @@ std::optional<LockKey> lock_key(WPARAM key, bool control) noexcept {
 class Preview {
   public:
     explicit Preview(WelcomeArt art) : art_(art) {
+        flow_.set_theme_store(&theme_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
         flow_.set_monitor_probe(ResourceMonitor::Source::windows,
@@ -473,6 +475,7 @@ class Preview {
     WindowsSshClient ssh_;
     WindowsHistoryStore history_{path_.empty() ? std::filesystem::path{} :
                                  path_.parent_path() / L"preview-history.bin"};
+    WindowsThemeStore theme_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
     LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_, &history_};
     TerminalView painted_terminal_view_ = TerminalView::live;
     LockInput chosen_;

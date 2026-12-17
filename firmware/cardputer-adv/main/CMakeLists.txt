@@ -1,6 +1,6 @@
 set(core "../../../core/src")
 set(ui "../../../ui")
-set(sources main.cpp sd_card.cpp "${core}/card.cpp" "${core}/shell.cpp" "${core}/shell_search.cpp" "${core}/shell_tools.cpp" "${core}/system_identity.cpp")
+set(sources main.cpp sd_card.cpp "${core}/card.cpp" "${core}/shell.cpp" "${core}/shell_search.cpp" "${core}/shell_tools.cpp" "${core}/system_identity.cpp" "${core}/appearance.cpp")
 if(NOT CONFIG_BASALT_SD_SMOKE)
     if(CONFIG_BASALT_BATTERY_MV)
         list(APPEND sources battery.cpp)

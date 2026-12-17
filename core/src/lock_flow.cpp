@@ -76,6 +76,10 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
         const auto mv = system_.battery_mv();
         if (mv > 0) sample.battery_mv = mv;
     }
+    if (system_.temperature_tenths) {
+        int value{};
+        if (system_.temperature_tenths(value)) sample.temperature_tenths = value;
+    }
     if (system_.firmware_version) {
         if (const auto *version = system_.firmware_version()) sample.firmware = version;
     } else sample.firmware = system_identity().version;

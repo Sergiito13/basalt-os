@@ -51,6 +51,7 @@ inline PanelAction handle_panel(LockOverlay &panel, PanelKey key) noexcept {
 inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide) noexcept {
     UiState state;
     state.welcome_art = art;
+    state.appearance = &flow.appearance();
     switch (flow.screen()) {
     case LockScreen::terminal:
         state.screen = Screen::terminal;

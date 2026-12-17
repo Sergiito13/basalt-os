@@ -458,3 +458,109 @@ En Linux Release, 100 000 muestras sintéticas por tanda (tres tandas)
 dieron 0,43–0,53 µs por actualización y 0 asignaciones C++ medidas.
 No incluye latencia del ADC, microSD ni LCD reales. No se conectó ni
 flasheó hardware; queda por validar físicamente.
+
+Integración F6: [PR #17](https://github.com/Sergiito13/basalt-os/pull/17).
+Head publicado `954f650`, merge `d9d52ba` a `develop` y CI 7/7.
+
+## Fase 7: identidad canaria y personalización
+
+| Nombre | Función |
+| --- | --- |
+| `peren` | Mascota ASCII, reutiliza el arte de bienvenida |
+| `teide` | Alias existente de `sysinfo`; conserva su salida |
+| `basalto` | Alias de `version` |
+| `magma` | Temperatura interna si hay fuente; no disponible en las configuraciones actuales |
+| `caldera` | Alias del monitor F6 (`monitor/recursos`) |
+| `aliseo` | Consulta local de interfaces, sin paquetes, conexiones, cambios o nuevo diagnóstico |
+| `tabaiba [10-100]` | Reutiliza el control de brillo; no ofrece ahorro automático real |
+| `tajinaste` | Paletas, colores, bienvenida y preferencias |
+| `gofio` / `chacho` | Detalle de Peren y saludo canario |
+
+Basalto es negro y naranja de fábrica; Teide rojo cálido, Aliseo azul,
+Laurisilva verde, Tajinaste violeta y Ceniza gris. Se conservan el fondo
+negro, el render nativo y el redibujado del cursor. `tajinaste TEMA`
+selecciona la paleta e inicia los roles con sus colores de base.
+`tajinaste color ROL TEMA` permite cambiar el rol `prompt`, `texto`,
+`resultado`, `error` o `ascii`; `base` quita solo esa personalización.
+`tajinaste arte teide` / `tajinaste arte peren` elige la bienvenida y la
+muestra al instante. `tajinaste restaurar` recupera Basalto en RAM.
+
+`tajinaste guardar`, `cargar` y `borrar` actúan solo explícitamente.
+En Windows el proveedor usa `preview-appearance.bin`, independiente del
+PIN y del historial. El registro de 25 B solo codifica IDs de paleta,
+roles y figura, con firma, versión y checksum para detectar corrupción.
+La escritura es atómica y una carga inválida no cambia el perfil activo.
+Cada arranque comienza en Basalto; se carga el fichero al pedirlo.
+Cardputer no tiene proveedor de ajustes: solo RAM, sin escrituras
+nuevas en flash ni en microSD.
+
+Hasta seis alias: `alias nombre comando` y `unalias/quitaralias nombre`.
+Solo llaman a un comando interno de la lista de lectura, sin encadenar,
+invocar otro alias, almacenar argumentos o participar en pipes. Hasta
+cuatro variables de 24 B: `set/variable nombre valor` y
+`unset/quitarvar nombre`; el nombre tiene 1–12 letras minúsculas,
+dígitos o guion bajo, empezando por letra. `echo $nombre` muestra el valor
+literal; las comillas mantienen el texto sin expandir. Nada expande
+dentro de rutas, comandos, tuberías ni confirmaciones, ni se reinterpreta
+la salida. Los nombres incorporados y de confirmación están reservados.
+Las definiciones de variable se redactan en la consulta del historial
+y no son persistentes; la salida mostrada se comporta como el resto del
+scrollback volátil. Variables y alias se vacían al salir/bloquear.
+
+### Validación
+
+- Base `d9d52ba`: Windows 74/74 y Linux 70/70 en Debug y Release.
+  F7: Windows 89/89 (incluido proveedor real aislado) y Linux 84/84
+  en ambas configuraciones; ASan/UBSan 9/9 (sin LeakSanitizer en el
+  sandbox). Se comprobaron los seis temas y el contraste de los cinco
+  roles sobre negro tras cuantizar a RGB565.
+- Dieciséis imágenes de fábrica coinciden píxel a píxel con la base
+  (Teide/Peren, teclas de Windows/ADV, SD montada/no montada y cursor
+  visible/oculto). Hay capturas nativas 240×135 del tema Laurisilva
+  con las dos bienvenidas y el editor, generadas por el renderer real
+  con datos de simulación.
+- ESP-IDF 5.5.4 compiló las tres variantes ESP32-S3. La referencia F6
+  es el mismo código previamente medido; no se conectó ni grabó
+  un dispositivo.
+
+| Variante | Binario base → F7 | BSS base → F7 | App libre |
+| --- | ---: | ---: | ---: |
+| Interactive | 520 672 → 532 768 B | 13 104 → 13 392 B | 49 % |
+| SD smoke | 317 936 → 317 936 B | 2 904 → 2 904 B | 70 % |
+| Diagnostics | 534 960 → 547 024 B | 13 184 → 13 472 B | 48 % |
+
+`.dram0.data` e `.iram0.text` no crecen. En Xtensa
+`sizeof(Shell)` pasa de 5 680 a 5 952 B, `LockFlow` de 10 040 a
+10 328 B y `Appearance` ocupa 7 B. `-Os -fstack-usage`: marcos
+individuales de `Shell::reset` 64 → 64 B, `submit` 272 → 288 B,
+control de alias/variables 112 B, control de tema 128 B. No hay
+dependencias ni bitmaps nuevos. En Linux Release, tres tandas de
+5 000 cuadros registraron medianas de 21,15 µs (base), 20,36 µs
+(Basalto) y 20,71 µs (Laurisilva), sin asignaciones C++ observadas.
+Hay variación entre tandas; no se extrapola a LCD ni al ESP32-S3.
+
+### Resumen de las siete fases
+
+| Fase | Windows | Linux | Firmware interactivo / diagnóstico |
+| --- | ---: | ---: | ---: |
+| 1 · Scrollback | 52 | 49 | 462 864 / 477 088 B |
+| 2 · Autocompletado | 53 | 50 | 466 768 / 480 912 B |
+| 3 · Historial | 55 | 51 | 473 584 / 487 648 B |
+| 4 · Utilidades | 71 | 67 | 503 712 / 517 904 B |
+| 5 · Editor | 72 | 68 | 514 480 / 528 704 B |
+| 6 · Monitor | 74 | 70 | 520 672 / 534 960 B |
+| 7 · Identidad | 89 | 84 | 532 768 / 547 024 B |
+
+Los recuentos se refieren a cada configuración Debug y Release.
+El binario de prueba microSD quedó en 317 936 B en las siete fases.
+La base previa a F1 tenía 459 520 B en Interactive y 473 744 B en
+Diagnostics. La F7 queda preparada en `feature/shell-canarian-identity`
+para revisión, CI oficial y merge según el protocolo.
+
+Validación física pendiente: pantalla y teclado a 240×135, latencia y
+consumo por modo, comportamiento y rendimiento de los medios reales
+(inserción/retirada de microSD, lectura sin alterar su contenido),
+mediciones auténticas de voltaje y márgenes de pila/heap, y arranque
+y recuperación de fábrica bajo autorización. La simulación y el binario
+compilado no prueban estos valores. No se conectó ni flasheó ningún
+dispositivo en esta fase y `main` no se modifica.

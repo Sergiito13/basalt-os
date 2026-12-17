@@ -156,10 +156,13 @@ int main() {
     CHECK(flow.press(LockKey::backspace) && flow.press(LockKey::down));
     CHECK(std::string_view(shell.input()) == "z" && !flow.press(LockKey::down));
     CHECK(flow.press(LockKey::clear));
-    for (char16_t ch = u'a'; ch <= u'j'; ++ch) CHECK(flow.type(ch) && flow.press(LockKey::enter));
-    for (int i = 0; i < Shell::history_limit; ++i) {
-        CHECK(flow.press(LockKey::up) && shell.length() == 1 && shell.input()[0] == 'j' - i);
+    for (char16_t ch = u'a'; ch <= u't'; ++ch) {
+        std::u16string cmd = u"pwd ";
+        cmd += ch;
+        CHECK(run(cmd));
     }
+    for (int i = 0; i < Shell::history_limit; ++i)
+        CHECK(flow.press(LockKey::up) && shell.length() == 5 && shell.input()[4] == 't' - i);
     CHECK(!flow.press(LockKey::up));
     for (int i = 0; i < Shell::history_limit; ++i) CHECK(flow.press(LockKey::down));
     CHECK(!shell.length() && !flow.press(LockKey::down));

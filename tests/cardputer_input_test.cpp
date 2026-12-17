@@ -65,6 +65,23 @@ int main() {
         CHECK(keyboard.apply(128 + scrolling[i], sink) && sink.key == scrolling_keys[i]);
         CHECK(keyboard.repeat(400, sink) == (i < 2));
     }
+    sink.current = LockScreen::terminal;
+    const unsigned shifted_edit[] = {57, 54, 58, 64, 65};
+    const LockKey edit_keys[] = {LockKey::line_home, LockKey::word_left,
+                                LockKey::line_end, LockKey::word_right, LockKey::erase_word_right};
+    for (unsigned i = 0; i < 5; ++i) {
+        keyboard.reset();
+        keyboard.apply(131, sink); // Fn
+        keyboard.apply(135, sink); // Shift
+        CHECK(keyboard.apply(128 + shifted_edit[i], sink) && sink.key == edit_keys[i]);
+    }
+    keyboard.reset();
+    keyboard.apply(131, sink);
+    CHECK(keyboard.apply(150, sink) && sink.key == LockKey::history_search); // Fn+R
+    keyboard.reset();
+    keyboard.apply(131, sink);
+    CHECK(keyboard.apply(193, sink) && sink.key == LockKey::erase_word_left); // Fn+Backspace
+    sink.current = LockScreen::menu;
     Bus overflow{9, 10};
     for (auto &event : overflow.events) event = 134;
     CHECK(drain(overflow, keyboard, sink) == Poll::lost && overflow.reads == 10 && overflow.ack == 9);
@@ -232,5 +249,11 @@ int main() {
     waits = 0;
     CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
     CHECK(!unsafe && !busy && end == 116 && waits == 1);
+    CHECK(terminal.history_search() && terminal.history_search_active());
+    CHECK(terminal_layout::prompt_top(terminal) == 42);
+    rows = end = 42;
+    waits = 0;
+    CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 50 && waits == 1);
     return 0;
 }

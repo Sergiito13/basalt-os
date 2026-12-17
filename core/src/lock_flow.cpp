@@ -123,17 +123,33 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         switch (key) {
         case LockKey::output_older: {
-            const bool dismissed = shell_.dismiss_suggestions();
+            const bool search = shell_.cancel_history_search();
+            const bool dismissed = shell_.dismiss_suggestions() || search;
             return shell_.scroll_output(true) || dismissed;
         }
         case LockKey::output_newer: {
-            const bool dismissed = shell_.dismiss_suggestions();
+            const bool search = shell_.cancel_history_search();
+            const bool dismissed = shell_.dismiss_suggestions() || search;
             return shell_.scroll_output(false) || dismissed;
         }
         case LockKey::output_latest: {
-            const bool dismissed = shell_.dismiss_suggestions();
+            const bool search = shell_.cancel_history_search();
+            const bool dismissed = shell_.dismiss_suggestions() || search;
             return shell_.follow_output() || dismissed;
         }
+        case LockKey::line_home: return shell_.move_boundary(false);
+        case LockKey::line_end:
+            if (shell_.viewing_output()) {
+                shell_.cancel_history_search();
+                shell_.dismiss_suggestions();
+                return shell_.follow_output();
+            }
+            return shell_.move_boundary(true);
+        case LockKey::word_left: return shell_.move_word(false);
+        case LockKey::word_right: return shell_.move_word(true);
+        case LockKey::erase_word_left: return shell_.erase_word(false);
+        case LockKey::erase_word_right: return shell_.erase_word(true);
+        case LockKey::history_search: return shell_.history_search();
         case LockKey::up: return shell_.move_suggestion(false) || shell_.recall(true);
         case LockKey::down: return shell_.move_suggestion(true) || shell_.recall(false);
         case LockKey::left: return shell_.move(false);
@@ -168,7 +184,7 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         }
         case LockKey::escape:
-            if (shell_.dismiss_suggestions()) return true;
+            if (shell_.cancel_history_search() || shell_.dismiss_suggestions()) return true;
             if (shell_.follow_output()) return true;
             if (shell_.ping_pending()) {
                 shell_.cancel_ping();
@@ -235,6 +251,13 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockKey::output_older:
     case LockKey::output_newer:
     case LockKey::output_latest:
+    case LockKey::line_home:
+    case LockKey::line_end:
+    case LockKey::word_left:
+    case LockKey::word_right:
+    case LockKey::erase_word_left:
+    case LockKey::erase_word_right:
+    case LockKey::history_search:
         break;
     }
     return previous != selection_;

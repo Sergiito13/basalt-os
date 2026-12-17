@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "basalt/history_store.hpp"
 #include "basalt/network_diagnostics.hpp"
 #include "basalt/ssh_client.hpp"
 #include "basalt/shell_search.hpp"
@@ -20,15 +21,16 @@ enum class ShellOutput { welcome, cleared, listing, help, commands, unknown, tex
 
 class Shell {
   public:
-    static constexpr int capacity = 56, visible_input = 32, history_limit = 8, rows = 6, columns = 34;
+    static constexpr int capacity = 56, visible_input = 32, history_limit = 16, rows = 6, columns = 34;
     enum class Icon { none, file, directory };
     struct Line {
         std::array<char, columns + 1> value{};
         Icon icon = Icon::none;
     };
     constexpr Shell(Card card = {}, SystemControls *system = nullptr,
-                    NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr) noexcept
-        : card_(card), system_(system), network_(network), ssh_(ssh) {}
+                    NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr,
+                    HistoryStore *history_store = nullptr) noexcept
+        : card_(card), system_(system), network_(network), ssh_(ssh), history_store_(history_store) {}
 
     static constexpr int scrollback_limit = 48, scrollback_visible = 8;
     enum class HistoryInk : unsigned char { output, command, error };
@@ -74,6 +76,21 @@ class Shell {
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
+    bool move_boundary(bool end) noexcept;
+    bool move_word(bool right) noexcept;
+    bool erase_word(bool right) noexcept;
+
+    static constexpr int history_query_limit = 32;
+    bool history_search(bool older = true) noexcept;
+    bool cancel_history_search() noexcept;
+    bool accept_history_search() noexcept;
+    bool history_search_active() const noexcept { return history_search_active_; }
+    const char* history_query() const noexcept { return history_query_.data(); }
+    const char* history_match() const noexcept;
+    int history_size() const noexcept { return count_; }
+    bool history_enabled() const noexcept { return history_enabled_; }
+    bool history_persistent() const noexcept { return history_persistent_; }
+
     static constexpr int suggestion_limit = 4;
     static constexpr unsigned suggestion_scan_limit = 256;
     int suggestion_count() const noexcept { return suggestion_count_; }
@@ -115,6 +132,15 @@ class Shell {
     void show_catalogue(std::size_t first) noexcept;
     void execute(std::string_view verb, std::string_view args, std::string_view source) noexcept;
     using Input = std::array<char, capacity + 1>;
+    int word_boundary(bool right) const noexcept;
+    const Input& history_at(int offset) const noexcept;
+    void wipe_history() noexcept;
+    void remember(std::string_view) noexcept;
+    void refresh_history_match(bool newest, bool older) noexcept;
+    void record_persistent(std::string_view) noexcept;
+    void enable_persistence() noexcept;
+    bool erase_persistence() noexcept;
+    bool history_control(std::string_view) noexcept;
     Input input_{}, submitted_{}, draft_{};
     std::array<Input, suggestion_limit> suggestions_{};
     unsigned char suggestion_count_ = 0, suggestion_selected_ = 0, suggestion_common_ = 0;
@@ -122,7 +148,7 @@ class Shell {
     bool suggestion_more_ = false;
     std::array<Input, history_limit> history_{};
     int length_ = 0, cursor_ = 0, first_visible_ = 0, draft_cursor_ = 0;
-    int count_ = 0, offset_ = 0;
+    int count_ = 0, offset_ = 0, history_next_ = 0;
     ShellOutput output_ = ShellOutput::welcome;
     std::array<Line, rows> lines_{};
     std::array<VisualLine, scrollback_limit> scrollback_{};
@@ -132,6 +158,13 @@ class Shell {
     SystemControls *system_;
     NetworkDiagnostics *network_;
     SshClient *ssh_;
+
+    HistoryStore *history_store_;
+    std::array<char, history_query_limit + 1> history_query_{};
+    std::array<std::uint8_t, HistoryStore::slots> history_ids_{};
+    unsigned char history_query_size_ = 0, history_match_ = 0, history_id_count_ = 0;
+    bool history_search_active_ = false, history_enabled_ = true;
+    bool history_persistent_ = false, history_io_error_ = false;
     bool ssh_active_ = false;
     bool ping_pending_ = false, interface_page_ = false;
     std::size_t interface_offset_ = 0;

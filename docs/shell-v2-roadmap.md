@@ -144,5 +144,92 @@ mantuvo en 48 B. Son marcos estáticos, no picos de pila. En Linux Release,
 de 211,5 ms (tres series), sin llamadas observadas a `operator new`.
 No es una medida del tiempo de la microSD física.
 
-Commit propuesto: `feat(shell): improve bilingual command and path completion`.
-El enlace de integración y el estado de CI se registran con el PR.
+Integración F2: [PR #13](https://github.com/Sergiito13/basalt-os/pull/13).
+Commit publicado `ed5f2eb`, merge `041f7da` a `develop` y CI 7/7.
+
+## Fase 3: historial y edición de línea
+
+El anillo recuerda hasta 16 comandos de la sesión, sin desplazar sus
+entradas y sin repetir duplicados consecutivos. Arriba/abajo recupera el
+borrador y la posición del cursor al volver al extremo más reciente.
+La búsqueda inversa literal opera sobre los 16 registros; acepta o cancela
+la vista sin ejecutar el comando. Su consulta es temporal (máximo 32 bytes).
+
+| Acción | Windows | Cardputer ADV |
+| --- | --- | --- |
+| Buscar/ciclar coincidencia anterior | Ctrl+R | Fn+R |
+| Elegir coincidencia / cancelar búsqueda | Enter / Esc | Enter / Fn+tecla Esc |
+| Inicio / fin de línea | Inicio / Fin | Fn+Mayús+arriba/abajo |
+| Palabra anterior / siguiente | Ctrl+izquierda/derecha | Fn+Mayús+izquierda/derecha |
+| Borrar palabra a la izquierda / derecha | Ctrl+Retroceso/Supr | Fn+Retroceso/Fn+Mayús+Retroceso |
+
+Moverse por palabras usa espacios como separadores y no cambia cómo se
+interpretan comillas ni rutas. Fin vuelve primero al resultado actual si el
+usuario está consultando scrollback, respetando cursor y borrador; ya en vivo
+alcanza el fin de línea. Fn+6 y la paginación no cambian. F2 conserva su
+selector: Ctrl+R lo cierra y abre una vista de búsqueda diferente.
+En Windows, los cambios de vista invalidan el panel entero cuando procede;
+el cursor sigue redibujando solo ocho filas, también en la vista de búsqueda.
+
+### Controles y alcance de privacidad
+
+- `history on/off/clear` o `historial activar/desactivar/borrar`: activa la
+  recuperación, la desactiva y borra, o borra manualmente el historial. Borrar
+  y desactivar vacían también el scrollback anterior. Sin recuperación
+  activa, el scrollback conserva la salida de terminal, no el comando.
+- No se incluyen en el historial RAM los comandos desconocidos, `ssh`,
+  notas, búsquedas con patrones libres ni argumentos con indicios de
+  credenciales. Estos últimos se muestran redactados; la salida que un
+  comando muestra en pantalla sigue formando parte del scrollback volátil.
+  La entrada del bloqueo y de la consola SSH externa no se capturan.
+- `history save/no-save/clear-saved` o `historial guardar/no-guardar/borrar-guardado`:
+  ofrece persistencia opt-in en la vista previa Windows. Está apagada por
+  defecto y debe activarse explícitamente al abrir una nueva sesión, incluso
+  después de salir o bloquear. Guarda en una nueva ruta local
+  `%LOCALAPPDATA%/BasaltOS/preview-history.bin`, distinta del archivo de
+  credenciales. Solo interactúa con el archivo tras activar el guardado o
+  pedir un borrado explícito.
+- El registro dura 25 bytes: firma, versión, cantidad, 16 identificadores
+  y una suma de comprobación contra corrupción accidental. Los únicos
+  comandos persistibles son `pwd/ruta`, `ls/listar`, `status/estado`,
+  `sysinfo/teide`, `df/espacio` y `help/ayuda`, exactos y sin argumentos ni
+  espacios añadidos. No se guarda texto, argumentos, rutas, salida ni
+  consultas de búsqueda. Un archivo corrupto no activa el guardado.
+- El proveedor Windows escribe en un temporal exclusivo del mismo directorio
+  y reemplaza el registro anterior solo tras completar y vaciar la escritura.
+  No escribe si el último identificador no cambió. Si falla el borrado, se
+  informa del fallo y no se mantiene activo el guardado. Linux valida el
+  proveedor simulado; Cardputer no tiene proveedor y no escribe ningún
+  historial en flash ni en microSD. No se cambian autenticación ni SSH.
+
+### Validación
+
+- Base `041f7da`: Windows 53/53 Debug y Release.
+- F3: Windows 55/55 Debug y Release, incluida la prueba del archivo local
+  de prueba (no el perfil de un usuario), preservación de borrador, búsqueda,
+  renderizado, teclas y exclusión de datos sensibles.
+
+- Linux: base 50/50 y F3 51/51 en Debug y Release. Se comprobó el
+  `basalt_simulator` y la captura 240×135 del renderer compartido con un
+  flujo de sesión real simulado: apertura, comandos, búsqueda y selección.
+  La vista Windows incluye además un proveedor de archivos local real.
+- ESP-IDF 5.5.4, ESP32-S3: build y comprobación de configuración de las
+  tres variantes, sin conectar ni grabar un dispositivo. La base reutiliza
+  las mediciones del mismo código compilado en F2.
+
+| Variante | Binario base → F3 | BSS base → F3 | App libre |
+| --- | ---: | ---: | ---: |
+| Interactive | 466 768 → 473 584 B | 7 848 → 8 368 B | 55 % |
+| SD smoke | 317 936 → 317 936 B | 2 904 → 2 904 B | 70 % |
+| Diagnostics | 480 912 → 487 648 B | 7 928 → 8 448 B | 53 % |
+
+En las tres variantes, `.dram0.data` e `.iram0.text` no crecen.
+`sizeof(Shell)`: 3 576 → 4 104 B en el host, 3 448 → 3 968 B en Xtensa;
+en Xtensa `LockFlow` pasa de 4 784 a 5 304 B. El compilador Xtensa, con
+`-Os -fstack-usage`, reporta marcos estáticos de 48 → 64 B para el
+reinicio de Shell y 176 → 272 B para `submit`; el manejador de teclas
+sigue en 48 B. Son marcos individuales, no el máximo de toda la tarea.
+Una prueba Linux Release con 16 registros y 100 000 ciclos
+de búsqueda sin coincidencia registró 0 asignaciones C++ y 0,38–0,43 µs
+por ciclo en tres repeticiones. No es una medición en hardware.
+Quedan pendientes pantalla, teclado, consumo y microSD físicos.

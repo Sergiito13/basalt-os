@@ -1,6 +1,7 @@
 #include "preview_state.hpp"
 #include "sim_card.hpp"
 #include "windows_credential.hpp"
+#include "windows_history.hpp"
 #include "windows_network.hpp"
 #include "windows_ssh.hpp"
 
@@ -24,7 +25,7 @@ constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
 
-std::optional<LockKey> lock_key(WPARAM key) noexcept {
+std::optional<LockKey> lock_key(WPARAM key, bool control) noexcept {
     switch (key) {
     case VK_F1: return LockKey::help;
     case VK_F2: return LockKey::commands;
@@ -32,17 +33,20 @@ std::optional<LockKey> lock_key(WPARAM key) noexcept {
     case VK_TAB: return LockKey::tab;
     case VK_PRIOR: return LockKey::output_older;
     case VK_NEXT: return LockKey::output_newer;
-    case VK_END: return LockKey::output_latest;
+    case VK_HOME: return LockKey::line_home;
+    case VK_END: return LockKey::line_end;
+    case VK_DELETE: return control ? std::optional<LockKey>{LockKey::erase_word_right} : std::nullopt;
+    case 'R': return control ? std::optional<LockKey>{LockKey::history_search} : std::nullopt;
     case VK_BACK:
-        return LockKey::backspace;
+        return control ? LockKey::erase_word_left : LockKey::backspace;
     case VK_RETURN:
         return LockKey::enter;
     case VK_ESCAPE:
         return LockKey::escape;
     case VK_LEFT:
-        return LockKey::left;
+        return control ? LockKey::word_left : LockKey::left;
     case VK_RIGHT:
-        return LockKey::right;
+        return control ? LockKey::word_right : LockKey::right;
     case VK_UP:
         return LockKey::up;
     case VK_DOWN:
@@ -223,9 +227,14 @@ class Preview {
         } else if (state.screen == Screen::files || state.screen == Screen::editor) {
             invalidate(window, 4, 15, 236, 119);
         } else if (state.screen == Screen::terminal) {
-            const int top = terminal_layout::prompt_top(*state.terminal);
-            // Edits only repaint the prompt; commands can also change the Esc hint.
-            invalidate(window, 8, editing ? top : 14, 236, editing ? top + 8 : screen_height);
+            const auto view = terminal_view(*state.terminal);
+            if (painted_terminal_view_ != view) {
+                InvalidateRect(window, nullptr, FALSE);
+            } else {
+                const int top = terminal_layout::prompt_top(*state.terminal);
+                const bool prompt_only = terminal_prompt_only(editing, painted_terminal_view_, view);
+                invalidate(window, 4, prompt_only ? top : 14, 236, prompt_only ? top + 8 : screen_height);
+            }
         } else if (state.screen == Screen::lock) {
             const auto &prior = *painted_state_;
             if (prior.overlay != state.overlay) {
@@ -248,6 +257,7 @@ class Preview {
                 invalidate(window, menu_layout::card(state.selection - first));
             }
         }
+        if (state.terminal) painted_terminal_view_ = terminal_view(*state.terminal);
         painted_state_ = state;
     }
 
@@ -299,7 +309,8 @@ class Preview {
             refresh(window);
             return;
         }
-        if (const auto action = lock_key(key); action && flow_.press(*action)) {
+        const bool control = flow_.screen() == LockScreen::terminal && (GetKeyState(VK_CONTROL) & 0x8000);
+        if (const auto action = lock_key(key, control); action && flow_.press(*action)) {
             if (flow_.screen() == LockScreen::powered_off) {
                 DestroyWindow(window);
                 return;
@@ -387,7 +398,10 @@ class Preview {
     SimCard card_;
     WindowsNetwork network_;
     WindowsSshClient ssh_;
-    LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_};
+    WindowsHistoryStore history_{path_.empty() ? std::filesystem::path{} :
+                                 path_.parent_path() / L"preview-history.bin"};
+    LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_, &history_};
+    TerminalView painted_terminal_view_ = TerminalView::live;
     LockInput chosen_;
     LockInput confirmation_;
     Setup setup_ = Setup::none;

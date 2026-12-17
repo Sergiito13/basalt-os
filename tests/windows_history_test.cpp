@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
+#include <string>
 #include <string_view>
 
 using namespace basalt;

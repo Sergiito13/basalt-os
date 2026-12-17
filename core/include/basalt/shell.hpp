@@ -29,6 +29,21 @@ class Shell {
     constexpr Shell(Card card = {}, SystemControls *system = nullptr,
                     NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr) noexcept
         : card_(card), system_(system), network_(network), ssh_(ssh) {}
+
+    static constexpr int scrollback_limit = 48, scrollback_visible = 8;
+    enum class HistoryInk : unsigned char { output, command, error };
+    struct VisualLine {
+        std::array<char, columns + 1> value{};
+        HistoryInk ink = HistoryInk::output;
+    };
+    static_assert(sizeof(VisualLine) == columns + 2);
+    bool scroll_output(bool older) noexcept;
+    bool follow_output() noexcept;
+    bool viewing_output() const noexcept { return scroll_offset_ != 0; }
+    int scrollback_size() const noexcept { return scroll_count_; }
+    int scrollback_first() const noexcept;
+    int scrollback_end() const noexcept { return scroll_count_ - scroll_offset_ + (viewing_output() ? 1 : 0); }
+    const VisualLine* scrollback_line(int index) const noexcept;
     const char *input() const noexcept { return input_.data(); }
     const char *submitted() const noexcept { return submitted_.data(); }
     int length() const noexcept { return length_; }
@@ -59,17 +74,8 @@ class Shell {
     bool move(bool right) noexcept;
     bool complete() noexcept;
 
-    void reset() noexcept { *this = Shell{card_, system_, network_, ssh_}; }
-
-    void show(ShellOutput output) noexcept {
-        paging_ = power_pending_ = ping_pending_ = interface_page_ = false;
-        search_.cancel();
-        remove_path_ = {};
-        submitted_ = {};
-        lines_ = {};
-        output_ = output;
-        if (catalogue()) show_catalogue(0);
-    }
+    void reset() noexcept;
+    void show(ShellOutput output) noexcept;
 
     void clear() noexcept;
     bool recall(bool older) noexcept;
@@ -78,6 +84,10 @@ class Shell {
 
   private:
     void follow_cursor() noexcept;
+    void archive_output() noexcept;
+    void archive_command(std::string_view) noexcept;
+    void record_line(std::string_view, HistoryInk) noexcept;
+    void reset_input_and_output() noexcept;
     void print(std::string_view text) noexcept;
     void fail(Card::Error error) noexcept;
     void search_page() noexcept;
@@ -97,6 +107,9 @@ class Shell {
     int count_ = 0, offset_ = 0;
     ShellOutput output_ = ShellOutput::welcome;
     std::array<Line, rows> lines_{};
+    std::array<VisualLine, scrollback_limit> scrollback_{};
+    unsigned char scroll_next_ = 0, scroll_count_ = 0, scroll_offset_ = 0;
+    bool recorded_command_ = false;
     Card card_;
     SystemControls *system_;
     NetworkDiagnostics *network_;

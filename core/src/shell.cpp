@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <new>
 
 namespace basalt {
 namespace {
@@ -299,10 +300,102 @@ bool Shell::complete() noexcept {
     return true;
 }
 
-void Shell::clear() noexcept {
+
+void Shell::reset() noexcept {
+    // Reconstruct in place: do not put another entire scrollback ring on the embedded stack.
+    const auto card = card_;
+    auto *system = system_;
+    auto *network = network_;
+    auto *ssh = ssh_;
+    this->~Shell();
+    ::new (this) Shell{card, system, network, ssh};
+}
+
+int Shell::scrollback_first() const noexcept {
+    const auto end = scrollback_end();
+    return end > scrollback_visible ? end - scrollback_visible : 0;
+}
+
+const Shell::VisualLine* Shell::scrollback_line(int index) const noexcept {
+    if (index < 0 || index >= scroll_count_) return nullptr;
+    return &scrollback_[(scroll_next_ + scrollback_limit - scroll_count_ + index) % scrollback_limit];
+}
+
+bool Shell::scroll_output(bool older) noexcept {
+    if (!scroll_count_ || confirming_remove() || confirming_poweroff() || ssh_active()) return false;
+    const auto before = scroll_offset_;
+    if (older) {
+        const int max_offset = std::max(1, scroll_count_ - scrollback_visible + 1);
+        scroll_offset_ = static_cast<unsigned char>(std::min(max_offset, before + 1));
+    } else if (before) {
+        --scroll_offset_;
+    }
+    return before != scroll_offset_;
+}
+
+bool Shell::follow_output() noexcept {
+    if (!scroll_offset_) return false;
+    scroll_offset_ = 0;
+    return true;
+}
+
+void Shell::record_line(std::string_view text, HistoryInk ink) noexcept {
+    auto &entry = scrollback_[scroll_next_];
+    const auto count = text.copy(entry.value.data(), columns);
+    entry.value[count] = 0;
+    entry.ink = ink;
+    scroll_next_ = static_cast<unsigned char>((scroll_next_ + 1) % scrollback_limit);
+    if (scroll_count_ < scrollback_limit) ++scroll_count_;
+}
+
+void Shell::archive_command(std::string_view command) noexcept {
+    std::array<char, columns + 1> line{'b','s','>',' '};
+    const auto count = command.copy(line.data() + 4, columns - 4);
+    record_line({line.data(), count + 4}, HistoryInk::command);
+    command.remove_prefix(count);
+    if (!command.empty()) record_line(command, HistoryInk::command);
+}
+
+void Shell::archive_output() noexcept {
+    if (output_ == ShellOutput::welcome || output_ == ShellOutput::cleared) return;
+    if (*submitted() && !recorded_command_) {
+        archive_command(submitted());
+        recorded_command_ = true;
+    }
+    if (output_ == ShellOutput::unknown) {
+        record_line("Comando desconocido.", HistoryInk::error);
+        return;
+    }
+    // Keep interior blank lines and real results, not the live Enter/Esc page prompt.
+    int end = paging_ || interface_page_ || searching() ? rows - 1 : rows;
+    while (end && !lines_[end - 1].value[0]) --end;
+    const auto ink = output_ == ShellOutput::error ? HistoryInk::error : HistoryInk::output;
+    for (int i = 0; i < end; ++i) record_line(lines_[i].value.data(), ink);
+}
+
+void Shell::show(ShellOutput output) noexcept {
+    if (output == ShellOutput::help || output == ShellOutput::commands) archive_output();
+    follow_output();
+    paging_ = power_pending_ = ping_pending_ = interface_page_ = false;
+    search_.cancel();
+    remove_path_ = {};
+    submitted_ = {};
+    recorded_command_ = false;
+    lines_ = {};
+    output_ = output;
+    if (catalogue()) show_catalogue(0);
+}
+
+void Shell::reset_input_and_output() noexcept {
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
     show(ShellOutput::cleared);
+}
+
+void Shell::clear() noexcept {
+    // Wipe only the visual transcript; recall belongs to independent command history.
+    scroll_next_ = scroll_count_ = scroll_offset_ = 0;
+    reset_input_and_output();
 }
 
 bool Shell::recall(bool older) noexcept {
@@ -318,10 +411,12 @@ bool Shell::recall(bool older) noexcept {
 }
 
 Shell::Result Shell::submit() noexcept {
+    if (follow_output() && !length_) return Result::redraw;
     if (!length_) {
-        if (searching()) { search_page(); return Result::redraw; }
-        if (interface_page_) { show_interfaces(interface_offset_); return Result::redraw; }
+        if (searching()) { if (!search_.counting()) archive_output(); search_page(); return Result::redraw; }
+        if (interface_page_) { archive_output(); show_interfaces(interface_offset_); return Result::redraw; }
         if (!paging_) return Result::unchanged;
+        archive_output();
         if (catalogue()) show_catalogue(next_offset_);
         else if (hex_page_) show_hex(page_path_, next_offset_);
         else show_file(page_path_, next_offset_, rows - 1, true);
@@ -357,6 +452,8 @@ Shell::Result Shell::submit() noexcept {
     if (verb == "exit" && args.empty()) return Result::exit;
     if (verb == "lock" && args.empty()) return Result::lock;
     if (verb == "open" && args == " archivos") {
+        archive_output();
+        archive_command(command);
         input_ = {};
         length_ = cursor_ = first_visible_ = offset_ = 0;
         show(ShellOutput::cleared);
@@ -364,6 +461,8 @@ Shell::Result Shell::submit() noexcept {
     }
     edit_path_ = {};
     if (!command.empty()) {
+        archive_output();
+        recorded_command_ = false;
         for (int i = history_limit - 1; i > 0; --i) history_[i] = history_[i - 1];
         history_[0] = input_;
         if (count_ < history_limit) ++count_;
@@ -485,13 +584,15 @@ void Shell::show_interfaces(std::size_t offset) noexcept {
 }
 
 void Shell::cancel_ping() noexcept {
-    clear();
+    archive_output();
+    reset_input_and_output();
     output_ = ShellOutput::text;
     print("Ping cancelado");
 }
 
 void Shell::cancel_page() noexcept {
-    clear();
+    archive_output();
+    reset_input_and_output();
     output_ = ShellOutput::text;
     print("Lectura cancelada");
 }
@@ -506,7 +607,8 @@ void Shell::cancel_remove() noexcept {
 }
 
 void Shell::cancel_poweroff() noexcept {
-    clear();
+    archive_output();
+    reset_input_and_output();
     output_ = ShellOutput::text;
     print("Apagado cancelado");
 }
@@ -678,7 +780,8 @@ void Shell::tail_file(const Card::Path &path, std::uint64_t size) noexcept {
 }
 
 void Shell::cancel_search() noexcept {
-    clear();
+    archive_output();
+    reset_input_and_output();
     output_ = ShellOutput::text;
     print("Busqueda cancelada");
 }

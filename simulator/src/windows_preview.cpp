@@ -30,6 +30,9 @@ std::optional<LockKey> lock_key(WPARAM key) noexcept {
     case VK_F2: return LockKey::commands;
     case VK_F3: return LockKey::clear;
     case VK_TAB: return LockKey::tab;
+    case VK_PRIOR: return LockKey::output_older;
+    case VK_NEXT: return LockKey::output_newer;
+    case VK_END: return LockKey::output_latest;
     case VK_BACK:
         return LockKey::backspace;
     case VK_RETURN:
@@ -220,7 +223,7 @@ class Preview {
         } else if (state.screen == Screen::files || state.screen == Screen::editor) {
             invalidate(window, 4, 15, 236, 119);
         } else if (state.screen == Screen::terminal) {
-            const int top = terminal_layout::prompt_top(state.terminal->output());
+            const int top = terminal_layout::prompt_top(*state.terminal);
             // Edits only repaint the prompt; commands can also change the Esc hint.
             invalidate(window, 8, editing ? top : 14, 236, editing ? top + 8 : screen_height);
         } else if (state.screen == Screen::lock) {

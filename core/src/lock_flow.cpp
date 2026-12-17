@@ -122,6 +122,9 @@ bool LockFlow::press(LockKey key) noexcept {
             return true;
         }
         switch (key) {
+        case LockKey::output_older: return shell_.scroll_output(true);
+        case LockKey::output_newer: return shell_.scroll_output(false);
+        case LockKey::output_latest: return shell_.follow_output();
         case LockKey::up: return shell_.recall(true);
         case LockKey::down: return shell_.recall(false);
         case LockKey::left: return shell_.move(false);
@@ -156,6 +159,7 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         }
         case LockKey::escape:
+            if (shell_.follow_output()) return true;
             if (shell_.ping_pending()) {
                 shell_.cancel_ping();
                 return true;
@@ -218,6 +222,9 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockKey::commands:
     case LockKey::clear:
     case LockKey::tab:
+    case LockKey::output_older:
+    case LockKey::output_newer:
+    case LockKey::output_latest:
         break;
     }
     return previous != selection_;

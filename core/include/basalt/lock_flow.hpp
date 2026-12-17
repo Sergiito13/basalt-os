@@ -31,7 +31,7 @@ class LockInput {
 };
 
 enum class LockScreen { lock, menu, unavailable, terminal, files, editor, powered_off };
-enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab };
+enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest };
 
 class LockFlow {
   public:

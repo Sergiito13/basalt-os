@@ -62,7 +62,7 @@ bool send_frame(Redraw redraw, const UiState &state, Render render, Submit submi
         bottom = lock_layout::cursor_bottom;
     } else if (redraw == Redraw::terminal_cursor) {
         if (!state.terminal) return false;
-        top = terminal_layout::prompt_top(state.terminal->output());
+        top = terminal_layout::prompt_top(*state.terminal);
         bottom = top + 8;
     }
     for (int y = top; y < bottom; y += strip_rows) {

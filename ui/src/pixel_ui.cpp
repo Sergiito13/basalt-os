@@ -630,7 +630,7 @@ void teide_welcome(const Row& row, const UiState& state) noexcept {
         R"(  __/###/    \#+::::#\)",
         R"(_/_____/______\_______\_)",
     };
-    constexpr int art_x = 6, art_y = 19, pitch = 6, line_height = 8, divider_x = 152;
+    static constexpr int art_x = 6, art_y = 19, pitch = 6, line_height = 8, divider_x = 152;
     static_assert([] {
         for (auto line : art)
             if (art_x + static_cast<int>(line.size()) * pitch > divider_x) return false;

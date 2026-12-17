@@ -300,3 +300,90 @@ paso de árbol 192 B. No es el pico de toda la tarea. En Linux se midieron
 tres repeticiones de 500 CRC32 sobre entradas sintéticas de 64 KiB:
 0,52–0,96 ms por archivo y 0 asignaciones C++ en ese recorrido. No es una
 medición de velocidad en la microSD.
+
+Integración F4: [PR #15](https://github.com/Sergiito13/basalt-os/pull/15).
+Head publicado `86253d3`, merge `5a16845` a `develop` y CI 7/7.
+
+## Fase 5: editor de texto 2.0
+
+El editor integrado se abre con `edit/editar ruta`. La vista nativa 240×135
+usa 7 filas y 33 columnas, números de línea, posición Ln/Col, selección,
+marcador de cambios y scroll por líneas reales (sin ajuste automático).
+Los números y el cursor cuentan puntos de código, no bytes ni grafemas;
+no se parte una secuencia UTF-8. Los glifos españoles incluyen á, é, í,
+ó, ú, ü, ñ y sus mayúsculas. Otros puntos de código se conservan aunque
+se muestren como `?`; no hay ancho variable, combinación visual de marcas
+ni fuentes emoji. Cada tabulador ocupa una columna visual.
+
+| Acción | Windows | Cardputer ADV |
+| --- | --- | --- |
+| Ayuda / Guardar | F1 / F2 o Ctrl+S | Fn+1 / Fn+2 |
+| Mover / Seleccionar | Flechas / Mayús+flechas | Fn+flechas / Fn+Mayús+flechas o Fn+Espacio y mover |
+| Inicio / fin de línea | Inicio / Fin | Fn+7 / Fn+6 |
+| Página anterior / siguiente | RePág / AvPág | Fn+4 / Fn+5 |
+| Copiar / cortar / pegar | Ctrl+C/X/V | Fn+C/X/V |
+| Deshacer / rehacer | Ctrl+Z / Ctrl+Y o Ctrl+Mayús+Z | Fn+Z / Fn+Y |
+| Buscar / siguiente | Ctrl+F / F3 | Fn+F / Fn+3 o Fn+N |
+| Reemplazar / ir a línea | Ctrl+H / Ctrl+G | Fn+H / Fn+G |
+| Borrar delante | Supr | Fn+Retroceso |
+| Escribir á é í ó ú ñ ü | Teclado/IME Windows | Fn+A/E/I/O/U/J/K; Mayús para mayúsculas |
+| Volver/cancelar | Esc | Fn+tecla Esc |
+
+Búsqueda literal sensible a mayúsculas, con vuelta al inicio. En reemplazo,
+escribe texto anterior y nuevo y confirma cada uno con Enter. Enter aplica
+una coincidencia; A prepara todas y muestra la cantidad; Enter confirma
+el reemplazo global, Esc lo cancela. Ir a línea acepta números de 1 a la
+última línea existente. Portapapeles exclusivamente interno de 96 B,
+hasta seis cambios por deltas y un máximo de 24 coincidencias por
+reemplazo global. El editor verifica todo el plan antes de modificar el
+texto; si no cabe, conserva el contenido y el historial de cambios.
+
+Admite hasta 1.536 bytes por archivo, incluido BOM y finales de línea en
+el formato original. Abre UTF-8 válido, preserva BOM opcional y conserva
+LF o CRLF uniforme. UTF-8 inválido, texto binario, controles no admitidos
+y saltos mixtos se rechazan. El resaltado es léxico por extensión: TXT
+neutro, niveles en LOG, cadenas/números en JSON, secciones/claves/comentarios
+en INI, delimitadores y comillas en CSV, marcas básicas en Markdown. No
+valida la gramática de estos formatos.
+
+Guardar requiere F2/Fn+2 y confirmación con Enter (o la misma tecla). Un
+resultado fallido no cambia el original y conserva el borrador sin guardar.
+Descartar requiere dos Esc; Enter permite seguir editando. Solo el volumen
+simulado en RAM ofrece reemplazo de texto transaccional. En Cardputer la
+microSD se mantiene de solo lectura y los cambios se quedan en RAM: el
+núcleo niega el guardado antes de invocar un proveedor no autorizado.
+Al salir, bloquear o destruir la sesión se borran datos de edición,
+búsqueda, historial del editor y portapapeles; no se toca el del sistema.
+Esto no cambia los límites de las otras utilidades de shell.
+
+### Validación
+
+- Base `5a16845`: Windows 71/71 y Linux 67/67 en Debug y Release.
+  F5: Windows 72/72, Linux 68/68 en ambas configuraciones. Pantalla
+  verificada con un archivo español sintético y renderer real a 240×135.
+- Linux: ASan/UBSan 5/5 para editor, flujo de escritura, input ADV y
+  propietario simulado (LeakSanitizer no disponible bajo el sandbox).
+  Pruebas independientes contrastaron 24 008 entradas UTF-8 contra
+  Python y 2 000 secuencias de reemplazo/undo/redo contra un texto de
+  referencia (24 879 coincidencias, también comprobando el caret).
+- ESP-IDF 5.5.4 compiló las tres variantes ESP32-S3. La referencia F4
+  corresponde al mismo código base validado; no se conectó ni flasheó
+  un Cardputer.
+
+| Variante | Binario base → F5 | BSS base → F5 | App libre |
+| --- | ---: | ---: | ---: |
+| Interactive | 503 712 → 514 480 B | 10 096 → 12 744 B | 51 % |
+| SD smoke | 317 936 → 317 936 B | 2 904 → 2 904 B | 70 % |
+| Diagnostics | 517 904 → 528 704 B | 10 176 → 12 824 B | 50 % |
+
+`.dram0.data` e `.iram0.text` no crecen. En Xtensa
+`sizeof(TextEditor)` pasa de 808 a 3 456 B, `LockFlow` de 7 032 a 9 680 B
+y `Shell` permanece en 5 680 B. Marcos individuales Xtensa con `-Os
+-fstack-usage`: cerrar 848 → 32 B, abrir 1 008 → 256 B; aplicar delta
+96 B, deshacer 80 B, componer celdas 128 B y confirmar escritura
+1 584 B (incluye el buffer de codificación). No mide el máximo de la
+tarea. Bench Linux Release: tres tandas de 10 000 reemplazos de 24
+coincidencias más deshacer sobre 1 360 B, 3,61–4,04 µs por ciclo y
+0 asignaciones C++ medidas; no es una medición de pantalla o microSD
+físicas. La vista previa amplía solo su almacenamiento sintético; no
+sube la cuota total del volumen.

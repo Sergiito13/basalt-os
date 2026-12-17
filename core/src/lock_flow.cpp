@@ -73,9 +73,31 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::right: return editor_.horizontal(true);
         case LockKey::up: return editor_.vertical(false);
         case LockKey::down: return editor_.vertical(true);
-        case LockKey::enter: return editor_.insert(u'\n');
+        case LockKey::enter: return editor_.enter();
         case LockKey::backspace: return editor_.erase();
+        case LockKey::tab: return editor_.insert(u'\t');
+        case LockKey::editor_delete: return editor_.erase(true);
         case LockKey::commands: return editor_.save();
+        case LockKey::help: return editor_.dialog(TextEditor::Mode::help);
+        case LockKey::line_home: return editor_.boundary(false);
+        case LockKey::line_end: return editor_.boundary(true);
+        case LockKey::output_older: return editor_.vertical(false, false, TextEditor::rows);
+        case LockKey::output_newer: return editor_.vertical(true, false, TextEditor::rows);
+        case LockKey::select_left: return editor_.horizontal(false, true);
+        case LockKey::select_right: return editor_.horizontal(true, true);
+        case LockKey::select_up: return editor_.vertical(false, true);
+        case LockKey::select_down: return editor_.vertical(true, true);
+        case LockKey::editor_mark: return editor_.select();
+        case LockKey::editor_copy: return editor_.copy();
+        case LockKey::editor_cut: return editor_.copy(true);
+        case LockKey::editor_paste: return editor_.paste();
+        case LockKey::editor_undo: return editor_.undo();
+        case LockKey::editor_redo: return editor_.undo(true);
+        case LockKey::editor_find: return editor_.dialog(TextEditor::Mode::find);
+        case LockKey::editor_replace: return editor_.dialog(TextEditor::Mode::replace_find);
+        case LockKey::clear:
+        case LockKey::editor_next: return editor_.find_next();
+        case LockKey::editor_go: return editor_.dialog(TextEditor::Mode::go_to);
         case LockKey::escape:
             if (editor_.request_exit()) {
                 editor_.close();
@@ -262,6 +284,21 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockKey::erase_word_left:
     case LockKey::erase_word_right:
     case LockKey::history_search:
+    case LockKey::select_left:
+    case LockKey::select_right:
+    case LockKey::select_up:
+    case LockKey::select_down:
+    case LockKey::editor_mark:
+    case LockKey::editor_copy:
+    case LockKey::editor_cut:
+    case LockKey::editor_paste:
+    case LockKey::editor_undo:
+    case LockKey::editor_redo:
+    case LockKey::editor_find:
+    case LockKey::editor_replace:
+    case LockKey::editor_next:
+    case LockKey::editor_go:
+    case LockKey::editor_delete:
         break;
     }
     return previous != selection_;

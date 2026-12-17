@@ -165,6 +165,23 @@ const Glyph& glyph(unsigned ch) noexcept {
     case 0x00e9: return acute_e;
     case 0x00ed: return acute_i;
     case 0x00e1: return acute_a;
+    case 0x00f3: { static constexpr Glyph g{2,4,14,17,17,17,14}; return g; }
+    case 0x00fa: { static constexpr Glyph g{2,4,17,17,17,19,13}; return g; }
+    case 0x00fc: { static constexpr Glyph g{0,10,17,17,17,19,13}; return g; }
+    case 0x00c1: { static constexpr Glyph g{2,4,14,17,31,17,17}; return g; }
+    case 0x00c9: { static constexpr Glyph g{2,4,31,16,30,16,31}; return g; }
+    case 0x00cd: { static constexpr Glyph g{2,4,14,4,4,4,14}; return g; }
+    case 0x00d3: { static constexpr Glyph g{2,4,14,17,17,17,14}; return g; }
+    case 0x00da: { static constexpr Glyph g{2,4,17,17,17,17,14}; return g; }
+    case 0x00dc: { static constexpr Glyph g{10,0,17,17,17,17,14}; return g; }
+    case '"': { static constexpr Glyph g{10,10,0,0,0,0,0}; return g; }
+    case '=': { static constexpr Glyph g{0,0,31,0,31,0,0}; return g; }
+    case ';': { static constexpr Glyph g{0,0,4,0,4,4,8}; return g; }
+    case '[': { static constexpr Glyph g{14,8,8,8,8,8,14}; return g; }
+    case ']': { static constexpr Glyph g{14,2,2,2,2,2,14}; return g; }
+    case '{': { static constexpr Glyph g{6,4,4,8,4,4,6}; return g; }
+    case '}': { static constexpr Glyph g{12,4,4,2,4,4,12}; return g; }
+    case '!': { static constexpr Glyph g{4,4,4,4,4,0,4}; return g; }
     case 0x00f1: return enye;
     case 0x00d1: return capital_enye;
     case 0x2190: return left_arrow;
@@ -911,17 +928,93 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
     launcher_header(row, state.menu_demo_status);
     const auto *editor = state.editor;
     if (!editor) return;
-    text(row, 8, 19, "Editor de texto", accent);
-    text(row, 8, 30, editor->path(), white);
-    if (editor->ready()) {
+    const auto *last = std::strrchr(editor->path(), '/');
+    text(row, 8, 21, last ? last + 1 : editor->path(), white);
+    if (editor->dirty()) text(row, 225, 21, "*", accent);
+    row.fill(4, 31, 232, 1, edge);
+
+    using Mode = TextEditor::Mode;
+    if (editor->mode() == Mode::help) {
+        const char *card[] = {"Fn+1 Ayuda  Fn+2 Guardar", "Fn+F Buscar  Fn+N Siguiente",
+            "Fn+H Reemplazar  Fn+G Ir a linea", "Fn+C Copia X Corta V Pega",
+            "Fn+Z Deshace Y Rehace", "Fn+Espacio / Fn+Mayus+flechas",
+            "Fn+A/E/I/O/U/J/K: \xc3\xa1\xc3\xa9\xc3\xad\xc3\xb3\xc3\xba\xc3\xb1\xc3\xbc"};
+        const char *host[] = {"F1 Ayuda  F2 Guardar  Esc Volver", "Ctrl+F Busca  F3 Siguiente",
+            "Ctrl+H Reemplazar  Ctrl+G Ir a linea", "Ctrl+C Copia X Corta V Pega",
+            "Ctrl+Z Deshace Y Rehace", "Mayus+flechas para seleccionar",
+            "Inicio/Fin  RePag/AvPag Navegan"};
         for (int i = 0; i < TextEditor::rows; ++i)
-            text(row, 8, 44 + i * 10, editor->view()[i].data(), white);
-        row.fill(8 + 6 * editor->cursor_col(), 51 + 10 * editor->cursor_row(), 5, 1, accent);
+            text(row, 8, 39 + i * 10, state.physical_keyboard ? card[i] : host[i], i ? white : accent);
+    } else if (editor->ready() && (editor->mode() == Mode::edit || editor->mode() == Mode::confirm_exit)) {
+        const int view_row = (row.y - 36) / 9;
+        if (row.y >= 36 && view_row < TextEditor::rows) {
+            const int y = 36 + view_row * 9;
+            const int number = editor->first_line() + view_row;
+            if (number <= editor->line_count()) {
+                char id[12]{};
+                std::snprintf(id, sizeof id, "%02d", number);
+                text(row, 4, y, id, muted);
+            }
+            row.fill(28, y, 1, 8, edge);
+            TextEditor::Cells cells{};
+            editor->cells(view_row, cells);
+            for (int i = 0; i < TextEditor::columns; ++i) {
+                const auto &cell = cells[i];
+                const int x = 33 + i * 6;
+                if (cell.selected) row.fill(x - 1, y - 1, 6, 9, navy);
+                if (cell.ch && row.y < y + 7) {
+                    const auto ink = cell.ink == TextEditor::Ink::comment ? dim :
+                        cell.ink == TextEditor::Ink::keyword ? orange : cell.ink == TextEditor::Ink::number ? cream :
+                        cell.ink == TextEditor::Ink::string ? rgb(123, 212, 171) :
+                        cell.ink == TextEditor::Ink::delimiter ? muted : white;
+                    draw_glyph(row, x, y, 1, cell.ch, ink);
+                }
+            }
+            if (editor->first_column() > 1) text(row, 233, y, "<", muted);
+            if (state.cursor && editor->cursor_row() == view_row)
+                row.fill(33 + 6 * editor->cursor_col(), y + 7, 5, 1, accent);
+        }
+    } else if (editor->ready()) {
+        const auto mode = editor->mode();
+        if (mode == Mode::confirm_save) {
+            text(row, 8, 42, "Confirmar guardado", accent);
+            text(row, 8, 68, "Enter: guardar   Esc: cancelar", white);
+        } else if (mode == Mode::confirm_all) {
+            char count[28]{};
+            std::snprintf(count, sizeof count, "%u coincidencias", editor->match_count());
+            text(row, 8, 42, "Confirmar reemplazo global", accent);
+            text(row, 8, 59, count, white);
+            text(row, 8, 79, "Enter: aplicar  Esc: cancelar", white);
+        } else if (mode == Mode::replace_choice) {
+            text(row, 8, 42, "Reemplazar texto", accent);
+            text(row, 8, 59, editor->pattern(), white);
+            text(row, 8, 77, "Enter: uno  A: todos  Esc: salir", white);
+        } else {
+            const char *title = mode == Mode::find ? "Buscar texto" :
+                                mode == Mode::replace_find ? "Texto a reemplazar" :
+                                mode == Mode::replace_text ? "Nuevo texto (vacio: borrar)" : "Ir a linea";
+            text(row, 8, 42, title, accent);
+            text(row, 8, 60, ">", accent);
+            text(row, 20, 60, editor->input(), white);
+            if (state.cursor && row.y == 67) {
+                int x = 20;
+                for (auto scan = editor->input(); *scan; x += 6) next_character(scan);
+                row.fill(x, 67, 5, 1, accent);
+            }
+            text(row, 8, 82, "Enter: aceptar  Esc: cancelar", muted);
+        }
     }
-    text(row, 8, 108, editor->status(), editor->dirty() || !editor->ready() ? accent : white);
-    row.fill(4, 119, 232, 1, white);
-    description(row, 8, 125, state.physical_keyboard ? "Solo RAM   Fn+` Volver" :
-                "F2 Guardar    ESC Volver", white);
+    char position[36]{};
+    if (editor->ready()) {
+        std::snprintf(position, sizeof position, "Ln %d  Col %d", editor->line(), editor->column());
+        text(row, 8, 101, position, muted);
+        text(row, 168, 101, editor->dirty() ? "Modificado" : editor->writable() ? "Sin cambios" : "Solo RAM",
+             editor->dirty() ? accent : muted);
+    }
+    text(row, 8, 112, editor->status(), editor->dirty() || !editor->ready() ? accent : white);
+    row.fill(4, 122, 232, 1, edge);
+    text(row, 8, 126, state.physical_keyboard ? "Fn+1 Ayuda Fn+2 Guardar Fn+` Esc" :
+         "F1 Ayuda   F2 Guardar   Esc Volver", muted);
 }
 
 void files_screen(const Row& row, const UiState& state) noexcept {

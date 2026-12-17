@@ -58,6 +58,10 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_text_tools_test PRIVATE basalt_pixel_ui basalt_sim_card)
     add_test(NAME ui.text_tools COMMAND basalt_text_tools_test)
 
+    add_executable(basalt_text_editor_v2_test text_editor_v2_test.cpp)
+    target_link_libraries(basalt_text_editor_v2_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME ui.text_editor_v2 COMMAND basalt_text_editor_v2_test)
+
     add_executable(basalt_system_controls_test system_controls_test.cpp)
     target_link_libraries(basalt_system_controls_test PRIVATE basalt_pixel_ui basalt_sim_card)
     add_test(NAME ui.system_controls COMMAND basalt_system_controls_test)

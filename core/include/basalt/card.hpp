@@ -10,7 +10,7 @@ namespace basalt {
 // Entries and their views have static lifetime. nullptr data denotes a directory.
 class Card {
   public:
-    static constexpr std::size_t path_limit = 48, name_limit = 34, text_limit = 256;
+    static constexpr std::size_t path_limit = 48, name_limit = 34, text_limit = 256, editor_limit = 1536;
     struct Entry {
         const char *path;
         const char *data;
@@ -37,6 +37,9 @@ class Card {
         virtual Error space(Space &) const noexcept = 0;
         virtual Error mutate(Write, const char *, const char *) noexcept { return Error::read_only; }
         virtual Error append_note(std::string_view) noexcept { return Error::read_only; }
+        // Default deny. Only the in-memory simulator opts in to transactional editor writes.
+        // On any error, an opting-in provider must leave the previous text intact.
+        virtual bool writable_editor() const noexcept { return false; }
         virtual Error replace_text(const char *, std::string_view) noexcept { return Error::read_only; }
       protected:
         ~Provider() = default;
@@ -48,6 +51,7 @@ class Card {
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
     Error append_note(std::string_view text) const noexcept;
+    bool writable_editor() const noexcept { return provider_ && provider_->writable_editor(); }
     Error replace_text(const Path &, std::string_view) const noexcept;
     Error empty_directory(const Path &cwd, std::string_view input, Path &result) const noexcept;
     Error mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept;

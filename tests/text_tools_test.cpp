@@ -88,12 +88,14 @@ int main() {
           flow.type(u'A') && flow.press(LockKey::enter));
     CHECK(flow.type(u'X') && flow.editor().dirty() && flow.press(LockKey::up));
     CHECK(flow.editor().cursor_row() == 0 && flow.press(LockKey::down));
-    CHECK(flow.press(LockKey::commands) && !flow.editor().dirty());
+    CHECK(flow.press(LockKey::commands) && flow.editor().dirty() &&
+          flow.editor().mode() == TextEditor::Mode::confirm_save);
+    CHECK(flow.press(LockKey::enter) && !flow.editor().dirty());
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::terminal);
     CHECK(run(u"cat \"/sd/Mi texto.txt\"") && line() == "HOLA" && line(1) == "X");
     CHECK(run(u"edit \"/sd/Mi texto.txt\"") && flow.type(u'!'));
     sim.set_write_fault(true);
-    CHECK(flow.press(LockKey::commands) && flow.editor().dirty());
+    CHECK(flow.press(LockKey::commands) && flow.press(LockKey::enter) && flow.editor().dirty());
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::editor);
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::terminal);
     sim.set_write_fault(false);
@@ -115,7 +117,7 @@ int main() {
     Card::Path target{};
     std::copy_n("/sd/crlf.txt", 12, target.begin());
     CHECK(Card{sim}.replace_text(target, "uno\r\ndos\r\n") == Card::Error::none);
-    CHECK(run(u"edit /sd/crlf.txt") && flow.type(u'!') && flow.press(LockKey::commands));
+    CHECK(run(u"edit /sd/crlf.txt") && flow.type(u'!') && flow.press(LockKey::commands) && flow.press(LockKey::enter));
     CHECK(flow.press(LockKey::escape));
     char data[20]{};
     std::size_t bytes = 0;

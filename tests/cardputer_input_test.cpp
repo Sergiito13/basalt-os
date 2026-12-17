@@ -81,7 +81,56 @@ int main() {
     keyboard.reset();
     keyboard.apply(131, sink);
     CHECK(keyboard.apply(193, sink) && sink.key == LockKey::erase_word_left); // Fn+Backspace
+    // Exact ADV chords for the editor; terminal Fn mappings above are unchanged.
+    const auto raw_for = [](int target) {
+        for (unsigned raw = 1; raw < 69; ++raw)
+            if (position(raw) == target) return raw;
+        return 0u;
+    };
+    sink.current = LockScreen::editor;
+    const struct { int key; LockKey action; } editor_chords[] = {
+        {1, LockKey::help}, {2, LockKey::commands}, {3, LockKey::clear},
+        {4, LockKey::output_older}, {5, LockKey::output_newer}, {6, LockKey::line_end},
+        {7, LockKey::line_home}, {13, LockKey::editor_delete}, {20, LockKey::editor_redo},
+        {33, LockKey::editor_find}, {34, LockKey::editor_go}, {35, LockKey::editor_replace},
+        {45, LockKey::editor_undo}, {46, LockKey::editor_cut}, {47, LockKey::editor_copy},
+        {48, LockKey::editor_paste}, {50, LockKey::editor_next}, {55, LockKey::editor_mark}};
+    bool chord_used[56]{};
+    for (const auto &chord : editor_chords) {
+        CHECK(!chord_used[chord.key] && raw_for(chord.key));
+        chord_used[chord.key] = true;
+        keyboard.reset();
+        keyboard.apply(131, sink);
+        CHECK(keyboard.apply(128 + raw_for(chord.key), sink) && sink.key == chord.action);
+    }
+    const struct { int key; char16_t lower, upper; } accents[] = {
+        {30, 0x00e1, 0x00c1}, {17, 0x00e9, 0x00c9}, {22, 0x00ed, 0x00cd},
+        {23, 0x00f3, 0x00d3}, {21, 0x00fa, 0x00da}, {36, 0x00f1, 0x00d1},
+        {37, 0x00fc, 0x00dc}};
+    for (const auto &chord : accents) {
+        CHECK(!chord_used[chord.key] && raw_for(chord.key));
+        chord_used[chord.key] = true;
+        for (bool shift : {false, true}) {
+            keyboard.reset();
+            keyboard.apply(131, sink);
+            if (shift) keyboard.apply(135, sink);
+            CHECK(keyboard.apply(128 + raw_for(chord.key), sink) &&
+                  sink.character == (shift ? chord.upper : chord.lower));
+        }
+    }
+    const LockKey select_keys[]{LockKey::select_up, LockKey::select_left, LockKey::select_down, LockKey::select_right};
+    for (unsigned i = 0; i < 4; ++i) {
+        keyboard.reset();
+        keyboard.apply(131, sink);
+        keyboard.apply(135, sink);
+        CHECK(keyboard.apply(128 + shifted_edit[i], sink) && sink.key == select_keys[i]);
+        CHECK(keyboard.repeat(400, sink) && sink.key == select_keys[i]);
+    }
+    keyboard.reset();
     sink.current = LockScreen::menu;
+    keyboard.apply(131, sink);
+    CHECK(!keyboard.apply(128 + raw_for(30), sink)); // accents do not change lock/menu input
+    keyboard.reset();
     Bus overflow{9, 10};
     for (auto &event : overflow.events) event = 134;
     CHECK(drain(overflow, keyboard, sink) == Poll::lost && overflow.reads == 10 && overflow.ack == 9);

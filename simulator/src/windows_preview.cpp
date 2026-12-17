@@ -90,6 +90,21 @@ class Preview {
     explicit Preview(WelcomeArt art) : art_(art) {
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
+        flow_.set_monitor_probe(ResourceMonitor::Source::windows,
+            [](void *context, ResourceSample &out) noexcept {
+                const auto &card = *static_cast<const SimCard *>(context);
+                MEMORYSTATUSEX host{};
+                host.dwLength = static_cast<DWORD>(sizeof(host));
+                if (GlobalMemoryStatusEx(&host)) {
+                    out.memory_total = host.ullTotalPhys;
+                    out.memory_free = host.ullAvailPhys;
+                }
+                using State = ResourceSample::State;
+                out.sd_mounted = card.mounted() ? State::yes : State::no;
+                Card::Space space{};
+                if (out.sd_mounted == State::yes && card.space(space) == Card::Error::none)
+                    out.sd_free = space.free;
+            }, &card_);
         switch (load_credential(path_, credential_)) {
         case CredentialStatus::missing:
             setup_ = Setup::choose;
@@ -124,6 +139,14 @@ class Preview {
         case WM_TIMER:
             if (wparam == clock_timer) {
                 if (flow_.poll_network()) refresh(window);
+                if (flow_.screen() == LockScreen::monitor) {
+                    const auto changed = flow_.poll_monitor(GetTickCount());
+                    for (int i = 0; i < ResourceMonitor::rows; ++i) {
+                        if (!(changed & (1u << i))) continue;
+                        const int y = monitor_layout::row_top(i);
+                        invalidate(window, 4, y, screen_width, y + monitor_layout::height);
+                    }
+                }
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
                 if (flow_.poll_network()) refresh(window);
@@ -266,7 +289,8 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
-        } else if (state.screen == Screen::files || state.screen == Screen::editor) {
+        } else if (state.screen == Screen::files || state.screen == Screen::editor ||
+                   state.screen == Screen::monitor) {
             invalidate(window, 4, 15, 236, 119);
         } else if (state.screen == Screen::terminal) {
             const auto view = terminal_view(*state.terminal);
@@ -358,6 +382,8 @@ class Preview {
                                                    : std::nullopt;
         if (!action) action = lock_key(key, screen == LockScreen::terminal && control);
         if (action && flow_.press(*action)) {
+            if (screen != LockScreen::monitor && flow_.screen() == LockScreen::monitor)
+                flow_.poll_monitor(GetTickCount());
             if (flow_.screen() == LockScreen::powered_off) {
                 DestroyWindow(window);
                 return;

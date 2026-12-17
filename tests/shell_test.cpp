@@ -202,7 +202,7 @@ int main() {
     CHECK(tab(u"ayu", "ayuda "));
     CHECK(tab(u"ayuda mov", "ayuda mover "));
     CHECK(tab(u"ayuda bor", "ayuda bor") && shell.suggestion_count() == 2);
-    CHECK(tab(u"mo", "mo") && shell.suggestion_count() == 3);
+    CHECK(tab(u"mo", "mo") && shell.suggestion_count() == 4);
     CHECK(tab(u"con", "con") && shell.suggestion_count() == 2);
     std::u16string limit(Shell::capacity - 3, u' ');
     limit += u"edi";
@@ -270,7 +270,7 @@ int main() {
         CHECK(shell.paging() == (page < 9));
         if (shell.paging()) CHECK(flow.press(LockKey::enter));
     }
-    CHECK(pairs == 48 && line(2) == "reboot / reiniciar");
+    CHECK(pairs == 49 && line(3) == "monitor / recursos");
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
     CHECK(line() == "help / ayuda" && shell.paging());
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));

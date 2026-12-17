@@ -61,6 +61,7 @@ constexpr struct Command {
     {"checksum", "huella", "checksum ruta", "CRC32; no es criptografico"},
     {"version", "version", "version", "Version de Basalt OS"},
     {"reboot", "reiniciar", "reboot", "Reinicia tras confirmacion"},
+    {"monitor", "recursos", "monitor", "Abre el monitor de recursos"},
 };
 
 constexpr bool valid_catalogue() noexcept {
@@ -930,6 +931,7 @@ Shell::Result Shell::submit() noexcept {
         return Result::open_files;
     }
     edit_path_ = {};
+    bool open_monitor = false;
     if (!command.empty()) {
         archive_output();
         recorded_command_ = false;
@@ -954,7 +956,10 @@ Shell::Result Shell::submit() noexcept {
         search_.cancel();
         tools_.cancel();
         sleeping_ = utility_more_ = false;
-        if (valid_pipe) execute(verb, args, source);
+        if (valid_pipe) {
+            open_monitor = verb == "monitor" && args.empty();
+            execute(verb, args, source);
+        }
         else {
             output_ = ShellOutput::error;
             print("Usa cat ruta | grep ... o wc -l");
@@ -962,7 +967,7 @@ Shell::Result Shell::submit() noexcept {
     }
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
-    return edit_path_[0] ? Result::open_editor : Result::redraw;
+    return open_monitor ? Result::open_monitor : edit_path_[0] ? Result::open_editor : Result::redraw;
 }
 
 bool Shell::poll_ssh() noexcept {
@@ -1480,6 +1485,11 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     if (verb == "help" && args.empty()) { output_ = ShellOutput::help; return show_catalogue(0); }
     output_ = ShellOutput::text;
     if (verb == "pwd" && args.empty()) return print(cwd());
+    if (verb == "monitor") {
+        if (args.empty()) return print("Monitor de recursos");
+        output_ = ShellOutput::error;
+        return print("monitor no usa argumentos");
+    }
     if (execute_utility(verb, args)) return;
     if (verb == "ssh") {
         auto rest = args;

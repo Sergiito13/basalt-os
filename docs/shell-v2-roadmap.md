@@ -387,3 +387,74 @@ coincidencias más deshacer sobre 1 360 B, 3,61–4,04 µs por ciclo y
 0 asignaciones C++ medidas; no es una medición de pantalla o microSD
 físicas. La vista previa amplía solo su almacenamiento sintético; no
 sube la cuota total del volumen.
+
+Integración F5: [PR #16](https://github.com/Sergiito13/basalt-os/pull/16).
+Head publicado `a61ecd9`, merge `b2f9fe7` a `develop` y CI 7/7.
+
+## Fase 6: monitor de recursos
+
+`monitor` / `recursos` abre Caldera. El monitor tiene dos páginas en la
+pantalla de 240×135. Flechas cambia de página y Esc vuelve al prompt;
+en Cardputer se usa Fn+flechas y Fn+tecla Esc. El alias de identidad
+`caldera` no se añade en esta fase.
+
+| Campo | Cardputer ADV | Vista previa Windows |
+| --- | --- | --- |
+| Memoria total/libre | Capacidad y espacio libre del heap interno asignable de 8 bits, no toda la SRAM física | RAM física total y actualmente reutilizable del anfitrión |
+| Heap min libre | Mínimo histórico de la API ESP-IDF para ese conjunto de heaps | No disponible |
+| Pila min libre | Mínimo libre histórico en bytes de la tarea de interfaz, no pila libre actual ni suma de tareas | No disponible |
+| Actividad / versión | Reloj monotónico de arranque y versión del binario ESP-IDF | Actividad del anfitrión desde el arranque y versión del simulador |
+| microSD / libre | Estado de montaje; último espacio comprobado por el sondeo existente | Volumen demo en RAM; no accede a una microSD ni a discos del host |
+| Voltaje | mV del proveedor calibrado existente, solo en una compilación que lo habilite y si devuelve lectura válida | No disponible |
+| Carga / porcentaje / temperatura | No disponible: sin fuente validada en firmware | No disponible |
+| Pantalla / teclado | Controladores inicializados en la sesión; no inventa estados de Wi-Fi ni de otros periféricos | No disponible |
+
+El mínimo de heap es el mínimo agregado que reporta la API por regiones,
+no una reconstrucción de un pico simultáneo global. El mínimo de pila
+se expone como margen histórico, no como cantidad usada actual. La
+documentación de [heap ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/system/heap_debug.html),
+[pila ESP32-S3](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/performance/ram-usage.html)
+y [RAM física Windows](https://learn.microsoft.com/windows/win32/api/sysinfoapi/ns-sysinfoapi-memorystatusex)
+explica estas unidades. Un ADC de tensión no determina el estado de
+carga ni un porcentaje fiable.
+
+Se hace una lectura inicial al entrar y después no más de una por cada
+dos segundos mientras está abierto. Sin tareas ni temporizadores nuevos;
+las lecturas del volumen físico se reutilizan del sondeo ya existente,
+que se ejecuta cada cinco segundos y no cambia su régimen. Tras montar
+una tarjeta, el espacio puede quedar como no disponible hasta el
+siguiente sondeo. Se invalidan solo las bandas de filas cuyos textos
+visibles cambiaron; cambiar de página o entrar/salir repinta el panel.
+No se almacenan ni exportan métricas, ni se cambian credenciales,
+permisos, protecciones de SD o configuración de hardware.
+
+### Validación
+
+- Base F5 (mismo código en `b2f9fe7`): Windows 72/72 y Linux 68/68
+  en Debug y Release. F6: Windows 74/74 y Linux 70/70 en ambas
+  configuraciones; pruebas específicas ASan/UBSan 4/4 (sin
+  LeakSanitizer en el sandbox).
+- Se comprobó el flujo de apertura, navegación y salida para
+  `monitor/recursos`, las dos capturas de 240×135 con proveedor
+  sintético etiquetado, la caché SD, las unidades y valores extremos,
+  y cero lecturas del proveedor mientras el panel permanece cerrado.
+- ESP-IDF 5.5.4 compiló las tres variantes ESP32-S3. Se reutilizan
+  las métricas del mismo código base validado en F5.
+
+| Variante | Binario base → F6 | BSS base → F6 | App libre |
+| --- | ---: | ---: | ---: |
+| Interactive | 514 480 → 520 672 B | 12 744 → 13 104 B | 50 % |
+| SD smoke | 317 936 → 317 936 B | 2 904 → 2 904 B | 70 % |
+| Diagnostics | 528 704 → 534 960 B | 12 824 → 13 184 B | 49 % |
+
+`.dram0.data` no crece; `.iram0.text` aumenta 56 B en las dos
+variantes con monitor. En Xtensa, `ResourceMonitor` ocupa 352 B,
+`LockFlow` pasa de 9 680 a 10 040 B y `Shell` sigue en 5 680 B.
+`-Os -fstack-usage` reporta marcos de 192 B para el sondeo y 128 B
+para actualizar valores (no son el pico de toda la tarea).
+Una sola métrica envía 9 de las 135 filas RGB565, 4 320 B de datos
+en vez de 64 800 B de un cuadro completo (sin contar el protocolo).
+En Linux Release, 100 000 muestras sintéticas por tanda (tres tandas)
+dieron 0,43–0,53 µs por actualización y 0 asignaciones C++ medidas.
+No incluye latencia del ADC, microSD ni LCD reales. No se conectó ni
+flasheó hardware; queda por validar físicamente.

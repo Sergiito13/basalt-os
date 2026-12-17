@@ -6,14 +6,14 @@ if(NOT CONFIG_BASALT_SD_SMOKE)
         list(APPEND sources battery.cpp)
     endif()
     list(APPEND sources runtime.cpp display.cpp "${ui}/src/pixel_ui.cpp"
-         "${core}/lock_flow.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp")
+         "${core}/lock_flow.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp" "${core}/resource_monitor.cpp")
 endif()
 
 idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "../../../core/include" "${ui}/include"
     PRIV_REQUIRES fatfs sdmmc esp_driver_spi esp_driver_sdspi esp_driver_i2c esp_driver_gpio esp_lcd
-                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc esp_app_format
+                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc esp_app_format heap
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
 if(NOT CONFIG_BASALT_SD_SMOKE)

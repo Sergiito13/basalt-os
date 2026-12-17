@@ -1,0 +1,145 @@
+#include "basalt/resource_monitor.hpp"
+
+#include <cstdio>
+
+namespace basalt {
+namespace {
+using Value = ResourceMonitor::Value;
+using State = ResourceSample::State;
+using Number = std::optional<std::uint64_t>;
+
+void put(Value &line, std::string_view text) noexcept {
+    const auto n = text.copy(line.data(), ResourceMonitor::value_columns);
+    if (text.size() > n) line[n - 1] = '~';
+    line[n] = 0;
+}
+
+void bytes(Value &line, Number count) noexcept {
+    if (!count) return put(line, "No disponible");
+    constexpr const char *unit[]{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
+    std::uint64_t divisor = 1;
+    unsigned i = 0;
+    while (i < 6 && *count / divisor >= 1024) { divisor *= 1024; ++i; }
+    const auto whole = static_cast<unsigned long long>(*count / divisor);
+    if (!i) {
+        std::snprintf(line.data(), line.size(), "%llu B", whole);
+    } else {
+        const auto tenth = static_cast<unsigned>(((*count % divisor) * 10) / divisor);
+        std::snprintf(line.data(), line.size(), "%llu.%u %s", whole, tenth, unit[i]);
+    }
+}
+
+void uptime(Value &line, Number ms) noexcept {
+    if (!ms) return put(line, "No disponible");
+    const auto total = *ms / 1000;
+    const auto days = static_cast<unsigned long long>(total / 86400);
+    const auto h = static_cast<unsigned>(total / 3600 % 24);
+    const auto m = static_cast<unsigned>(total / 60 % 60);
+    const auto s = static_cast<unsigned>(total % 60);
+    if (days) std::snprintf(line.data(), line.size(), "%llu d %02u:%02u:%02u", days, h, m, s);
+    else std::snprintf(line.data(), line.size(), "%02u:%02u:%02u", h, m, s);
+}
+
+void state(Value &line, State item, const char* on, const char* off) noexcept {
+    put(line, item == State::unknown ? "No disponible" : item == State::yes ? on : off);
+}
+} // namespace
+
+void ResourceMonitor::open(Source source) noexcept {
+    source_ = source;
+    page_ = 0;
+    sampled_ = false;
+    active_ = true;
+    for (auto &page : lines_) for (auto &line : page) {
+        line = {};
+        put(line, "No disponible");
+    }
+}
+
+bool ResourceMonitor::select(bool next) noexcept {
+    if (!active_) return false;
+    const auto page = page_ + (next ? 1 : -1);
+    if (page < 0 || page >= pages) return false;
+    page_ = page;
+    return true;
+}
+
+ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceSample &s) noexcept {
+    if (!due(now)) return 0;
+    last_ = now;
+    sampled_ = true;
+    Mask dirty = 0;
+    const auto set = [&](int page, int row, auto format) {
+        Value text{};
+        format(text);
+        if (lines_[page][row] != text) {
+            lines_[page][row] = text;
+            if (page == page_) dirty |= static_cast<Mask>(1u << row);
+        }
+    };
+    set(0, 0, [&](auto &line) { bytes(line, s.memory_total); });
+    set(0, 1, [&](auto &line) { bytes(line, s.memory_free); });
+    set(0, 2, [&](auto &line) { bytes(line, s.heap_min_free); });
+    set(0, 3, [&](auto &line) { bytes(line, s.stack_min_free); });
+    set(0, 4, [&](auto &line) { uptime(line, s.uptime_ms); });
+    set(0, 5, [&](auto &line) { put(line, s.firmware.empty() ? std::string_view{"No disponible"} : s.firmware); });
+    set(0, 6, [&](auto &line) { state(line, s.sd_mounted, "Montada", "No montada"); });
+
+    set(1, 0, [&](auto &line) { bytes(line, s.sd_mounted == State::yes ? s.sd_free : Number{}); });
+    set(1, 1, [&](auto &line) {
+        if (s.battery_mv && *s.battery_mv > 0) std::snprintf(line.data(), line.size(), "%d mV", *s.battery_mv);
+        else put(line, "No disponible");
+    });
+    set(1, 2, [&](auto &line) { state(line, s.charging, "Cargando", "No cargando"); });
+    set(1, 3, [&](auto &line) {
+        if (s.battery_percent && *s.battery_percent >= 0 && *s.battery_percent <= 100)
+            std::snprintf(line.data(), line.size(), "%d%%", *s.battery_percent);
+        else put(line, "No disponible");
+    });
+    set(1, 4, [&](auto &line) {
+        if (!s.temperature_tenths) return put(line, "No disponible");
+        const auto signed_value = static_cast<long long>(*s.temperature_tenths);
+        const auto abs_value = static_cast<unsigned long long>(signed_value < 0 ? -signed_value : signed_value);
+        std::snprintf(line.data(), line.size(), "%s%llu.%u C", signed_value < 0 ? "-" : "",
+                      abs_value / 10, static_cast<unsigned>(abs_value % 10));
+    });
+    set(1, 5, [&](auto &line) { state(line, s.display, "Activa", "Inactiva"); });
+    set(1, 6, [&](auto &line) { state(line, s.keyboard, "Activo", "Inactivo"); });
+    return dirty;
+}
+
+const char* ResourceMonitor::title() const noexcept {
+    switch (source_) {
+    case Source::windows: return "CALDERA  SIMULADOR";
+    case Source::cardputer: return "CALDERA  CARDPUTER";
+    default: return "CALDERA";
+    }
+}
+
+const char* ResourceMonitor::label(int row) const noexcept {
+    static constexpr const char* base[] = {"Memoria total", "Memoria libre", "Heap min libre",
+        "Pila min libre", "Actividad", "Version", "microSD"};
+    static constexpr const char* second[] = {"SD libre", "Bateria", "Carga", "Bateria %",
+        "Temp. interna", "Pantalla", "Teclado"};
+    if (page_ == 0) {
+        if (source_ == Source::windows) {
+            switch (row) {
+            case 0: return "RAM host total";
+            case 1: return "RAM host libre";
+            case 4: return "Actividad host";
+            case 5: return "Version sim.";
+            case 6: return "microSD demo";
+            default: break;
+            }
+        } else if (source_ == Source::cardputer) {
+            if (row == 0) return "Heap int total";
+            if (row == 1) return "Heap int libre";
+            if (row == 5) return "Firmware";
+        }
+        return base[row];
+    }
+    if (!row && source_ == Source::windows) return "SD demo libre";
+    return second[row];
+}
+
+} // namespace basalt

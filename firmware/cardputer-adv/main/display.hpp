@@ -4,7 +4,7 @@
 
 namespace basalt {
 namespace device {
-enum class Redraw { none, full, cursor, terminal_cursor };
+enum class Redraw { none, full, cursor, terminal_cursor, monitor_rows };
 
 // Session-local so a failed transfer always forces a new first paint.
 struct Refresh {
@@ -23,6 +23,7 @@ struct Refresh {
             last = now;
             return Redraw::full;
         }
+        if (state.screen == Screen::monitor && state.monitor_changed) return Redraw::monitor_rows;
         if (!active || now - last < 500) return Redraw::none;
         last = now;
         cursor = !cursor;
@@ -65,10 +66,19 @@ bool send_frame(Redraw redraw, const UiState &state, Render render, Submit submi
         top = terminal_layout::prompt_top(*state.terminal);
         bottom = top + 8;
     }
-    for (int y = top; y < bottom; y += strip_rows) {
-        const int n = bottom - y < strip_rows ? bottom - y : strip_rows;
-        for (int i = 0; i < n; ++i) render(y + i, i);
-        if (!submit(y, y + n) || !wait()) return false;
+    const auto send = [&](int first, int end) {
+        for (int y = first; y < end; y += strip_rows) {
+            const int n = end - y < strip_rows ? end - y : strip_rows;
+            for (int i = 0; i < n; ++i) render(y + i, i);
+            if (!submit(y, y + n) || !wait()) return false;
+        }
+        return true;
+    };
+    if (redraw != Redraw::monitor_rows) return send(top, bottom);
+    for (int row = 0; row < ResourceMonitor::rows; ++row) {
+        if (!(state.monitor_changed & (1u << row))) continue;
+        const int y = monitor_layout::row_top(row);
+        if (!send(y, y + monitor_layout::height)) return false;
     }
     return true;
 }

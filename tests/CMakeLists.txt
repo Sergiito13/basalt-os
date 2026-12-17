@@ -62,6 +62,11 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_text_editor_v2_test PRIVATE basalt_pixel_ui basalt_sim_card)
     add_test(NAME ui.text_editor_v2 COMMAND basalt_text_editor_v2_test)
 
+    add_executable(basalt_resource_monitor_test resource_monitor_test.cpp)
+    target_include_directories(basalt_resource_monitor_test PRIVATE ../firmware/cardputer-adv/main)
+    target_link_libraries(basalt_resource_monitor_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME ui.resource_monitor COMMAND basalt_resource_monitor_test)
+
     add_executable(basalt_system_controls_test system_controls_test.cpp)
     target_link_libraries(basalt_system_controls_test PRIVATE basalt_pixel_ui basalt_sim_card)
     add_test(NAME ui.system_controls COMMAND basalt_system_controls_test)

@@ -1,4 +1,5 @@
 #include "basalt/lock_flow.hpp"
+#include "basalt/system_identity.hpp"
 
 namespace basalt {
 
@@ -62,11 +63,41 @@ void LockFlow::power_off() noexcept {
     shell_.reset();
     files_.close();
     editor_.close();
+    monitor_.close();
     screen_ = LockScreen::powered_off;
+}
+
+ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
+    if (screen_ != LockScreen::monitor || !monitor_.due(now_ms)) return 0;
+    ResourceSample sample{};
+    if (monitor_probe_) monitor_probe_(monitor_context_, sample);
+    if (system_.monotonic_ms) sample.uptime_ms = system_.monotonic_ms();
+    if (system_.battery_mv) {
+        const auto mv = system_.battery_mv();
+        if (mv > 0) sample.battery_mv = mv;
+    }
+    if (system_.firmware_version) {
+        if (const auto *version = system_.firmware_version()) sample.firmware = version;
+    } else sample.firmware = system_identity().version;
+    return monitor_.update(now_ms, sample);
 }
 
 bool LockFlow::press(LockKey key) noexcept {
     if (screen_ == LockScreen::powered_off) return false;
+    if (screen_ == LockScreen::monitor) {
+        switch (key) {
+        case LockKey::escape:
+            monitor_.close();
+            screen_ = LockScreen::terminal;
+            return true;
+        case LockKey::up:
+        case LockKey::left: return monitor_.select(false);
+        case LockKey::down:
+        case LockKey::right:
+        case LockKey::enter: return monitor_.select(true);
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::editor) {
         switch (key) {
         case LockKey::left: return editor_.horizontal(false);
@@ -189,6 +220,11 @@ bool LockFlow::press(LockKey key) noexcept {
                 input_.clear();
                 invalid_ = false;
                 screen_ = LockScreen::lock;
+                return true;
+            }
+            if (result == Shell::Result::open_monitor) {
+                monitor_.open(monitor_source_);
+                screen_ = LockScreen::monitor;
                 return true;
             }
             if (result == Shell::Result::open_editor) {

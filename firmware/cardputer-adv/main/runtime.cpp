@@ -15,6 +15,7 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -81,6 +82,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     case LockScreen::terminal: state.screen = Screen::terminal; break;
     case LockScreen::files: state.screen = Screen::files; break;
     case LockScreen::editor: state.screen = Screen::editor; break;
+    case LockScreen::monitor: state.screen = Screen::monitor; break;
     case LockScreen::powered_off: state.screen = Screen::powered_off; break;
     }
     state.selection = flow.selection();
@@ -94,6 +96,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.terminal = &flow.shell();
     state.files = &flow.files();
     state.editor = &flow.editor();
+    state.monitor = &flow.monitor();
     // Hardware PWM replaces simulator pixel dimming.
     return state;
 }
@@ -140,11 +143,36 @@ void session(Access &gate) {
     Refresh refresh;
     bool dirty = true;
     MediaPoll media;
+    struct ProbeContext { const SdCard &sd; const MediaPoll &media; } context{sd, media};
+    flow.set_monitor_probe(ResourceMonitor::Source::cardputer,
+        [](void *data, ResourceSample &out) noexcept {
+            const auto &c = *static_cast<const ProbeContext *>(data);
+            constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+            const auto total = heap_caps_get_total_size(caps);
+            if (total) {
+                multi_heap_info_t info{};
+                heap_caps_get_info(&info, caps);
+                out.memory_total = total;
+                out.memory_free = info.total_free_bytes;
+                out.heap_min_free = info.minimum_free_bytes;
+            }
+            // IDF returns historical minimum free stack in bytes for this task.
+            #if INCLUDE_uxTaskGetStackHighWaterMark
+            out.stack_min_free = uxTaskGetStackHighWaterMark(nullptr);
+            #endif
+            using State = ResourceSample::State;
+            out.sd_mounted = c.sd.mounted() ? State::yes : State::no;
+            Card::Space space{};
+            if (out.sd_mounted == State::yes && c.media.snapshot(space)) out.sd_free = space.free;
+            // Entering this session requires the display and keyboard setup to have succeeded.
+            out.display = out.keyboard = State::yes;
+        }, &context);
     for (;;) {
         const auto now = xTaskGetTickCount();
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;
-        dirty |= media.update(sd, unlocked, now * portTICK_PERIOD_MS);
+        const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS);
+        if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto result = drain(controller, keys, input, xTaskGetTickCount() * portTICK_PERIOD_MS);
         if (result == Poll::lost || result == Poll::fault) {
             ESP_LOGW(tag, "Keyboard desynchronized");
@@ -156,6 +184,8 @@ void session(Access &gate) {
         waiting = gate.waiting();
         auto state = snapshot(flow, refresh.cursor, gate.notice());
         state.welcome_sd_mounted = sd.mounted();
+        if (state.screen == Screen::monitor)
+            state.monitor_changed = flow.poll_monitor(xTaskGetTickCount() * portTICK_PERIOD_MS);
         const auto redraw = refresh.update(xTaskGetTickCount() * portTICK_PERIOD_MS, dirty, state);
         if (redraw != Redraw::none) {
             state.cursor = refresh.cursor;

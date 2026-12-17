@@ -51,7 +51,7 @@ std::optional<LockKey> lock_key(WPARAM key) noexcept {
 
 class Preview {
   public:
-    Preview() {
+    explicit Preview(WelcomeArt art) : art_(art) {
         switch (load_credential(path_, credential_)) {
         case CredentialStatus::missing:
             setup_ = Setup::choose;
@@ -102,6 +102,8 @@ class Preview {
             if (focused_) refresh_clock(window);
             if (setup_ == Setup::none && flow_.screen() == LockScreen::lock) {
                 refresh(window);
+            } else if (setup_ == Setup::none && flow_.screen() == LockScreen::terminal) {
+                refresh(window, true);
             }
             return 0;
         case WM_SYSKEYDOWN:
@@ -179,7 +181,7 @@ class Preview {
     }
 
     UiState current_state() const {
-        auto state = ui_state(flow_);
+        auto state = ui_state(flow_, art_);
         state.clock = clock_.data();
         state.date = date_.data();
         state.cursor = focused_;
@@ -352,9 +354,7 @@ class Preview {
             for (int y = first; y < last && left < right; ++y) {
                 render_row(state, y, row.data());
                 for (int x = left; x < right; ++x) {
-                    const std::uint32_t color = row[x];
-                    rgb_row[x] = ((color >> 11) * 255 / 31 << 16) |
-                                 (((color >> 5) & 63) * 255 / 63 << 8) | ((color & 31) * 255 / 31);
+                    rgb_row[x] = preview_rgb(row[x]);
                 }
                 StretchDIBits(dc, left * scale, y * scale, (right - left) * scale, scale, left, 0,
                               right - left, 1, rgb_row.data(), &dib_, DIB_RGB_COLORS, SRCCOPY);
@@ -391,6 +391,7 @@ class Preview {
     const wchar_t *setup_status_ = L"";
     LockOverlay overlay_ = LockOverlay::none;
     bool control_pending_ = false;
+    WelcomeArt art_;
     bool focused_ = false;
     SYSTEMTIME shown_time_{};
     std::array<char, 6> clock_{};
@@ -412,7 +413,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     SetProcessDPIAware();
     WNDCLASSW type{};
     type.lpfnWndProc = window_proc;
@@ -423,7 +424,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         return 1;
     }
 
-    Preview preview;
+    Preview preview(welcome_option(args));
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT size{0, 0, client_width, client_height};
     if (!AdjustWindowRect(&size, style, FALSE)) {

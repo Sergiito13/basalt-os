@@ -10,6 +10,7 @@ using namespace basalt;
 
 static auto row(const UiState &state, int y) {
     std::array<std::uint16_t, screen_width> pixels{};
+    pixels.fill(0x4a69); // Ensure the renderer covers reused simulator/LCD scanlines.
     render_row(state, y, pixels.data());
     return pixels;
 }
@@ -23,24 +24,77 @@ int main() {
     CHECK(state.screen == Screen::terminal && state.terminal == &flow.shell());
     const auto &shell = flow.shell();
     CHECK(!flow.type(u'\r') && !flow.press(LockKey::backspace));
-    for (int y = 0; y <= 13; ++y) CHECK(row(menu, y) == row(state, y));
     constexpr int orange = 0xfc20;
     CHECK(row(state, 119)[8] == 0xffff && row(state, 122)[10] == orange);
-    CHECK(row(state, 37)[32] == orange);
+    static_assert(screen_width == 240 && screen_height == 135);
+    static_assert(welcome_ink == 0xec46 && preview::preview_rgb(welcome_ink) == 0xef8b32);
+    constexpr int top = terminal_layout::prompt_top(ShellOutput::welcome);
+    CHECK(top == 108 && row(state, top)[32] == orange);
+    CHECK(state.welcome_art == WelcomeArt::teide && preview::welcome_option(L"") == WelcomeArt::teide);
+    const auto peren = preview::ui_state(flow, preview::welcome_option(L"--peren"));
+    auto hidden = state;
+    hidden.cursor = false;
+    auto mounted = state;
+    mounted.welcome_sd_mounted = true;
+    constexpr auto sky = rgb565(83, 118, 140), title = rgb565(255, 243, 230);
+    unsigned sky_pixels = 0, teide_pixels = 0, title_pixels = 0, os_pixels = 0, sd_pixels = 0;
+    for (int y = 0; y < screen_height; ++y) {
+        const auto on = row(state, y), off = row(hidden, y), alternative = row(peren, y);
+        const auto sd = row(mounted, y);
+        if (y <= 13) CHECK(row(menu, y) == alternative);
+        for (int x = 0; x < screen_width; ++x) {
+            const bool cursor = y >= top && y < top + 8 && x >= 32 && x < 37;
+            CHECK((on[x] != off[x]) == cursor);
+            if (y < 14) CHECK(!on[x]);
+            if (y >= 14 && y < 103 && x < 152) {
+                sky_pixels += on[x] == sky;
+                teide_pixels += on[x] == welcome_ink;
+                if (on[x]) CHECK(x >= 6 && y >= 19 && y < 98);
+            }
+            if (y >= 25 && y < 35 && x >= 157) {
+                title_pixels += on[x] == title;
+                os_pixels += on[x] == welcome_ink;
+            }
+            if (on[x] != sd[x]) {
+                CHECK(y >= 90 && y < 97 && x >= 157);
+                ++sd_pixels;
+            }
+        }
+    }
+    CHECK(sky_pixels > 70 && teide_pixels > 100 && title_pixels > 200 && os_pixels > 70);
+    CHECK(sd_pixels > 20);
+    const auto glyph = [&](const UiState& ui, int start, int column, int y) {
+        std::array<int, 7> bits{};
+        for (auto& mask : bits) {
+            const auto pixels = row(ui, y++);
+            for (int x = 0; x < 5; ++x)
+                mask = 2 * mask + (pixels[start + 6 * column + x] == welcome_ink);
+        }
+        return bits;
+    };
+    using Mask = std::array<int, 7>;
+    CHECK(glyph(state, 6, 13, 43) == Mask({1,1,2,4,8,16,16}));
+    CHECK(glyph(state, 6, 14, 43) == Mask({16,16,8,4,2,1,1}));
+    for (int foot : {2, 18}) {
+        for (int y : {31, 63}) CHECK(glyph(peren, 33, foot, y) == Mask({4,4,4,4,4,4,4}));
+    }
+    for (int eye : {8, 14}) CHECK(glyph(peren, 33, eye, 23) == Mask({14,17,17,17,17,17,14}));
+    CHECK(glyph(peren, 33, 25, 87) == glyph(state, 6, 14, 43));
     const Shell welcome = shell;
     auto before = state;
     before.terminal = &welcome;
     for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.type(u'x'));
     CHECK(!flow.type(u'y') && shell.input()[Shell::capacity] == 0);
     for (int y = 0; y < screen_height; ++y) {
-        if (y < 37 || y >= 45) CHECK(row(before, y) == row(state, y));
+        if (y < top || y >= top + 8) CHECK(row(before, y) == row(state, y));
         else CHECK(row(state, y)[228] == orange);
     }
     CHECK(shell.first_visible() == Shell::capacity - Shell::visible_input);
     for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::left));
     CHECK(shell.first_visible() == 0 && !flow.press(LockKey::left));
     CHECK(!flow.press(LockKey::backspace) && !flow.type(u'y'));
-    CHECK(row(state, 44)[32] == orange);
+    CHECK(row(state, top + 7)[32] == orange);
+    CHECK(row(hidden, top + 7)[32] == 0);
     const auto has_more_on_right = [&](int top) {
         for (int y = top; y < top + 7; ++y) {
             const auto pixels = row(state, y);
@@ -49,10 +103,11 @@ int main() {
         }
         return false;
     };
-    CHECK(has_more_on_right(37));
+    CHECK(has_more_on_right(top));
     for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::right));
     CHECK(!flow.press(LockKey::right));
-    CHECK(!has_more_on_right(37));
+    CHECK(!has_more_on_right(top));
+    CHECK(row(state, top + 3)[27] == orange);
     CHECK(flow.press(LockKey::backspace) && shell.length() == Shell::capacity - 1);
     CHECK(flow.press(LockKey::clear) && shell.length() == 0);
     const auto run = [&](std::u16string_view command) {
@@ -219,6 +274,25 @@ int main() {
     CHECK(flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     CHECK(flow.press(LockKey::enter) && !shell.length() && shell.output() == ShellOutput::welcome);
     CHECK(!flow.press(LockKey::up));
+    for (auto command : {u"clear", u"limpiar", u"pwd"}) {
+        CHECK(run(u"   ") && shell.output() == ShellOutput::welcome);
+        CHECK(flow.type(u'l') && flow.type(u's') && flow.press(LockKey::tab));
+        CHECK(std::string_view(shell.input()) == "ls ");
+        for (int y = 14; y < top; ++y) CHECK(row(before, y) == row(state, y));
+        for (int i = 0; i < 3; ++i) CHECK(flow.press(LockKey::backspace));
+        CHECK(run(command));
+        const bool clears = std::u16string_view(command) != u"pwd";
+        CHECK(shell.output() == (clears ? ShellOutput::cleared : ShellOutput::text));
+        for (int y = 14; y < 119; ++y) {
+            const auto pixels = row(state, y);
+            CHECK(pixels == row(peren, y));
+            CHECK(std::find(pixels.begin(), pixels.end(), welcome_ink) == pixels.end());
+            if (clears && y >= 28) CHECK(pixels == decltype(pixels){});
+        }
+        CHECK(run(u"pwd") && line() == "/" && shell.output() == ShellOutput::text);
+        CHECK(run(u"exit") && flow.press(LockKey::enter));
+        CHECK(shell.output() == ShellOutput::welcome && row(state, 27) == row(before, 27));
+    }
     CHECK(run(u"exit") && flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     for (int i = 1; i < 8; ++i) {
         CHECK(flow.press(LockKey::down) && flow.press(LockKey::enter));

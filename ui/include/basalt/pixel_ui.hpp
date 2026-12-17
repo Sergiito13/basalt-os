@@ -15,7 +15,7 @@ enum class Screen { lock, menu, unavailable, terminal, files, editor, powered_of
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
     switch (output) {
-    case ShellOutput::welcome: return 37;
+    case ShellOutput::welcome: return 108;
     case ShellOutput::cleared: return 20;
     case ShellOutput::unknown: return 76;
     case ShellOutput::commands: return 111;
@@ -27,6 +27,14 @@ constexpr int prompt_top(ShellOutput output) noexcept {
     return 20;
 }
 } // namespace terminal_layout
+
+enum class WelcomeArt { teide, peren };
+inline constexpr std::uint32_t welcome_rgb = 0xef8b32;
+constexpr std::uint16_t rgb565(unsigned r, unsigned g, unsigned b) noexcept {
+    return static_cast<std::uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+inline constexpr auto welcome_ink = rgb565(welcome_rgb >> 16, (welcome_rgb >> 8) & 255,
+                                           welcome_rgb & 255);
 
 enum class LockOverlay { none, help, power };
 
@@ -71,6 +79,8 @@ struct UiState {
     bool physical_keyboard = false;
     const char *lock_hint = nullptr;
     const char *lock_notice = nullptr;
+    WelcomeArt welcome_art = WelcomeArt::teide;
+    bool welcome_sd_mounted = false;
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;

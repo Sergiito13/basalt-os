@@ -146,6 +146,7 @@ void session(Access &gate) {
         dirty |= waiting != gate.waiting();
         waiting = gate.waiting();
         auto state = snapshot(flow, refresh.cursor, gate.notice());
+        state.welcome_sd_mounted = sd.mounted();
         const auto redraw = refresh.update(xTaskGetTickCount() * portTICK_PERIOD_MS, dirty, state);
         if (redraw != Redraw::none) {
             state.cursor = refresh.cursor;

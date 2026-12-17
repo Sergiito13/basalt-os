@@ -3,7 +3,20 @@
 #include "basalt/lock_flow.hpp"
 #include "basalt/pixel_ui.hpp"
 
+#include <string_view>
+
 namespace basalt::preview {
+
+constexpr WelcomeArt welcome_option(std::wstring_view args) noexcept {
+    return args == L"--peren" ? WelcomeArt::peren : WelcomeArt::teide;
+}
+
+// Restore the original palette value lost during RGB565 quantization.
+constexpr std::uint32_t preview_rgb(std::uint16_t color) noexcept {
+    if (color == welcome_ink) return welcome_rgb;
+    return ((color >> 11) * 255 / 31 << 16) |
+           (((color >> 5) & 63) * 255 / 63 << 8) | ((color & 31) * 255 / 31);
+}
 
 enum class PanelKey { control, escape, enter, other };
 enum class PanelAction { pass, consume, close_preview };
@@ -22,8 +35,9 @@ inline PanelAction handle_panel(LockOverlay &panel, PanelKey key) noexcept {
     return PanelAction::consume;
 }
 
-inline UiState ui_state(const LockFlow &flow) noexcept {
+inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide) noexcept {
     UiState state;
+    state.welcome_art = art;
     switch (flow.screen()) {
     case LockScreen::terminal:
         state.screen = Screen::terminal;

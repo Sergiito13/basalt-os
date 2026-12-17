@@ -53,6 +53,27 @@ The display keeps the most recent result and accepts up to 56 printable ASCII
 characters per line. Left, Right and Backspace edit at the cursor. Long commands
 scroll horizontally without changing the layout.
 
+Each Terminal session opens with the Teide in volcanic orange under a blue
+ASCII sky. The right panel shows the BasaltOS wordmark, target hardware and
+storage status; unavailable Wi-Fi or microSD information is shown as `--`.
+The interactive prompt stays below the artwork, across the full width. Editing, Tab completion and blank
+submissions keep the artwork visible. The first command, including
+`clear` or `limpiar`, replaces it. Exit and reopen Terminal to see it again.
+On the device, the idle cursor toggles every 500 ms. Only the eight prompt
+rows refresh, keeping the artwork static. Input restores the visible cursor.
+
+Run the Windows preview with either command, unlock it and press Enter
+on Terminal. The optional switch selects Peren for that preview process.
+
+~~~powershell
+.\build\desktop-debug\simulator\basalt_preview.exe
+.\build\desktop-debug\simulator\basalt_preview.exe --peren
+~~~
+
+Both designs use the shared 240×135 renderer and its 5×7 monospace glyphs.
+The preview displays #EF8B32 for the artwork. The device uses its RGB565
+equivalent (0xEC46). Firmware defaults to Teide.
+
 - Mix [English and Spanish commands](docs/shell-bilingual-commands.md) in one
   session, e.g. `listar -l /sd`, `cd /sd`, then `teide`.
 - `help`, `ayuda`, F1 and F2 list all 33 pairs. Press Enter on an empty

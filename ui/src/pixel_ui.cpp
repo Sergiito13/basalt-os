@@ -3,6 +3,7 @@
 #include "teide_asset.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace basalt {
 namespace {
@@ -10,7 +11,7 @@ namespace {
 using Color = std::uint16_t;
 
 constexpr Color rgb(unsigned r, unsigned g, unsigned b) noexcept {
-    return static_cast<Color>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+    return rgb565(r, g, b);
 }
 
 constexpr Color cream = rgb(255, 233, 193);
@@ -116,6 +117,9 @@ constexpr Glyph digits[] = {
     {14,17,17,15,1,1,14},
 };
 constexpr Glyph percent{24,25,2,4,8,19,3};
+constexpr Glyph backslash{16,16,8,4,2,1,1}, underscore{0,0,0,0,0,0,31},
+    less{1,2,4,8,4,2,1}, left_paren{2,4,8,8,8,4,2}, right_paren{8,4,2,2,2,4,8},
+    bar{4,4,4,4,4,4,4}, dash{0,0,0,31,0,0,0};
 constexpr Glyph greater{16,8,4,2,4,8,16}, quote{4,4,8,0,0,0,0};
 constexpr Glyph blank{}, colon{0,0,4,0,4,0,0}, comma{0,0,0,0,0,4,8},
     dot{0,0,0,0,0,0,4}, star{0,4,21,14,21,4,0}, slash{1,1,2,4,8,16,16},
@@ -141,7 +145,17 @@ const Glyph& glyph(unsigned ch) noexcept {
     case ',': return comma;
     case '.': return dot;
     case '*': return star;
+    case '#': { static constexpr Glyph hash{10,31,10,10,31,10,0}; return hash; }
+    case '+': { static constexpr Glyph plus{0,4,4,31,4,4,0}; return plus; }
+    case 0x60: { static constexpr Glyph grave{8,4,0,0,0,0,0}; return grave; }
     case '/': return slash;
+    case '\\': return backslash;
+    case '_': return underscore;
+    case '<': return less;
+    case '(': return left_paren;
+    case ')': return right_paren;
+    case '|': return bar;
+    case '-': return dash;
     case '%': return percent;
     case '>': return greater;
     case 39: return quote;
@@ -603,8 +617,107 @@ void launcher_header(const Row& row, bool demo) noexcept {
     row.fill(4, 13, 232, 1, white);
 }
 
-void terminal_screen(const Row& row, const Shell& session, bool physical) noexcept {
-    launcher_header(row, !physical);
+void teide_welcome(const Row& row, const UiState& state) noexcept {
+    static constexpr std::string_view art[] = {
+        "  .      __       *",
+        "     .--(__)--.     .",
+        " *    " "\x60" "------'    _",
+        R"(             /\    (_))",
+        R"(            /##\)",
+        R"(    .    __/####\_   .)",
+        R"(        /#/\#####\_)",
+        R"(     __/#/  \###+++#\)",
+        R"(  __/###/    \#+::::#\)",
+        R"(_/_____/______\_______\_)",
+    };
+    constexpr int art_x = 6, art_y = 19, pitch = 6, line_height = 8, divider_x = 152;
+    static_assert([] {
+        for (auto line : art)
+            if (art_x + static_cast<int>(line.size()) * pitch > divider_x) return false;
+        return art_y + static_cast<int>(std::size(art)) * line_height <
+               terminal_layout::prompt_top(ShellOutput::welcome);
+    }());
+    constexpr auto sky = rgb(83, 118, 140), stars = rgb(120, 148, 163);
+    constexpr auto lava = rgb(199, 108, 41), glow = rgb(255, 175, 85);
+    constexpr auto shade = rgb(186, 85, 28), divider = rgb(45, 41, 36);
+    constexpr auto title = rgb(255, 243, 230), labels = rgb(145, 168, 181);
+    constexpr int panel_x = 157;
+    if (row.y >= art_y && row.y < art_y + line_height * static_cast<int>(std::size(art))) {
+        const auto line = (row.y - art_y) / line_height;
+        const int top = art_y + line_height * line;
+        if (row.y < top + 7) {
+            for (std::size_t column = 0; column < art[line].size(); ++column) {
+                const auto ch = art[line][column];
+                if (ch == ' ') continue;
+                auto ink = welcome_ink;
+                if (ch == '*') ink = stars;
+                else if (line < 3 || ch == '.' || (line == 3 && column > 16)) ink = sky;
+                else if (ch == '#') ink = lava;
+                else if (ch == '+') ink = glow;
+                else if (ch == ':') ink = shade;
+                draw_glyph(row, art_x + pitch * static_cast<int>(column), top, 1, ch, ink);
+            }
+        }
+    }
+
+    // Compact 4-by-5 letterforms leave space for the 13-column device label.
+    static constexpr unsigned logo[][5] = {
+        {14,9,14,9,14}, {6,9,15,9,9}, {7,8,6,1,14}, {6,9,15,9,9},
+        {8,8,8,8,15}, {15,6,6,6,6}, {6,9,9,9,6}, {7,8,6,1,14}
+    };
+    constexpr int logo_top = 25;
+    static_assert(panel_x + 10 * static_cast<int>(std::size(logo)) <= screen_width);
+    static_assert(panel_x + pitch * 13 <= screen_width);
+    if (row.y >= logo_top && row.y < logo_top + 10) {
+        const auto letter_row = (row.y - logo_top) / 2;
+        for (std::size_t i = 0; i < std::size(logo); ++i) {
+            for (int bit = 0; bit < 4; ++bit) {
+                if (logo[i][letter_row] & (8u >> bit)) {
+                    row.fill(panel_x + 10 * static_cast<int>(i) + 2 * bit, row.y, 2, 1,
+                             i < 6 ? title : welcome_ink);
+                }
+            }
+        }
+    }
+    row.fill(divider_x, 22, 1, 74, divider);
+    row.fill(panel_x, 42, 78, 1, rgb(96, 66, 34));
+    row.fill(6, 105, 229, 1, divider);
+    text(row, panel_x, 50, "CARDPUTER ADV", rgb(239, 226, 212));
+    text(row, panel_x, 63, "ESP32-S3", rgb(183, 190, 196));
+    text(row, panel_x, 79, "WI-FI    --", labels);
+    text(row, panel_x, 90, state.welcome_sd_mounted ? "MICROSD    SI" : "MICROSD  --", labels);
+}
+
+void peren_welcome(const Row& row) noexcept {
+    static constexpr const char* peren[] = {
+        R"(        _______)",
+        R"(       (O)___(O))",
+        R"( \|/    \_v_/    \|/)",
+        R"(  *-----/   \-----*)",
+        R"(       (     ))",
+        R"(  *----/     \----*)",
+        R"( /|\   \_____/   /|\    ____)",
+        R"(          \  \        /  __ \)",
+        R"(           \  \______/  (  )/)",
+        R"(            \__________/ \_/)",
+    };
+    const auto draw = [&](const auto& lines) {
+        const int top = 55 - 4 * static_cast<int>(std::size(lines));
+        if (row.y < top) return;
+        const auto line = static_cast<unsigned>(row.y - top) / 8;
+        if (line < std::size(lines))
+            text(row, 33, top + 8 * static_cast<int>(line), lines[line], welcome_ink);
+    };
+    draw(peren);
+    text(row, 185, 97, "BasaltOS", white);
+}
+
+void terminal_screen(const Row& row, const Shell& session, const UiState& state) noexcept {
+    const bool physical = state.physical_keyboard;
+    const bool teide_start = session.output() == ShellOutput::welcome &&
+                             state.welcome_art == WelcomeArt::teide;
+    if (teide_start) row.fill(0, row.y, screen_width, 1, 0);
+    else launcher_header(row, !physical);
     if (row.y < 14) return;
     if (row.y >= 119) {
         row.fill(4, 119, 232, 1, white);
@@ -628,7 +741,10 @@ void terminal_screen(const Row& row, const Shell& session, bool physical) noexce
     }
 
     const auto output = session.output();
-    if (output != ShellOutput::cleared) {
+    if (output == ShellOutput::welcome) {
+        if (teide_start) teide_welcome(row, state);
+        else peren_welcome(row);
+    } else if (output != ShellOutput::cleared) {
         text(row, 8, 19, "Basalt Shell", white);
         text(row, 83, 19, "v0.1.0", gray);
         text(row, 8, 27, "Escribe '", gray);
@@ -679,6 +795,7 @@ void terminal_screen(const Row& row, const Shell& session, bool physical) noexce
     const int top = terminal_layout::prompt_top(output);
     prompt(top, session.input() + session.first_visible());
     if (session.first_visible()) text(row, 26, top, "<", accent);
+    if (!state.cursor) return;
     const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
     if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, accent);
     else row.fill(cursor_x, top + 7, 5, 1, accent);
@@ -789,7 +906,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     switch (state.screen) {
     case Screen::terminal: {
         static constexpr Shell welcome{};
-        terminal_screen(row, state.terminal ? *state.terminal : welcome, state.physical_keyboard);
+        terminal_screen(row, state.terminal ? *state.terminal : welcome, state);
         break;
     }
     case Screen::files: files_screen(row, state); break;

@@ -51,7 +51,9 @@ See the [architecture](docs/architecture.md) and [roadmap](ROADMAP.md).
 Open Terminal with Enter in the launcher. Type a lowercase command and press Enter.
 The display keeps the most recent result and accepts up to 56 printable ASCII
 characters per line. Left, Right and Backspace edit at the cursor. Long commands
-scroll horizontally without changing the layout.
+scroll horizontally without changing the layout. PgUp/PgDn/End (Fn+4/5/6
+on Cardputer ADV) browse previous output and return to the bottom. Up/Down
+still recall commands. See the [Shell 2.0 roadmap](docs/shell-v2-roadmap.md).
 
 Each Terminal session opens with the Teide in volcanic orange under a blue
 ASCII sky. The right panel shows the BasaltOS wordmark, target hardware and

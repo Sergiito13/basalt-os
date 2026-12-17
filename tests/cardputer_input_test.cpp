@@ -57,6 +57,14 @@ int main() {
                                LockKey::up, LockKey::left, LockKey::down, LockKey::right};
     for (unsigned i = 0; i < 8; ++i)
         CHECK(keyboard.apply(128 + codes[i], sink) && sink.key == actions[i]);
+    const unsigned scrolling[] = {21, 25, 31};
+    const LockKey scrolling_keys[] = {LockKey::output_older, LockKey::output_newer, LockKey::output_latest};
+    for (unsigned i = 0; i < 3; ++i) {
+        keyboard.reset();
+        keyboard.apply(131, sink);
+        CHECK(keyboard.apply(128 + scrolling[i], sink) && sink.key == scrolling_keys[i]);
+        CHECK(keyboard.repeat(400, sink) == (i < 2));
+    }
     Bus overflow{9, 10};
     for (auto &event : overflow.events) event = 134;
     CHECK(drain(overflow, keyboard, sink) == Poll::lost && overflow.reads == 10 && overflow.ack == 9);
@@ -204,6 +212,16 @@ int main() {
     CHECK(terminal_refresh.update(500, false, state) == Redraw::terminal_cursor);
     CHECK(!terminal_refresh.cursor);
     rows = end = terminal_layout::prompt_top(ShellOutput::welcome);
+    waits = 0;
+    CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 116 && waits == 1);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(terminal.type(u'p') && terminal.type(u'w') && terminal.type(u'd'));
+        CHECK(terminal.submit() == Shell::Result::redraw);
+    }
+    CHECK(terminal.scroll_output(true));
+    CHECK(terminal_layout::prompt_top(terminal.output()) != terminal_layout::scrollback_prompt_top);
+    rows = end = terminal_layout::scrollback_prompt_top;
     waits = 0;
     CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
     CHECK(!unsafe && !busy && end == 116 && waits == 1);

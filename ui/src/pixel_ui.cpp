@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "basalt/pixel_ui.hpp"
 
 #include "teide_asset.hpp"
@@ -712,6 +713,26 @@ void peren_welcome(const Row& row) noexcept {
     text(row, 185, 97, "BasaltOS", white);
 }
 
+
+void scrollback_view(const Row& row, const Shell& session) noexcept {
+    constexpr int top = 33, pitch = 9;
+    static_assert(top + (Shell::scrollback_visible - 1) * pitch + 7 <=
+                  terminal_layout::scrollback_prompt_top);
+    const int first = session.scrollback_first(), end = session.scrollback_end();
+    if (row.y >= 19 && row.y < 26) {
+        char label[32]{};
+        std::snprintf(label, sizeof label, "Historial %d-%d/%d",
+                      first + 1, end, session.scrollback_size());
+        text(row, 8, 19, label, accent);
+    }
+    const int index = row.y < top ? end : first + (row.y - top) / pitch;
+    if (index >= end) return;
+    if (const auto* line = session.scrollback_line(index)) {
+        const auto color = line->ink == Shell::HistoryInk::command ? accent :
+                           line->ink == Shell::HistoryInk::error ? error : white;
+        text(row, 8, top + (index - first) * pitch, line->value.data(), color);
+    }
+}
 void terminal_screen(const Row& row, const Shell& session, const UiState& state) noexcept {
     const bool physical = state.physical_keyboard;
     const bool teide_start = session.output() == ShellOutput::welcome &&
@@ -726,6 +747,11 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
             description(row, x + 3, 125, cap, accent);
             description(row, x + w + 4, 125, label, white);
         };
+        if (session.viewing_output()) {
+            text(row, 8, 123, physical ? "Fn+4/5 Historial   Fn+6 Final" :
+                "PgUp/PgDn Historial   End Final", white);
+            return;
+        }
         if (physical) {
             description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Cmd  Fn+3 Limpiar", white);
             return;
@@ -741,12 +767,16 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     }
 
     const auto output = session.output();
-    if (output == ShellOutput::welcome) {
+    if (session.viewing_output()) {
+        scrollback_view(row, session);
+    } else if (output == ShellOutput::welcome) {
         if (teide_start) teide_welcome(row, state);
         else peren_welcome(row);
     } else if (output != ShellOutput::cleared) {
         text(row, 8, 19, "Basalt Shell", white);
         text(row, 83, 19, "v0.1.0", gray);
+        if (session.scrollback_size())
+            text(row, 151, 19, physical ? "Fn+4 Historial" : "PgUp Historial", gray);
         text(row, 8, 27, "Escribe '", gray);
         text(row, 62, 27, "help", accent);
         text(row, 86, 27, "' para ver los comandos.", gray);
@@ -759,8 +789,8 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
             draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], white);
         if (value.size() > visible.size()) draw_glyph(row, 230, y, 1, '>', accent);
     };
-    if (*session.submitted()) prompt(37, session.submitted());
-    switch (output) {
+    if (!session.viewing_output() && *session.submitted()) prompt(37, session.submitted());
+    switch (session.viewing_output() ? ShellOutput::cleared : output) {
     case ShellOutput::help:
     case ShellOutput::commands:
     case ShellOutput::error:
@@ -792,7 +822,7 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
         break;
     default: break;
     }
-    const int top = terminal_layout::prompt_top(output);
+    const int top = terminal_layout::prompt_top(session);
     prompt(top, session.input() + session.first_visible());
     if (session.first_visible()) text(row, 26, top, "<", accent);
     if (!state.cursor) return;

@@ -53,6 +53,9 @@ class Keyboard {
             case 1: return sink.press(LockKey::help);
             case 2: return sink.press(LockKey::commands);
             case 3: return sink.press(LockKey::clear);
+            case 4: arrow = LockKey::output_older; break;
+            case 5: arrow = LockKey::output_newer; break;
+            case 6: return sink.press(LockKey::output_latest);
             case 39: arrow = LockKey::up; break;
             case 52: arrow = LockKey::left; break;
             case 53: arrow = LockKey::down; break;

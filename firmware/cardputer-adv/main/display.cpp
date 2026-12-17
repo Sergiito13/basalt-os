@@ -122,7 +122,7 @@ bool paint(const UiState &state, int brightness, Redraw redraw) {
         return esp_lcd_panel_draw_bitmap(panel, 0, top, screen_width, end, pixels) == ESP_OK;
     };
     const auto wait = [] { return ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(250)) == 1; };
-    if (!send_frame(redraw, render, submit, wait)) return false;
+    if (!send_frame(redraw, state, render, submit, wait)) return false;
     const auto target = duty(brightness);
     if (target == current) return true;
     if (ledc_set_duty_and_update(mode, channel, target, 0) != ESP_OK) return false;

@@ -4,7 +4,7 @@
 
 namespace basalt {
 namespace device {
-enum class Redraw { none, full, cursor };
+enum class Redraw { none, full, cursor, terminal_cursor };
 
 // Session-local so a failed transfer always forces a new first paint.
 struct Refresh {
@@ -12,8 +12,9 @@ struct Refresh {
     Screen previous{};
     bool first = true, cursor = true, blinking = false;
     Redraw update(std::uint32_t now, bool dirty, const UiState &state) {
-        const bool active = state.screen == Screen::lock && !state.lock_notice &&
-                            state.overlay == LockOverlay::none;
+        const bool terminal = state.screen == Screen::terminal && state.terminal;
+        const bool active = terminal || (state.screen == Screen::lock && !state.lock_notice &&
+                                         state.overlay == LockOverlay::none);
         if (first || dirty || state.screen != previous || active != blinking) {
             previous = state.screen;
             blinking = active;
@@ -25,7 +26,7 @@ struct Refresh {
         if (!active || now - last < 500) return Redraw::none;
         last = now;
         cursor = !cursor;
-        return Redraw::cursor;
+        return terminal ? Redraw::terminal_cursor : Redraw::cursor;
     }
 };
 
@@ -53,12 +54,19 @@ inline constexpr int strip_rows = 8;
 // A submit only borrows the strip until completion. A failed wait requires
 // tearing down the IO before another frame can use the buffer.
 template<class Render, class Submit, class Wait>
-bool send_frame(Redraw redraw, Render render, Submit submit, Wait wait) {
+bool send_frame(Redraw redraw, const UiState &state, Render render, Submit submit, Wait wait) {
     if (redraw == Redraw::none) return true;
-    const int top = redraw == Redraw::cursor ? lock_layout::cursor_top : 0;
-    const int height = redraw == Redraw::cursor ? lock_layout::cursor_bottom : screen_height;
-    for (int y = top; y < height; y += strip_rows) {
-        const int n = height - y < strip_rows ? height - y : strip_rows;
+    int top = 0, bottom = screen_height;
+    if (redraw == Redraw::cursor) {
+        top = lock_layout::cursor_top;
+        bottom = lock_layout::cursor_bottom;
+    } else if (redraw == Redraw::terminal_cursor) {
+        if (!state.terminal) return false;
+        top = terminal_layout::prompt_top(state.terminal->output());
+        bottom = top + 8;
+    }
+    for (int y = top; y < bottom; y += strip_rows) {
+        const int n = bottom - y < strip_rows ? bottom - y : strip_rows;
         for (int i = 0; i < n; ++i) render(y + i, i);
         if (!submit(y, y + n) || !wait()) return false;
     }

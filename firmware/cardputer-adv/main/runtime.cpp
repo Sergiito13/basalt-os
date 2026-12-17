@@ -96,6 +96,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.terminal = &flow.shell();
     state.files = &flow.files();
     state.editor = &flow.editor();
+    state.appearance = &flow.appearance();
     state.monitor = &flow.monitor();
     // Hardware PWM replaces simulator pixel dimming.
     return state;

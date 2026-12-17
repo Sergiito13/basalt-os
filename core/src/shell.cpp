@@ -7,11 +7,14 @@
 #include <limits>
 #include <new>
 #include <ctime>
+#include <iterator>
 
 namespace basalt {
 namespace {
 constexpr struct Command {
     std::string_view name, spanish, usage, summary;
+    std::string_view canonical{};
+    constexpr std::string_view operation() const noexcept { return canonical.empty() ? name : canonical; }
 } commands[] = {
     {"help", "ayuda", "help [comando]", "Ayuda general o de un comando"},
     {"clear", "limpiar", "clear", "Limpia la pantalla"},
@@ -62,6 +65,19 @@ constexpr struct Command {
     {"version", "version", "version", "Version de Basalt OS"},
     {"reboot", "reiniciar", "reboot", "Reinicia tras confirmacion"},
     {"monitor", "recursos", "monitor", "Abre el monitor de recursos"},
+    {"peren", "peren", "peren", "Peren en ASCII"},
+    {"basalto", "basalto", "basalto", "Version de Basalt OS", "version"},
+    {"magma", "magma", "magma", "Temperatura interna disponible"},
+    {"caldera", "caldera", "caldera", "Abre el monitor de recursos", "monitor"},
+    {"aliseo", "aliseo", "aliseo", "Estado local sin enviar trafico"},
+    {"tabaiba", "tabaiba", "tabaiba [10-100]", "Brillo y estado del ahorro"},
+    {"tajinaste", "tajinaste", "tajinaste [tema|opcion]", "Temas, color, arte y guardado"},
+    {"gofio", "gofio", "gofio", "Un detalle de Canarias"},
+    {"chacho", "chacho", "chacho", "Saludo canario"},
+    {"alias", "alias", "alias [nombre comando]", "Alias locales de solo lectura"},
+    {"unalias", "quitaralias", "unalias nombre", "Quita un alias local"},
+    {"set", "variable", "set nombre valor", "Variable local; echo $nombre"},
+    {"unset", "quitarvar", "unset nombre", "Quita una variable local"},
 };
 
 constexpr bool valid_catalogue() noexcept {
@@ -224,7 +240,7 @@ bool valid_history(const HistoryStore::Record &data) noexcept {
 }
 
 bool private_arguments(std::string_view verb, std::string_view command) noexcept {
-    if (verb == "ssh" || verb == "note" || verb == "grep" || verb == "find") return true;
+    if (verb == "ssh" || verb == "note" || verb == "grep" || verb == "find" || verb == "set") return true;
     constexpr std::string_view markers[] = {
         "password=", "passwd=", "secret=", "token=", "api_key=", "apikey=", "clave=",
         "--password", "--token", "--secret", "--api-key", "authorization:"
@@ -569,8 +585,9 @@ bool Shell::complete() noexcept {
     }
 
     const auto end_of_word = typed.find(' ', stage);
-    const auto *active = end_of_word == typed.npos ? nullptr :
-                         lookup(typed.substr(stage, end_of_word - stage));
+    const auto active_word = end_of_word == typed.npos ? std::string_view{} : typed.substr(stage, end_of_word - stage);
+    const auto *active = lookup(active_word);
+    if (!active && !filter) if (const auto *name = local_alias(active_word)) active = lookup(name);
     if (end_of_word != typed.npos && (!active || (filter && !pipe_filter(*active)))) return false;
     auto args_start = end_of_word == typed.npos ? stage : typed.find_first_not_of(' ', end_of_word);
     if (args_start == typed.npos) args_start = typed.size();
@@ -640,9 +657,10 @@ bool Shell::complete() noexcept {
                 } else if (starts_with(command.spanish, arg)) offer(command.spanish);
                 else offer(command.name);
             }
+            if (!filter) for (const auto &slot : aliases_) if (slot.target) offer(slot.name.data());
         }
     } else {
-        const auto verb = active->name;
+        const auto verb = active->operation();
         if (verb == "open") {
             offer("archivos");
         } else if (verb == "grep") {
@@ -918,7 +936,8 @@ Shell::Result Shell::submit() noexcept {
     }
     const auto word = command.substr(0, command.find(' '));
     const auto *item = lookup(word);
-    auto verb = item ? item->name : std::string_view{};
+    const auto *alias = item ? nullptr : local_alias(word);
+    auto verb = item ? item->operation() : alias ? std::string_view(alias) : std::string_view{};
     auto args = command.substr(word.size());
     if (verb == "exit" && args.empty()) return Result::exit;
     if (verb == "lock" && args.empty()) return Result::lock;
@@ -936,12 +955,14 @@ Shell::Result Shell::submit() noexcept {
         archive_output();
         recorded_command_ = false;
         std::string_view source;
-        const bool valid_pipe = parse_pipe(command, verb, args, source);
+        std::size_t split = command.npos;
+        const bool valid_pipe = (!alias || (find_pipe(command, split) && split == command.npos)) &&
+                                parse_pipe(command, verb, args, source);
         const bool redacted = private_arguments(verb, command);
         const bool control = verb == "history" && !args.empty();
-        if (item && valid_pipe && !redacted && !control) {
+        if ((item || alias) && valid_pipe && !redacted && !control) {
             remember(input());
-            record_persistent(input());
+            if (!alias) record_persistent(input());
         }
         if (redacted) {
             submitted_.fill(0);
@@ -1309,6 +1330,199 @@ void Shell::show_catalogue(std::size_t first) noexcept {
 }
 
 
+
+const Appearance& Shell::appearance() const noexcept {
+    static constexpr Appearance fallback{};
+    return system_ ? system_->appearance : fallback;
+}
+
+const char* Shell::local_alias(std::string_view name) const noexcept {
+    for (const auto &slot : aliases_) if (slot.target && name == slot.name.data()) return slot.target;
+    return nullptr;
+}
+
+const char* Shell::local_value(std::string_view name) const noexcept {
+    if (name.empty()) return nullptr;
+    for (const auto &slot : variables_) if (name == slot.name.data()) return slot.value.data();
+    return nullptr;
+}
+
+bool Shell::local_command(std::string_view verb, std::string_view args) noexcept {
+    if (verb != "alias" && verb != "unalias" && verb != "set" && verb != "unset") return false;
+    const auto fail_usage = [&](const char *why) {
+        output_ = ShellOutput::error;
+        print(why);
+        return true;
+    };
+    if (verb == "alias" && args.empty()) {
+        unsigned row = 0;
+        for (const auto &slot : aliases_) if (slot.target)
+            std::snprintf(lines_[row++].value.data(), columns+1, "%s -> %s", slot.name.data(), slot.target);
+        if (!row) print("Sin alias locales");
+        return true;
+    }
+    std::string_view name, value;
+    if (!take_argument(args, name) || name.size() > local_name ||
+        name.front() < 'a' || name.front() > 'z' ||
+        std::any_of(name.begin(), name.end(), [](char c) {
+            return !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
+        }) || lookup(name) || name == "si" || name == "no" || name == "yes") {
+        return fail_usage("Nombre reservado o no valido");
+    }
+    const bool removing = verb == "unalias" || verb == "unset";
+    if ((!removing && !take_argument(args, value, true)) || !args.empty())
+        return fail_usage("Usa nombre y un valor literal");
+    if (verb == "alias" || verb == "unalias") {
+        AliasSlot *empty = nullptr, *found = nullptr;
+        for (auto &slot : aliases_) {
+            if (slot.target && name == slot.name.data()) found = &slot;
+            if (!slot.target && !empty) empty = &slot;
+        }
+        if (removing) {
+            if (!found) return fail_usage("Alias no encontrado");
+            *found = {};
+            print("Alias quitado");
+            return true;
+        }
+        if (local_value(name)) return fail_usage("Nombre de variable reservado");
+        const auto *built_in = lookup(value);
+        static constexpr std::string_view allowed[] = {
+            "pwd", "ls", "cat", "head", "tail", "more", "hex", "df", "tree", "stat", "du",
+            "checksum", "sysinfo", "version", "date", "uptime", "calc", "peren", "gofio", "chacho"
+        };
+        if (!built_in || std::find(std::begin(allowed), std::end(allowed), built_in->operation()) == std::end(allowed))
+            return fail_usage("Alias solo a comando de lectura");
+        if (!found) found = empty;
+        if (!found) return fail_usage("Limite: 6 alias");
+        *found = {};
+        name.copy(found->name.data(), name.size());
+        found->target = built_in->operation().data();
+        print("Alias local guardado");
+        return true;
+    }
+    VarSlot *empty = nullptr, *found = nullptr;
+    for (auto &slot : variables_) {
+        if (name == slot.name.data()) found = &slot;
+        if (!slot.name[0] && !empty) empty = &slot;
+    }
+    if (removing) {
+        if (!found) return fail_usage("Variable no encontrada");
+        *found = {};
+        print("Variable quitada");
+        return true;
+    }
+    if (local_alias(name)) return fail_usage("Nombre de alias reservado");
+    if (value.size() > local_value_limit) return fail_usage("Variable: maximo 24 B");
+    if (!found) found = empty;
+    if (!found) return fail_usage("Limite: 4 variables");
+    *found = {};
+    name.copy(found->name.data(), name.size());
+    value.copy(found->value.data(), value.size());
+    print("Variable local guardada");
+    return true;
+}
+
+bool Shell::theme_command(std::string_view args) noexcept {
+    const auto error = [&](const char *why) {
+        output_ = ShellOutput::error;
+        print(why);
+        return true;
+    };
+    if (!system_) return error("Apariencia no disponible");
+    auto &profile = system_->appearance;
+    if (args.empty()) {
+        std::snprintf(lines_[0].value.data(), columns + 1, "Tema: %s", theme_names[static_cast<unsigned>(profile.theme)].data());
+        lines_[1] = {"basalto  teide  aliseo"};
+        lines_[2] = {"laurisilva  tajinaste  ceniza"};
+        lines_[3] = {"color ROL TEMA / arte FIGURA"};
+        lines_[4] = {"guardar / cargar / borrar"};
+        lines_[5] = {"restaurar: Basalto de fabrica"};
+        return true;
+    }
+    std::string_view action, key, value;
+    if (!take_argument(args, action)) return error("Opcion de tema no valida");
+    if (action == "color") {
+        if (!take_argument(args, key) || !take_argument(args, value) || !args.empty())
+            return error("Usa color ROL TEMA");
+        auto role = std::find(std::begin(tone_names), std::end(tone_names), key);
+        if (role == std::end(tone_names))
+            return error("Roles: prompt texto resultado\nerror ascii");
+        const auto it = std::find(std::begin(theme_names), std::end(theme_names), value);
+        if (it == std::end(theme_names) && value != "base") return error("Tema no valido");
+        profile.roles[role - std::begin(tone_names)] =
+            value == "base" ? Appearance::inherit : static_cast<std::uint8_t>(it - std::begin(theme_names));
+        print("Color aplicado");
+        return true;
+    }
+    if (action == "arte") {
+        if (!take_argument(args, value) || !args.empty()) return error("Usa arte teide o peren");
+        if (value == "teide") profile.welcome = WelcomeChoice::teide;
+        else if (value == "peren") profile.welcome = WelcomeChoice::peren;
+        else return error("Usa arte teide o peren");
+        show(ShellOutput::welcome);
+        return true;
+    }
+    if (!args.empty()) return error("Opcion de tema no valida");
+    if (action == "restaurar") { profile = {}; print("Basalto de fabrica"); return true; }
+    if (action == "guardar" || action == "cargar" || action == "borrar") {
+        auto *store = system_->theme_store;
+        if (!store) return error("Preferencias no disponibles");
+        if (action == "guardar") {
+            if (!store->write(ThemeStore::encode(profile))) return error("Error al guardar preferencias");
+            print("Preferencias guardadas");
+        } else if (action == "borrar") {
+            if (!store->erase()) return error("Error al borrar preferencias");
+            print("Preferencias guardadas borradas");
+        } else {
+            ThemeStore::Record data{};
+            const auto outcome = store->read(data);
+            if (outcome == ThemeStore::Read::missing) return error("No hay preferencias guardadas");
+            if (outcome == ThemeStore::Read::io) return error("Error al cargar preferencias");
+            if (outcome != ThemeStore::Read::ready || !ThemeStore::decode(data, profile))
+                return error("Preferencias no validas");
+            print("Preferencias aplicadas");
+        }
+        return true;
+    }
+    const auto it = std::find(std::begin(theme_names), std::end(theme_names), action);
+    if (it == std::end(theme_names)) return error("Tema no valido");
+    profile.theme = static_cast<Theme>(it - std::begin(theme_names));
+    profile.roles.fill(Appearance::inherit);
+    print("Tema aplicado");
+    return true;
+}
+
+bool Shell::execute_identity(std::string_view verb, std::string_view args) noexcept {
+    if (local_command(verb, args)) return true;
+    if (verb == "tajinaste") return theme_command(args);
+    if (verb == "echo") {
+        // Only a whole, unquoted value expands, after command and pipe parsing.
+        // The returned bytes go straight to the display and never to execution.
+        while (!args.empty() && args.front() == ' ') args.remove_prefix(1);
+        if (args.empty() || args.front() != '$' || args.find(' ') != args.npos) return false;
+        if (const auto *value = local_value(args.substr(1))) print(value);
+        else { output_ = ShellOutput::error; print("Variable no encontrada"); }
+        return true;
+    }
+    if (verb != "peren" && verb != "magma" && verb != "chacho" && verb != "gofio") return false;
+    if (!args.empty()) {
+        output_ = ShellOutput::error;
+        print("Este comando no usa argumentos");
+        return true;
+    }
+    if (verb == "peren") { output_ = ShellOutput::mascot; return true; }
+    if (verb == "chacho") { print("Chacho, que bueno verte."); return true; }
+    if (verb == "gofio") { print("Gofio: combustible de Peren."); return true; }
+    int tenths = 0;
+    if (system_ && system_->temperature_tenths && system_->temperature_tenths(tenths)) {
+        const auto signed_value = static_cast<long long>(tenths);
+        const auto mag = static_cast<unsigned long long>(signed_value < 0 ? -signed_value : signed_value);
+        std::snprintf(lines_[0].value.data(), columns + 1, "Interna: %s%llu.%u C",
+                      signed_value < 0 ? "-" : "", mag / 10, static_cast<unsigned>(mag % 10));
+    } else print("Temperatura no disponible");
+    return true;
+}
+
 bool Shell::execute_utility(std::string_view verb, std::string_view args) noexcept {
     const auto error = [&](std::string_view msg) noexcept {
         output_ = ShellOutput::error;
@@ -1490,7 +1704,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         output_ = ShellOutput::error;
         return print("monitor no usa argumentos");
     }
-    if (execute_utility(verb, args)) return;
+    if (execute_identity(verb, args) || execute_utility(verb, args)) return;
     if (verb == "ssh") {
         auto rest = args;
         std::string_view token, destination;
@@ -1542,7 +1756,11 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         }
         return;
     }
-    if (verb == "ifconfig") {
+    if (verb == "ifconfig" || verb == "aliseo") {
+        if (verb == "aliseo" && !args.empty()) {
+            output_ = ShellOutput::error;
+            return print("aliseo no usa argumentos");
+        }
         auto rest = args;
         while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
         unsigned index = 0;
@@ -1683,7 +1901,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
             std::snprintf(lines_[4].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
         return;
     }
-    if (verb == "brightness") {
+    if (verb == "brightness" || verb == "tabaiba") {
         if (!system_) {
             output_ = ShellOutput::error;
             return print("Control de brillo no disponible");
@@ -1704,6 +1922,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
             system_->brightness = level;
         }
         std::snprintf(lines_[0].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
+        if (verb == "tabaiba") lines_[1] = {"Ahorro automatico no disponible"};
         return;
     }
     if (verb == "df" && (args.empty() || args == " /sd")) {
@@ -1828,7 +2047,12 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     if (verb == "help") {
         auto name = args;
         while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-        if (const auto *item = lookup(name)) {
+        const auto *item = lookup(name);
+        if (!item) if (const auto *target = local_alias(name)) {
+            item = lookup(target);
+            std::snprintf(lines_[3].value.data(), columns+1, "Alias local: %.*s", static_cast<int>(name.size()), name.data());
+        }
+        if (item) {
             item->usage.copy(lines_[0].value.data(), item->usage.size());
             item->summary.copy(lines_[1].value.data(), item->summary.size());
             pair_line(lines_[2], *item);

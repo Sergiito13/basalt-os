@@ -59,6 +59,8 @@ class LockFlow {
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
     const Shell &shell() const noexcept { return shell_; }
+    const Appearance& appearance() const noexcept { return system_.appearance; }
+    void set_theme_store(ThemeStore *store) noexcept { system_.theme_store = store; }
     const FileBrowser &files() const noexcept { return files_; }
     const TextEditor &editor() const noexcept { return editor_; }
     int brightness() const noexcept { return system_.brightness; }

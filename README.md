@@ -173,3 +173,13 @@ vuelve a la terminal (con Fn en ADV). Se actualiza solo mientras está
 abierto. El simulador distingue métricas del anfitrión de su microSD demo;
 una métrica sin fuente fiable se muestra como «No disponible».
 [Fuentes y límites](docs/shell-v2-roadmap.md#fase-6-monitor-de-recursos).
+
+
+#### Identidad canaria y temas
+
+`peren`, `teide`, `basalto`, `magma`, `caldera`, `aliseo`,
+`tabaiba`, `tajinaste`, `gofio` y `chacho`. Elige estilo con
+`tajinaste aliseo` o cambia la bienvenida con `tajinaste arte peren`.
+Basalto sigue de fábrica. Usa `alias nombre comando` para atajos de
+lectura o `set nombre valor` y `echo $nombre` para texto literal.
+[Controles y persistencia](docs/shell-v2-roadmap.md#fase-7-identidad-canaria-y-personalización).

@@ -628,15 +628,31 @@ constexpr Color white = rgb(255, 255, 255);
 constexpr Color accent = rgb(255, 133, 0);
 constexpr Color gray = rgb(183, 183, 183);
 
-void launcher_header(const Row& row, bool demo) noexcept {
+void launcher_header(const Row& row, bool demo, Color highlight = accent, Color base = white) noexcept {
     row.fill(0, 0, screen_width, screen_height, 0);
-    text(row, 9, 3, "Basalt", white);
-    text(row, 47, 3, "OS", accent);
-    launcher_status(row, demo, white, accent);
-    row.fill(4, 13, 232, 1, white);
+    text(row, 9, 3, "Basalt", base);
+    text(row, 47, 3, "OS", highlight);
+    launcher_status(row, demo, base, highlight);
+    row.fill(4, 13, 232, 1, base);
 }
 
-void teide_welcome(const Row& row, const UiState& state) noexcept {
+struct TerminalColors {
+    Color prompt, text_color, result, failure, art;
+    bool original_art, original_error, original_text;
+};
+
+constexpr TerminalColors terminal_colors(const Appearance &appearance) noexcept {
+    const auto get = [&](Tone role) {
+        const auto color = tone_rgb(appearance, role);
+        return rgb((color >> 16) & 255, (color >> 8) & 255, color & 255);
+    };
+    return {get(Tone::prompt), get(Tone::text), get(Tone::result), get(Tone::error), get(Tone::art),
+            appearance.source(Tone::art) == 0, appearance.source(Tone::error) == 0,
+            appearance.source(Tone::text) == 0 && appearance.source(Tone::result) == 0 &&
+            appearance.source(Tone::prompt) == 0};
+}
+
+void teide_welcome(const Row& row, const UiState& state, TerminalColors colors) noexcept {
     static constexpr std::string_view art[] = {
         "  .      __       *",
         "     .--(__)--.     .",
@@ -668,12 +684,12 @@ void teide_welcome(const Row& row, const UiState& state) noexcept {
             for (std::size_t column = 0; column < art[line].size(); ++column) {
                 const auto ch = art[line][column];
                 if (ch == ' ') continue;
-                auto ink = welcome_ink;
+                auto ink = colors.art;
                 if (ch == '*') ink = stars;
                 else if (line < 3 || ch == '.' || (line == 3 && column > 16)) ink = sky;
-                else if (ch == '#') ink = lava;
-                else if (ch == '+') ink = glow;
-                else if (ch == ':') ink = shade;
+                else if (ch == '#') ink = colors.original_art ? lava : colors.art;
+                else if (ch == '+') ink = colors.original_art ? glow : colors.result;
+                else if (ch == ':') ink = colors.original_art ? shade : colors.art;
                 draw_glyph(row, art_x + pitch * static_cast<int>(column), top, 1, ch, ink);
             }
         }
@@ -693,7 +709,7 @@ void teide_welcome(const Row& row, const UiState& state) noexcept {
             for (int bit = 0; bit < 4; ++bit) {
                 if (logo[i][letter_row] & (8u >> bit)) {
                     row.fill(panel_x + 10 * static_cast<int>(i) + 2 * bit, row.y, 2, 1,
-                             i < 6 ? title : welcome_ink);
+                             i < 6 ? (colors.original_art ? title : colors.text_color) : colors.art);
                 }
             }
         }
@@ -707,7 +723,7 @@ void teide_welcome(const Row& row, const UiState& state) noexcept {
     text(row, panel_x, 90, state.welcome_sd_mounted ? "MICROSD    SI" : "MICROSD  --", labels);
 }
 
-void peren_welcome(const Row& row) noexcept {
+void peren_welcome(const Row& row, TerminalColors colors) noexcept {
     static constexpr const char* peren[] = {
         R"(        _______)",
         R"(       (O)___(O))",
@@ -725,14 +741,14 @@ void peren_welcome(const Row& row) noexcept {
         if (row.y < top) return;
         const auto line = static_cast<unsigned>(row.y - top) / 8;
         if (line < std::size(lines))
-            text(row, 33, top + 8 * static_cast<int>(line), lines[line], welcome_ink);
+            text(row, 33, top + 8 * static_cast<int>(line), lines[line], colors.art);
     };
     draw(peren);
-    text(row, 185, 97, "BasaltOS", white);
+    text(row, 185, 97, "BasaltOS", colors.text_color);
 }
 
 
-void scrollback_view(const Row& row, const Shell& session) noexcept {
+void scrollback_view(const Row& row, const Shell& session, TerminalColors colors) noexcept {
     constexpr int top = 33, pitch = 9;
     static_assert(top + (Shell::scrollback_visible - 1) * pitch + 7 <=
                   terminal_layout::scrollback_prompt_top);
@@ -741,18 +757,18 @@ void scrollback_view(const Row& row, const Shell& session) noexcept {
         char label[32]{};
         std::snprintf(label, sizeof label, "Historial %d-%d/%d",
                       first + 1, end, session.scrollback_size());
-        text(row, 8, 19, label, accent);
+        text(row, 8, 19, label, colors.prompt);
     }
     const int index = row.y < top ? end : first + (row.y - top) / pitch;
     if (index >= end) return;
     if (const auto* line = session.scrollback_line(index)) {
-        const auto color = line->ink == Shell::HistoryInk::command ? accent :
-                           line->ink == Shell::HistoryInk::error ? error : white;
+        const auto color = line->ink == Shell::HistoryInk::command ? colors.prompt :
+                           line->ink == Shell::HistoryInk::error ? (colors.original_error ? error : colors.failure) : colors.result;
         text(row, 8, top + (index - first) * pitch, line->value.data(), color);
     }
 }
 
-void completion_view(const Row& row, const Shell& session) noexcept {
+void completion_view(const Row& row, const Shell& session, TerminalColors colors) noexcept {
     constexpr int top = 38, pitch = 14, max_columns = 35;
     static_assert(top + (Shell::suggestion_limit - 1) * pitch + 9 <
                   terminal_layout::suggestion_prompt_top);
@@ -761,7 +777,7 @@ void completion_view(const Row& row, const Shell& session) noexcept {
         std::snprintf(label, sizeof label, "Sugerencias %d/%d%s",
                       session.suggestion_selected() + 1, session.suggestion_count(),
                       session.more_suggestions() ? "+" : "");
-        text(row, 8, 19, label, accent);
+        text(row, 8, 19, label, colors.prompt);
         if (session.has_suggestion_prefix()) text(row, 157, 19, "Tab: prefijo", gray);
     }
     if (row.y < top - 1) return;
@@ -771,7 +787,7 @@ void completion_view(const Row& row, const Shell& session) noexcept {
     const bool selected = index == session.suggestion_selected();
     if (selected) {
         row.fill(6, y - 1, 228, 9, rgb(41, 27, 16));
-        text(row, 10, y, ">", accent);
+        text(row, 10, y, ">", colors.prompt);
     }
     const auto *candidate = session.suggestion(index);
     const auto count = std::strlen(candidate);
@@ -779,23 +795,23 @@ void completion_view(const Row& row, const Shell& session) noexcept {
         text(row, 20, y, "<", gray);
         candidate += count - (max_columns - 1);
     }
-    text(row, count > max_columns ? 26 : 20, y, candidate, white);
+    text(row, count > max_columns ? 26 : 20, y, candidate, colors.text_color);
 }
 
 
 
-void history_search_view(const Row& row, const Shell& session) noexcept {
-    text(row, 8, 24, "Buscar en historial", accent);
+void history_search_view(const Row& row, const Shell& session, TerminalColors colors) noexcept {
+    text(row, 8, 24, "Buscar en historial", colors.prompt);
     const char *query = session.history_query();
-    text(row, 8, 42, "?", accent);
-    text(row, 20, 42, query, white);
+    text(row, 8, 42, "?", colors.prompt);
+    text(row, 20, 42, query, colors.text_color);
     if (*session.history_match()) {
         text(row, 8, 68, "Coincidencia", gray);
         const auto candidate = std::string_view(session.history_match());
         if (row.y >= 82 && row.y < 89) {
             for (std::size_t i = 0; i < std::min(candidate.size(), std::size_t{36}); ++i)
-                draw_glyph(row, 8 + 6 * static_cast<int>(i), 82, 1, candidate[i], white);
-            if (candidate.size() > 36) text(row, 229, 82, ">", accent);
+                draw_glyph(row, 8 + 6 * static_cast<int>(i), 82, 1, candidate[i], colors.text_color);
+            if (candidate.size() > 36) text(row, 229, 82, ">", colors.prompt);
         }
     } else {
         text(row, 8, 68, "Sin coincidencias", gray);
@@ -804,38 +820,42 @@ void history_search_view(const Row& row, const Shell& session) noexcept {
 
 
 void terminal_screen(const Row& row, const Shell& session, const UiState& state) noexcept {
+    const auto &appearance = state.appearance ? *state.appearance : session.appearance();
+    const auto colors = terminal_colors(appearance);
+    const auto art = appearance.welcome == WelcomeChoice::initial ? state.welcome_art :
+                     appearance.welcome == WelcomeChoice::peren ? WelcomeArt::peren : WelcomeArt::teide;
     const bool physical = state.physical_keyboard;
     const bool history = session.history_search_active();
     const bool completing = session.suggestion_count() != 0;
     const bool teide_start = !history && !completing && session.output() == ShellOutput::welcome &&
-                             state.welcome_art == WelcomeArt::teide;
+                             art == WelcomeArt::teide;
     if (teide_start) row.fill(0, row.y, screen_width, 1, 0);
-    else launcher_header(row, !physical);
+    else launcher_header(row, !physical, colors.prompt, colors.text_color);
     if (row.y < 14) return;
     if (row.y >= 119) {
-        row.fill(4, 119, 232, 1, white);
+        row.fill(4, 119, 232, 1, colors.text_color);
         const auto key = [&](int x, int w, const char* cap, const char* label) {
-            outline(row, {x, 122, x + w, 133}, accent);
-            description(row, x + 3, 125, cap, accent);
-            description(row, x + w + 4, 125, label, white);
+            outline(row, {x, 122, x + w, 133}, colors.prompt);
+            description(row, x + 3, 125, cap, colors.prompt);
+            description(row, x + w + 4, 125, label, colors.text_color);
         };
         if (history) {
             text(row, 8, 123, physical ? "Fn+R busca  Enter OK  Fn+" "\x60" " Esc" :
-                "Ctrl+R busca  Enter OK  Esc", white);
+                "Ctrl+R busca  Enter OK  Esc", colors.text_color);
             return;
         }
         if (completing) {
             text(row, 8, 123, physical ? "Tab/Fn+flechas  Enter OK  Fn+" "\x60" " Esc" :
-                "Tab/Flechas  Enter OK  Esc Cancela", white);
+                "Tab/Flechas  Enter OK  Esc Cancela", colors.text_color);
             return;
         }
         if (session.viewing_output()) {
             text(row, 8, 123, physical ? "Fn+4/5 Historial   Fn+6 Final" :
-                "PgUp/PgDn Historial   End Final", white);
+                "PgUp/PgDn Historial   End Final", colors.text_color);
             return;
         }
         if (physical) {
-            description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Cmd  Fn+3 Limpiar", white);
+            description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Cmd  Fn+3 Limpiar", colors.text_color);
             return;
         }
         key(8, 13, "F1", "Ayuda");
@@ -850,39 +870,40 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     }
 
     if (history) {
-        history_search_view(row, session);
+        history_search_view(row, session, colors);
         if (state.cursor) {
             const auto cursor = 20 + 6 * static_cast<int>(std::strlen(session.history_query()));
-            row.fill(cursor, 42, 5, 8, accent);
+            row.fill(cursor, 42, 5, 8, colors.prompt);
         }
         return;
     }
     const auto output = session.output();
     if (completing) {
-        completion_view(row, session);
+        completion_view(row, session, colors);
     } else if (session.viewing_output()) {
-        scrollback_view(row, session);
-    } else if (output == ShellOutput::welcome) {
-        if (teide_start) teide_welcome(row, state);
-        else peren_welcome(row);
+        scrollback_view(row, session, colors);
+    } else if (output == ShellOutput::welcome || output == ShellOutput::mascot) {
+        if (teide_start) teide_welcome(row, state, colors);
+        else peren_welcome(row, colors);
     } else if (output != ShellOutput::cleared) {
-        text(row, 8, 19, "Basalt Shell", white);
+        text(row, 8, 19, "Basalt Shell", colors.text_color);
         text(row, 83, 19, "v0.1.0", gray);
         if (session.scrollback_size())
             text(row, 151, 19, physical ? "Fn+4 Historial" : "PgUp Historial", gray);
         text(row, 8, 27, "Escribe '", gray);
-        text(row, 62, 27, "help", accent);
+        text(row, 62, 27, "help", colors.prompt);
         text(row, 86, 27, "' para ver los comandos.", gray);
     }
     const auto prompt = [&](int y, std::string_view value) {
-        text(row, 8, y, "bs>", accent);
+        text(row, 8, y, "bs>", colors.prompt);
         if (row.y < y || row.y >= y + 7) return;
         const auto visible = value.substr(0, Shell::visible_input);
         for (std::size_t i = 0; i < visible.size(); ++i)
-            draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], white);
-        if (value.size() > visible.size()) draw_glyph(row, 230, y, 1, '>', accent);
+            draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], colors.text_color);
+        if (value.size() > visible.size()) draw_glyph(row, 230, y, 1, '>', colors.prompt);
     };
-    if (!completing && !session.viewing_output() && *session.submitted()) prompt(37, session.submitted());
+    if (!completing && !session.viewing_output() && output != ShellOutput::mascot && *session.submitted())
+        prompt(37, session.submitted());
     switch (completing || session.viewing_output() ? ShellOutput::cleared : output) {
     case ShellOutput::help:
     case ShellOutput::commands:
@@ -894,43 +915,45 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
         for (const auto& line : session.lines()) {
             constexpr int x = 10;
             if (line.icon == Shell::Icon::none) {
-                text(row, x, y, line.value.data(), output == ShellOutput::error ? accent : white);
+                text(row, x, y, line.value.data(), output == ShellOutput::error ? colors.failure : colors.result);
             } else {
                 if (line.icon == Shell::Icon::directory) {
-                    row.fill(x, y, 4, 2, white);
-                    row.box(x, y + 1, 10, 6, white);
+                    row.fill(x, y, 4, 2, colors.text_color);
+                    row.box(x, y + 1, 10, 6, colors.text_color);
                 } else {
-                    row.box(x, y - 1, 7, 9, white);
-                    row.fill(x + 2, y + 2, 3, 1, white);
-                    row.fill(x + 2, y + 4, 3, 1, white);
+                    row.box(x, y - 1, 7, 9, colors.text_color);
+                    row.fill(x + 2, y + 2, 3, 1, colors.text_color);
+                    row.fill(x + 2, y + 4, 3, 1, colors.text_color);
                 }
-                text(row, x + 15, y, line.value.data(), white);
+                text(row, x + 15, y, line.value.data(), colors.result);
             }
             y += 9;
         }
         break;
     }
     case ShellOutput::unknown:
-        text(row, 8, 61, "Comando desconocido. Prueba 'help'.", gray);
+        text(row, 8, 61, "Comando desconocido. Prueba 'help'.", colors.original_error ? gray : colors.failure);
         break;
     default: break;
     }
     const int top = terminal_layout::prompt_top(session);
     prompt(top, session.input() + session.first_visible());
-    if (session.first_visible()) text(row, 26, top, "<", accent);
+    if (session.first_visible()) text(row, 26, top, "<", colors.prompt);
     if (!state.cursor) return;
     const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
-    if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, accent);
-    else row.fill(cursor_x, top + 7, 5, 1, accent);
+    if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, colors.prompt);
+    else row.fill(cursor_x, top + 7, 5, 1, colors.prompt);
 }
 
 void editor_screen(const Row& row, const UiState& state) noexcept {
-    launcher_header(row, state.menu_demo_status);
+    static constexpr Appearance original{};
+    const auto colors = terminal_colors(state.appearance ? *state.appearance : original);
+    launcher_header(row, state.menu_demo_status, colors.prompt, colors.text_color);
     const auto *editor = state.editor;
     if (!editor) return;
     const auto *last = std::strrchr(editor->path(), '/');
-    text(row, 8, 21, last ? last + 1 : editor->path(), white);
-    if (editor->dirty()) text(row, 225, 21, "*", accent);
+    text(row, 8, 21, last ? last + 1 : editor->path(), colors.text_color);
+    if (editor->dirty()) text(row, 225, 21, "*", colors.prompt);
     row.fill(4, 31, 232, 1, edge);
 
     using Mode = TextEditor::Mode;
@@ -944,7 +967,7 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
             "Ctrl+Z Deshace Y Rehace", "Mayus+flechas para seleccionar",
             "Inicio/Fin  RePag/AvPag Navegan"};
         for (int i = 0; i < TextEditor::rows; ++i)
-            text(row, 8, 39 + i * 10, state.physical_keyboard ? card[i] : host[i], i ? white : accent);
+            text(row, 8, 39 + i * 10, state.physical_keyboard ? card[i] : host[i], i ? colors.text_color : colors.prompt);
     } else if (editor->ready() && (editor->mode() == Mode::edit || editor->mode() == Mode::confirm_exit)) {
         const int view_row = (row.y - 36) / 9;
         if (row.y >= 36 && view_row < TextEditor::rows) {
@@ -964,42 +987,42 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
                 if (cell.selected) row.fill(x - 1, y - 1, 6, 9, navy);
                 if (cell.ch && row.y < y + 7) {
                     const auto ink = cell.ink == TextEditor::Ink::comment ? dim :
-                        cell.ink == TextEditor::Ink::keyword ? orange : cell.ink == TextEditor::Ink::number ? cream :
-                        cell.ink == TextEditor::Ink::string ? rgb(123, 212, 171) :
-                        cell.ink == TextEditor::Ink::delimiter ? muted : white;
+                        cell.ink == TextEditor::Ink::keyword ? (colors.original_text ? orange : colors.prompt) : cell.ink == TextEditor::Ink::number ? cream :
+                        cell.ink == TextEditor::Ink::string ? (colors.original_text ? rgb(123, 212, 171) : colors.result) :
+                        cell.ink == TextEditor::Ink::delimiter ? muted : colors.text_color;
                     draw_glyph(row, x, y, 1, cell.ch, ink);
                 }
             }
             if (editor->first_column() > 1) text(row, 233, y, "<", muted);
             if (state.cursor && editor->cursor_row() == view_row)
-                row.fill(33 + 6 * editor->cursor_col(), y + 7, 5, 1, accent);
+                row.fill(33 + 6 * editor->cursor_col(), y + 7, 5, 1, colors.prompt);
         }
     } else if (editor->ready()) {
         const auto mode = editor->mode();
         if (mode == Mode::confirm_save) {
-            text(row, 8, 42, "Confirmar guardado", accent);
-            text(row, 8, 68, "Enter: guardar   Esc: cancelar", white);
+            text(row, 8, 42, "Confirmar guardado", colors.prompt);
+            text(row, 8, 68, "Enter: guardar   Esc: cancelar", colors.text_color);
         } else if (mode == Mode::confirm_all) {
             char count[28]{};
             std::snprintf(count, sizeof count, "%u coincidencias", editor->match_count());
-            text(row, 8, 42, "Confirmar reemplazo global", accent);
-            text(row, 8, 59, count, white);
-            text(row, 8, 79, "Enter: aplicar  Esc: cancelar", white);
+            text(row, 8, 42, "Confirmar reemplazo global", colors.prompt);
+            text(row, 8, 59, count, colors.text_color);
+            text(row, 8, 79, "Enter: aplicar  Esc: cancelar", colors.text_color);
         } else if (mode == Mode::replace_choice) {
-            text(row, 8, 42, "Reemplazar texto", accent);
-            text(row, 8, 59, editor->pattern(), white);
-            text(row, 8, 77, "Enter: uno  A: todos  Esc: salir", white);
+            text(row, 8, 42, "Reemplazar texto", colors.prompt);
+            text(row, 8, 59, editor->pattern(), colors.text_color);
+            text(row, 8, 77, "Enter: uno  A: todos  Esc: salir", colors.text_color);
         } else {
             const char *title = mode == Mode::find ? "Buscar texto" :
                                 mode == Mode::replace_find ? "Texto a reemplazar" :
                                 mode == Mode::replace_text ? "Nuevo texto (vacio: borrar)" : "Ir a linea";
-            text(row, 8, 42, title, accent);
-            text(row, 8, 60, ">", accent);
-            text(row, 20, 60, editor->input(), white);
+            text(row, 8, 42, title, colors.prompt);
+            text(row, 8, 60, ">", colors.prompt);
+            text(row, 20, 60, editor->input(), colors.text_color);
             if (state.cursor && row.y == 67) {
                 int x = 20;
                 for (auto scan = editor->input(); *scan; x += 6) next_character(scan);
-                row.fill(x, 67, 5, 1, accent);
+                row.fill(x, 67, 5, 1, colors.prompt);
             }
             text(row, 8, 82, "Enter: aceptar  Esc: cancelar", muted);
         }
@@ -1009,9 +1032,9 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
         std::snprintf(position, sizeof position, "Ln %d  Col %d", editor->line(), editor->column());
         text(row, 8, 101, position, muted);
         text(row, 168, 101, editor->dirty() ? "Modificado" : editor->writable() ? "Sin cambios" : "Solo RAM",
-             editor->dirty() ? accent : muted);
+             editor->dirty() ? colors.prompt : muted);
     }
-    text(row, 8, 112, editor->status(), editor->dirty() || !editor->ready() ? accent : white);
+    text(row, 8, 112, editor->status(), !editor->ready() ? colors.failure : editor->dirty() ? colors.prompt : colors.text_color);
     row.fill(4, 122, 232, 1, edge);
     text(row, 8, 126, state.physical_keyboard ? "Fn+1 Ayuda Fn+2 Guardar Fn+` Esc" :
          "F1 Ayuda   F2 Guardar   Esc Volver", muted);

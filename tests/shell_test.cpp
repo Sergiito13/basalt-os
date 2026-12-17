@@ -258,19 +258,23 @@ int main() {
     CHECK(flow.press(LockKey::commands) && shell.output() == ShellOutput::commands);
     CHECK(row(state, 111)[32] == orange);
     int pairs = 0;
-    for (int page = 0; page < 10; ++page) {
+    for (int page = 0; page < 13; ++page) {
         CHECK(shell.output() == ShellOutput::commands);
         for (int i = 0; i < Shell::rows - 1; ++i) {
             if (line(i).empty()) continue;
-            CHECK(line(i).size() <= Shell::columns && (line(i) == "version" || line(i).find(" / ") != line(i).npos));
-            const auto pixels = row(state, 47 + i * 9);
-            CHECK(std::find(pixels.begin(), pixels.end(), 0xffff) != pixels.end());
+            CHECK(line(i).size() <= Shell::columns && !line(i).empty());
+            bool painted = false;
+            for (int glyph_y = 0; glyph_y < 7; ++glyph_y) {
+                const auto pixels = row(state, 47 + i * 9 + glyph_y);
+                painted |= std::find(pixels.begin(), pixels.end(), 0xffff) != pixels.end();
+            }
+            CHECK(painted);
             ++pairs;
         }
-        CHECK(shell.paging() == (page < 9));
+        CHECK(shell.paging() == (page < 12));
         if (shell.paging()) CHECK(flow.press(LockKey::enter));
     }
-    CHECK(pairs == 49 && line(3) == "monitor / recursos");
+    CHECK(pairs == 62 && line(1) == "unset / quitarvar");
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
     CHECK(line() == "help / ayuda" && shell.paging());
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));

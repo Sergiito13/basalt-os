@@ -7,7 +7,7 @@ namespace basalt::preview {
 // Bounded, in-memory demo volume. No host paths and no persistence outside this process.
 class SimCard final : public Card::Provider {
   public:
-    static constexpr std::size_t slots = 24, file_limit = 512;
+    static constexpr std::size_t slots = 24, file_limit = Card::editor_limit;
     explicit SimCard(std::uint64_t quota = 8 * 1024) noexcept;
     bool mounted() const noexcept override { return present_; }
     void set_present(bool present) noexcept { present_ = present; }
@@ -20,6 +20,7 @@ class SimCard final : public Card::Provider {
     Card::Error space(Card::Space &) const noexcept override;
     Card::Error mutate(Card::Write, const char *, const char *) noexcept override;
     Card::Error append_note(std::string_view) noexcept override;
+    bool writable_editor() const noexcept override { return true; }
     Card::Error replace_text(const char *, std::string_view) noexcept override;
 
   private:

@@ -157,10 +157,11 @@ int main() {
     CHECK(enter(flow, u"brightness 9") && flow.brightness() == 45);
     CHECK(enter(flow, u"status") && std::strstr(flow.shell().lines()[5].value.data(), "no disponible"));
     CHECK(enter(flow, u"edit /sd/test.txt") && flow.editor().ready());
-    CHECK(flow.type('b') && flow.press(LockKey::commands) && flow.editor().dirty());
+    CHECK(!flow.editor().writable() && flow.type('b') && flow.press(LockKey::commands) &&
+          flow.press(LockKey::enter) && flow.editor().dirty());
     CHECK(std::string_view(flow.editor().status()) == "Tarjeta de solo lectura");
     media.present = false;
-    CHECK(flow.press(LockKey::commands) && flow.editor().dirty());
+    CHECK(flow.press(LockKey::commands) && flow.press(LockKey::enter) && flow.editor().dirty());
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::editor);
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::terminal);
     CHECK(enter(flow, u"lock") && flow.screen() == LockScreen::lock);

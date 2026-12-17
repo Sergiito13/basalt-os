@@ -153,3 +153,13 @@ Esc cancela operaciones activas. `checksum` es CRC32, no criptográfico;
 requiere confirmación y solo se ofrece si la plataforma lo admite.
 Consulta los tamaños, cuotas y fuentes de reloj en
 [la hoja de ruta de la Shell](docs/shell-v2-roadmap.md#fase-4-utilidades-de-archivos-y-sistema).
+
+
+#### Editor de texto 2.0
+
+`edit/editar ruta` abre archivos UTF-8 de hasta 1.536 B. F1 (Fn+1 en ADV)
+muestra los atajos. El editor incluye selección, portapapeles de sesión,
+deshacer y rehacer, búsqueda y reemplazo confirmado, y resaltado básico
+para TXT, LOG, JSON, INI, CSV y Markdown. F2 (Fn+2) propone guardar; Enter
+confirma. En Cardputer los cambios solo viven en RAM, sin escritura nueva
+a microSD. Consulta los [controles y límites](docs/shell-v2-roadmap.md#fase-5-editor-de-texto-20).

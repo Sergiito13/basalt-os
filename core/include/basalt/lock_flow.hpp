@@ -32,7 +32,10 @@ class LockInput {
 
 enum class LockScreen { lock, menu, unavailable, terminal, files, editor, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
-                     line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search };
+                     line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
+                     select_left, select_right, select_up, select_down, editor_mark, editor_copy,
+                     editor_cut, editor_paste, editor_undo, editor_redo, editor_find,
+                     editor_replace, editor_next, editor_go, editor_delete };
 
 class LockFlow {
   public:

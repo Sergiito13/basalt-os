@@ -1,4 +1,5 @@
 #include "basalt/card.hpp"
+#include "basalt/utf8.hpp"
 
 #include <algorithm>
 #include <array>
@@ -224,13 +225,13 @@ Card::Error Card::empty_directory(const Path &cwd, std::string_view input, Path 
 
 // The editor may replace one existing file only, and the provider must opt in.
 Card::Error Card::replace_text(const Path &target, std::string_view text) const noexcept {
-    if (text.size() > 512) return Error::too_large;
-    for (char ch : text)
-        if ((ch < 32 || ch > 126) && ch != '\r' && ch != '\n' && ch != '\t') return Error::binary;
+    if (!writable_editor()) return Error::read_only;
+    if (text.size() > editor_limit) return Error::too_large;
+    if (!utf8::text(text, true)) return Error::binary;
     Path file;
     const auto error = mutable_file(Path{'/'}, target.data(), file);
     if (error != Error::none) return error;
-    return provider_ ? provider_->replace_text(file.data(), text) : Error::read_only;
+    return provider_->replace_text(file.data(), text);
 }
 
 Card::Error Card::write(Write operation, const Path &cwd, std::string_view first,

@@ -26,6 +26,34 @@ constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
 
+std::optional<LockKey> editor_key(WPARAM key, bool control, bool shift) noexcept {
+    if (control) {
+        switch (key) {
+        case 'C': return LockKey::editor_copy;
+        case 'X': return LockKey::editor_cut;
+        case 'V': return LockKey::editor_paste;
+        case 'Z': return shift ? LockKey::editor_redo : LockKey::editor_undo;
+        case 'Y': return LockKey::editor_redo;
+        case 'F': return LockKey::editor_find;
+        case 'H': return LockKey::editor_replace;
+        case 'G': return LockKey::editor_go;
+        case 'S': return LockKey::commands;
+        default: break;
+        }
+    }
+    if (shift) {
+        switch (key) {
+        case VK_LEFT: return LockKey::select_left;
+        case VK_RIGHT: return LockKey::select_right;
+        case VK_UP: return LockKey::select_up;
+        case VK_DOWN: return LockKey::select_down;
+        default: break;
+        }
+    }
+    if (key == VK_DELETE) return LockKey::editor_delete;
+    return std::nullopt;
+}
+
 std::optional<LockKey> lock_key(WPARAM key, bool control) noexcept {
     switch (key) {
     case VK_F1: return LockKey::help;
@@ -149,7 +177,7 @@ class Preview {
                 if (setup_input().append(static_cast<char16_t>(wparam))) {
                     invalidate_setup(window);
                 }
-            } else if (flow_.type(static_cast<char16_t>(wparam))) {
+            } else if (wparam != '\t' && flow_.type(static_cast<char16_t>(wparam))) {
                 refresh(window, true);
             }
             return 0;
@@ -323,8 +351,13 @@ class Preview {
             refresh(window);
             return;
         }
-        const bool control = flow_.screen() == LockScreen::terminal && (GetKeyState(VK_CONTROL) & 0x8000);
-        if (const auto action = lock_key(key, control); action && flow_.press(*action)) {
+        const auto screen = flow_.screen();
+        const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        auto action = screen == LockScreen::editor ? editor_key(key, control && !(GetKeyState(VK_MENU) & 0x8000), shift)
+                                                   : std::nullopt;
+        if (!action) action = lock_key(key, screen == LockScreen::terminal && control);
+        if (action && flow_.press(*action)) {
             if (flow_.screen() == LockScreen::powered_off) {
                 DestroyWindow(window);
                 return;

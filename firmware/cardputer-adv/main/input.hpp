@@ -48,8 +48,34 @@ class Keyboard {
         held |= mask;
         if (down(42) || down(43) || down(44)) return false;
         if (down(28)) {
-            const bool editing = sink.screen() == LockScreen::terminal;
-            const bool shift_edit = editing && down(29);
+            const auto screen = sink.screen();
+            const bool editing = screen == LockScreen::terminal;
+            const bool editor = screen == LockScreen::editor;
+            const bool shift_edit = (editing || editor) && down(29);
+            if (editor) {
+                switch (i) {
+                case 7: return sink.press(LockKey::line_home);
+                case 13: return sink.press(LockKey::editor_delete);
+                case 17: return sink.type(shift_edit ? char16_t{0x00c9} : char16_t{0x00e9}); // E
+                case 20: return sink.press(LockKey::editor_redo); // Y
+                case 21: return sink.type(shift_edit ? char16_t{0x00da} : char16_t{0x00fa}); // U
+                case 22: return sink.type(shift_edit ? char16_t{0x00cd} : char16_t{0x00ed}); // I
+                case 23: return sink.type(shift_edit ? char16_t{0x00d3} : char16_t{0x00f3}); // O
+                case 30: return sink.type(shift_edit ? char16_t{0x00c1} : char16_t{0x00e1}); // A
+                case 33: return sink.press(LockKey::editor_find); // F
+                case 34: return sink.press(LockKey::editor_go); // G
+                case 35: return sink.press(LockKey::editor_replace); // H
+                case 36: return sink.type(shift_edit ? char16_t{0x00d1} : char16_t{0x00f1}); // J
+                case 37: return sink.type(shift_edit ? char16_t{0x00dc} : char16_t{0x00fc}); // K
+                case 45: return sink.press(LockKey::editor_undo); // Z
+                case 46: return sink.press(LockKey::editor_cut); // X
+                case 47: return sink.press(LockKey::editor_copy); // C
+                case 48: return sink.press(LockKey::editor_paste); // V
+                case 50: return sink.press(LockKey::editor_next); // N
+                case 55: return sink.press(LockKey::editor_mark); // space
+                default: break;
+                }
+            }
             switch (i) {
             case 0: return sink.press(LockKey::escape);
             case 1: return sink.press(LockKey::help);
@@ -57,13 +83,13 @@ class Keyboard {
             case 3: return sink.press(LockKey::clear);
             case 4: arrow = LockKey::output_older; break;
             case 5: arrow = LockKey::output_newer; break;
-            case 6: return sink.press(LockKey::output_latest);
+            case 6: return sink.press(editor ? LockKey::line_end : LockKey::output_latest);
             case 13: return editing && sink.press(shift_edit ? LockKey::erase_word_right : LockKey::erase_word_left);
             case 18: return editing && sink.press(LockKey::history_search);
-            case 39: arrow = shift_edit ? LockKey::line_home : LockKey::up; break;
-            case 52: arrow = shift_edit ? LockKey::word_left : LockKey::left; break;
-            case 53: arrow = shift_edit ? LockKey::line_end : LockKey::down; break;
-            case 54: arrow = shift_edit ? LockKey::word_right : LockKey::right; break;
+            case 39: arrow = shift_edit ? (editor ? LockKey::select_up : LockKey::line_home) : LockKey::up; break;
+            case 52: arrow = shift_edit ? (editor ? LockKey::select_left : LockKey::word_left) : LockKey::left; break;
+            case 53: arrow = shift_edit ? (editor ? LockKey::select_down : LockKey::line_end) : LockKey::down; break;
+            case 54: arrow = shift_edit ? (editor ? LockKey::select_right : LockKey::word_right) : LockKey::right; break;
             default: return false;
             }
             origin = sink.screen();

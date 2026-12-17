@@ -301,7 +301,7 @@ const Case cases[] = {
     }, "contar"},
     {"edit", [](Fixture &f) {
         CHECK(f.run(u"touch /sd/demo.txt") && f.run(u"edit /sd/demo.txt") && f.flow.screen() == LockScreen::editor);
-        CHECK(f.flow.type(u'x') && f.key(LockKey::commands) && f.key(LockKey::escape));
+        CHECK(f.flow.type(u'x') && f.key(LockKey::commands) && f.key(LockKey::enter) && f.key(LockKey::escape));
         CHECK(f.flow.screen() == LockScreen::terminal && f.contents("/sd/demo.txt", "x"));
         return true;
     }, "editar"},

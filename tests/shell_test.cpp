@@ -198,9 +198,9 @@ int main() {
     CHECK(tab(u"borrar", "borrar "));
     CHECK(tab(u"ayu", "ayuda "));
     CHECK(tab(u"ayuda mov", "ayuda mover "));
-    CHECK(tab(u"ayuda bor", "ayuda bor", false));
-    CHECK(tab(u"mo", "mo", false));
-    CHECK(tab(u"con", "con", false));
+    CHECK(tab(u"ayuda bor", "ayuda bor") && shell.suggestion_count() == 2);
+    CHECK(tab(u"mo", "mo") && shell.suggestion_count() == 2);
+    CHECK(tab(u"con", "con") && shell.suggestion_count() == 2);
     std::u16string limit(Shell::capacity - 3, u' ');
     limit += u"edi";
     CHECK(tab(limit, std::string(limit.begin(), limit.end()), false));
@@ -213,7 +213,7 @@ int main() {
     CHECK(tab(u"cat /sd/readme.txt | w", "cat /sd/readme.txt | wc "));
     CHECK(tab(u"cat /sd/readme.txt | con", "cat /sd/readme.txt | contar "));
     CHECK(tab(u"cat /sd/readme.txt | ls", "cat /sd/readme.txt | ls", false));
-    CHECK(tab(u"cat /sd/readme.txt | ", "cat /sd/readme.txt | ", false));
+    CHECK(tab(u"cat /sd/readme.txt | ", "cat /sd/readme.txt | ") && shell.suggestion_count() == 2);
     CHECK(tab(u"cat /sd/readme.txt | grep hi | w", "cat /sd/readme.txt | grep hi | w", false));
     CHECK(tab(u"ls /sd | gr", "ls /sd | gr", false));
     CHECK(tab(u"cat | gr", "cat | gr", false));
@@ -233,18 +233,18 @@ int main() {
     CHECK(run(u"cat \"/sd/docs/\" \"Mis notas.txt\"") && shell.output() == ShellOutput::error);
     for (auto ch : std::u16string_view(u"at /sd/docs/M")) CHECK(flow.type(ch));
     while (flow.press(LockKey::left)) {}
-    CHECK(flow.type(u'c') && !flow.press(LockKey::tab));
+    CHECK(flow.type(u'c') && flow.press(LockKey::tab) && shell.suggestion_count() > 1);
     while (flow.press(LockKey::right)) {}
     CHECK(flow.press(LockKey::tab));
     CHECK(std::string_view(shell.input()) == "cat \"/sd/docs/Mis notas.txt\"");
     CHECK(flow.press(LockKey::enter) && line() == "Notas de prueba.");
-    CHECK(flow.type(u'l') && !flow.press(LockKey::tab)); // ls and lock share the prefix.
+    CHECK(flow.type(u'l') && flow.press(LockKey::tab) && shell.suggestion_count() > 1);
     CHECK(flow.type(u's') && flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls ");
     CHECK(flow.type(u'/') && flow.press(LockKey::tab));
     CHECK(std::string_view(shell.input()) == "ls /sd/");
     CHECK(flow.press(LockKey::tab) && std::string_view(shell.input()) == "ls /sd/docs/");
     CHECK(flow.press(LockKey::enter) && shell.output() == ShellOutput::listing);
-    CHECK(flow.type(u'c') && !flow.press(LockKey::tab));
+    CHECK(flow.type(u'c') && flow.press(LockKey::tab) && shell.suggestion_count() > 1);
     CHECK(flow.type(u'x') && flow.press(LockKey::left));
     CHECK(flow.press(LockKey::up) && flow.press(LockKey::down));
     CHECK(shell.cursor() == 1 && std::string_view(shell.input()) == "cx");

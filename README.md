@@ -58,8 +58,9 @@ still recall commands. See the [Shell 2.0 roadmap](docs/shell-v2-roadmap.md).
 Each Terminal session opens with the Teide in volcanic orange under a blue
 ASCII sky. The right panel shows the BasaltOS wordmark, target hardware and
 storage status; unavailable Wi-Fi or microSD information is shown as `--`.
-The interactive prompt stays below the artwork, across the full width. Editing, Tab completion and blank
-submissions keep the artwork visible. The first command, including
+The interactive prompt stays below the artwork, across the full width. Editing and
+blank submissions keep the artwork visible; a suggestion menu only covers it
+temporarily. The first command, including
 `clear` or `limpiar`, replaces it. Exit and reopen Terminal to see it again.
 On the device, the idle cursor toggles every 500 ms. Only the eight prompt
 rows refresh, keeping the artwork static. Input restores the visible cursor.
@@ -80,10 +81,11 @@ equivalent (0xEC46). Firmware defaults to Teide.
   session, e.g. `listar -l /sd`, `cd /sd`, then `teide`.
 - `help`, `ayuda`, F1 and F2 list all 33 pairs. Press Enter on an empty
   line for the next page. Try `ayuda mv` or `help mover` for details.
-- Tab keeps exact names, completes `edi` to `editar` and leaves prefixes
-  shared by distinct operations untouched. It also completes paths at the
-  end of the line. Use double quotes for names with spaces,
-  e.g. `cat "/sd/docs/Mis notas.txt"`.
+- Tab keeps exact names and inserts a unique match. For ambiguous input, it
+  shows up to four suggestions without changing the line. Tab can extend a
+  safe common prefix; use Up/Down (Fn+arrows on Cardputer ADV) to select,
+  Enter to accept without running and Esc to dismiss. Completion works with
+  supported flags and quoted paths and keeps the text after the edited token.
 - `history` lists recent commands; press Up to reach older entries.
 - `pwd` prints the current directory. `cd PATH` changes it.
 - `ls` lists the current directory. `ls PATH` lists another directory.

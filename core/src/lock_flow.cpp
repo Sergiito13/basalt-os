@@ -122,11 +122,20 @@ bool LockFlow::press(LockKey key) noexcept {
             return true;
         }
         switch (key) {
-        case LockKey::output_older: return shell_.scroll_output(true);
-        case LockKey::output_newer: return shell_.scroll_output(false);
-        case LockKey::output_latest: return shell_.follow_output();
-        case LockKey::up: return shell_.recall(true);
-        case LockKey::down: return shell_.recall(false);
+        case LockKey::output_older: {
+            const bool dismissed = shell_.dismiss_suggestions();
+            return shell_.scroll_output(true) || dismissed;
+        }
+        case LockKey::output_newer: {
+            const bool dismissed = shell_.dismiss_suggestions();
+            return shell_.scroll_output(false) || dismissed;
+        }
+        case LockKey::output_latest: {
+            const bool dismissed = shell_.dismiss_suggestions();
+            return shell_.follow_output() || dismissed;
+        }
+        case LockKey::up: return shell_.move_suggestion(false) || shell_.recall(true);
+        case LockKey::down: return shell_.move_suggestion(true) || shell_.recall(false);
         case LockKey::left: return shell_.move(false);
         case LockKey::right: return shell_.move(true);
         case LockKey::tab: return shell_.complete();
@@ -159,6 +168,7 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         }
         case LockKey::escape:
+            if (shell_.dismiss_suggestions()) return true;
             if (shell_.follow_output()) return true;
             if (shell_.ping_pending()) {
                 shell_.cancel_ping();

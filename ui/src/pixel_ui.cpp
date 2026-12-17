@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstring>
 #include "basalt/pixel_ui.hpp"
 
 #include "teide_asset.hpp"
@@ -733,9 +734,42 @@ void scrollback_view(const Row& row, const Shell& session) noexcept {
         text(row, 8, top + (index - first) * pitch, line->value.data(), color);
     }
 }
+
+void completion_view(const Row& row, const Shell& session) noexcept {
+    constexpr int top = 38, pitch = 14, max_columns = 35;
+    static_assert(top + (Shell::suggestion_limit - 1) * pitch + 9 <
+                  terminal_layout::suggestion_prompt_top);
+    if (row.y >= 19 && row.y < 26) {
+        char label[32]{};
+        std::snprintf(label, sizeof label, "Sugerencias %d/%d%s",
+                      session.suggestion_selected() + 1, session.suggestion_count(),
+                      session.more_suggestions() ? "+" : "");
+        text(row, 8, 19, label, accent);
+        if (session.has_suggestion_prefix()) text(row, 157, 19, "Tab: prefijo", gray);
+    }
+    if (row.y < top - 1) return;
+    const int index = (row.y - (top - 1)) / pitch;
+    if (index >= session.suggestion_count()) return;
+    const int y = top + index * pitch;
+    const bool selected = index == session.suggestion_selected();
+    if (selected) {
+        row.fill(6, y - 1, 228, 9, rgb(41, 27, 16));
+        text(row, 10, y, ">", accent);
+    }
+    const auto *candidate = session.suggestion(index);
+    const auto count = std::strlen(candidate);
+    if (count > max_columns) {
+        text(row, 20, y, "<", gray);
+        candidate += count - (max_columns - 1);
+    }
+    text(row, count > max_columns ? 26 : 20, y, candidate, white);
+}
+
+
 void terminal_screen(const Row& row, const Shell& session, const UiState& state) noexcept {
     const bool physical = state.physical_keyboard;
-    const bool teide_start = session.output() == ShellOutput::welcome &&
+    const bool completing = session.suggestion_count() != 0;
+    const bool teide_start = !completing && session.output() == ShellOutput::welcome &&
                              state.welcome_art == WelcomeArt::teide;
     if (teide_start) row.fill(0, row.y, screen_width, 1, 0);
     else launcher_header(row, !physical);
@@ -747,6 +781,11 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
             description(row, x + 3, 125, cap, accent);
             description(row, x + w + 4, 125, label, white);
         };
+        if (completing) {
+            text(row, 8, 123, physical ? "Tab/Fn+flechas  Enter OK  Fn+" "\x60" " Esc" :
+                "Tab/Flechas  Enter OK  Esc Cancela", white);
+            return;
+        }
         if (session.viewing_output()) {
             text(row, 8, 123, physical ? "Fn+4/5 Historial   Fn+6 Final" :
                 "PgUp/PgDn Historial   End Final", white);
@@ -767,7 +806,9 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     }
 
     const auto output = session.output();
-    if (session.viewing_output()) {
+    if (completing) {
+        completion_view(row, session);
+    } else if (session.viewing_output()) {
         scrollback_view(row, session);
     } else if (output == ShellOutput::welcome) {
         if (teide_start) teide_welcome(row, state);
@@ -789,8 +830,8 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
             draw_glyph(row, 32 + 6 * static_cast<int>(i), y, 1, visible[i], white);
         if (value.size() > visible.size()) draw_glyph(row, 230, y, 1, '>', accent);
     };
-    if (!session.viewing_output() && *session.submitted()) prompt(37, session.submitted());
-    switch (session.viewing_output() ? ShellOutput::cleared : output) {
+    if (!completing && !session.viewing_output() && *session.submitted()) prompt(37, session.submitted());
+    switch (completing || session.viewing_output() ? ShellOutput::cleared : output) {
     case ShellOutput::help:
     case ShellOutput::commands:
     case ShellOutput::error:

@@ -151,7 +151,7 @@ class Preview {
                 }
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
-                if (flow_.poll_network()) refresh(window);
+                if (flow_.poll_network() || flow_.poll_viewer()) refresh(window);
             }
             return 0;
         case WM_TIMECHANGE:
@@ -274,8 +274,9 @@ class Preview {
     }
 
     void refresh(HWND window, bool editing = false) {
-        const bool running = setup_ == Setup::none && flow_.screen() == LockScreen::terminal &&
-                             flow_.shell().utility_running();
+        const bool running = setup_ == Setup::none &&
+            ((flow_.screen() == LockScreen::terminal && flow_.shell().utility_running()) ||
+             (flow_.screen() == LockScreen::viewer && flow_.viewer().busy()));
         if (running && !utility_timer_active_)
             utility_timer_active_ = SetTimer(window, utility_timer, 16, nullptr) != 0;
         else if (!running && utility_timer_active_) {
@@ -291,6 +292,8 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
+        } else if (state.screen == Screen::viewer) {
+            invalidate(window, 4, 17, 236, screen_height);
         } else if (state.screen == Screen::files || state.screen == Screen::editor ||
                    state.screen == Screen::monitor) {
             invalidate(window, 4, 15, 236, 119);

@@ -46,6 +46,7 @@ constexpr struct Command {
     {"sysinfo", "teide", "sysinfo", "El Teide y datos del sistema"},
     {"tail", "final", "tail [-n N] ruta", "Ultimas filas de un archivo"},
     {"wc", "contar", "wc -l ruta", "Cuenta saltos de linea"},
+    {"less", "ver", "less ruta", "Visor de texto de solo lectura"},
     {"edit", "editar", "edit ruta", "Edita texto en la SD simulada"},
     {"rmdir", "borrardir", "rmdir ruta", "Borra solo carpetas vacias"},
     {"exit", "salir", "exit", "Vuelve al menu"},
@@ -709,7 +710,7 @@ bool Shell::complete() noexcept {
         } else if (!filter) {
             directories = verb == "cd" || verb == "ls" || verb == "rmdir" || verb == "tree";
             path = directories || verb == "cat" || verb == "head" || verb == "more" ||
-                   verb == "tail" || verb == "edit" || verb == "hex" || verb == "stat" ||
+                   verb == "tail" || verb == "less" || verb == "edit" || verb == "hex" || verb == "stat" ||
                    verb == "du" || verb == "sort" || verb == "uniq" || verb == "checksum";
             if (verb == "diff" || verb == "rename") {
                 std::string_view first;
@@ -949,8 +950,8 @@ Shell::Result Shell::submit() noexcept {
         show(ShellOutput::cleared);
         return Result::open_files;
     }
-    edit_path_ = {};
-    bool open_monitor = false;
+    modal_path_ = {};
+    bool open_monitor = false, open_viewer = false;
     if (!command.empty()) {
         archive_output();
         recorded_command_ = false;
@@ -980,6 +981,7 @@ Shell::Result Shell::submit() noexcept {
         if (valid_pipe) {
             open_monitor = verb == "monitor" && args.empty();
             execute(verb, args, source);
+            open_viewer = verb == "less" && modal_path_[0];
         }
         else {
             output_ = ShellOutput::error;
@@ -988,7 +990,9 @@ Shell::Result Shell::submit() noexcept {
     }
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
-    return open_monitor ? Result::open_monitor : edit_path_[0] ? Result::open_editor : Result::redraw;
+    if (open_monitor) return Result::open_monitor;
+    if (open_viewer) return Result::open_viewer;
+    return modal_path_[0] ? Result::open_editor : Result::redraw;
 }
 
 bool Shell::poll_ssh() noexcept {
@@ -2011,7 +2015,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
             Card::Path target;
             const auto result = card_.mutable_file(cwd_, first, target);
             if (result != Card::Error::none) return fail(result);
-            edit_path_ = target;
+            modal_path_ = target;
             return;
         }
         if (verb == "rm" || verb == "rmdir") {
@@ -2077,7 +2081,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         }
         return;
     }
-    const bool reading = verb == "cat" || verb == "head" || verb == "more" || verb == "tail" || verb == "hex";
+    const bool reading = verb == "less" || verb == "cat" || verb == "head" || verb == "more" || verb == "tail" || verb == "hex";
     if (verb != "ls" && !reading && verb != "cd") {
         output_ = ShellOutput::unknown;
         return;
@@ -2107,6 +2111,11 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     if (error != Card::Error::none) return fail(error);
     if (reading) {
         if (info.directory) return fail(Card::Error::is_directory);
+        if (verb == "less") {
+            modal_path_ = resolved;
+            print("Visor de solo lectura");
+            return;
+        }
         if (verb == "tail") return tail_file(resolved, info.bytes);
         if (verb == "hex") return show_hex(resolved, 0);
         if (verb == "cat" && info.bytes > Card::text_limit) return fail(Card::Error::too_large);

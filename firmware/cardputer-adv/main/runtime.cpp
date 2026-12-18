@@ -82,6 +82,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     case LockScreen::terminal: state.screen = Screen::terminal; break;
     case LockScreen::files: state.screen = Screen::files; break;
     case LockScreen::editor: state.screen = Screen::editor; break;
+    case LockScreen::viewer: state.screen = Screen::viewer; break;
     case LockScreen::monitor: state.screen = Screen::monitor; break;
     case LockScreen::powered_off: state.screen = Screen::powered_off; break;
     }
@@ -96,6 +97,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.terminal = &flow.shell();
     state.files = &flow.files();
     state.editor = &flow.editor();
+    state.viewer = &flow.viewer();
     state.appearance = &flow.appearance();
     state.monitor = &flow.monitor();
     // Hardware PWM replaces simulator pixel dimming.
@@ -173,6 +175,7 @@ void session(Access &gate) {
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;
         const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS);
+        if (media_changed) flow.viewer_media_changed();
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto result = drain(controller, keys, input, xTaskGetTickCount() * portTICK_PERIOD_MS);
         if (result == Poll::lost || result == Poll::fault) {
@@ -181,6 +184,7 @@ void session(Access &gate) {
         }
         dirty |= result == Poll::changed;
         dirty |= flow.poll_network();
+        dirty |= flow.poll_viewer();
         dirty |= waiting != gate.waiting();
         waiting = gate.waiting();
         auto state = snapshot(flow, refresh.cursor, gate.notice());

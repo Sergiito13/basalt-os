@@ -51,6 +51,7 @@ void LockInput::clear() noexcept {
 bool LockFlow::type(char16_t character) noexcept {
     if (screen_ == LockScreen::terminal) return shell_.type(character);
     if (screen_ == LockScreen::editor) return editor_.insert(character);
+    if (screen_ == LockScreen::viewer) return viewer_.type(character);
     if (screen_ != LockScreen::lock || !input_.append(character)) {
         return false;
     }
@@ -64,6 +65,7 @@ void LockFlow::power_off() noexcept {
     files_.close();
     editor_.close();
     monitor_.close();
+    viewer_.close();
     screen_ = LockScreen::powered_off;
 }
 
@@ -88,6 +90,28 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
 
 bool LockFlow::press(LockKey key) noexcept {
     if (screen_ == LockScreen::powered_off) return false;
+    if (screen_ == LockScreen::viewer) {
+        switch (key) {
+        case LockKey::escape:
+            if (!viewer_.cancel_input()) {
+                viewer_.close();
+                screen_ = LockScreen::terminal;
+            }
+            return true;
+        case LockKey::up: return viewer_.move(false);
+        case LockKey::down: return viewer_.move(true);
+        case LockKey::output_older: return viewer_.move(false, true);
+        case LockKey::output_newer: return viewer_.move(true, true);
+        case LockKey::left: return viewer_.pan(false);
+        case LockKey::right: return viewer_.pan(true);
+        case LockKey::line_home: return viewer_.home();
+        case LockKey::editor_find: return viewer_.find();
+        case LockKey::editor_next: return viewer_.next();
+        case LockKey::backspace: return viewer_.erase();
+        case LockKey::enter: return viewer_.finding() ? viewer_.next() : viewer_.move(true, true);
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::monitor) {
         switch (key) {
         case LockKey::escape:
@@ -229,6 +253,11 @@ bool LockFlow::press(LockKey key) noexcept {
             if (result == Shell::Result::open_monitor) {
                 monitor_.open(monitor_source_);
                 screen_ = LockScreen::monitor;
+                return true;
+            }
+            if (result == Shell::Result::open_viewer) {
+                viewer_.open(shell_.view_path());
+                screen_ = LockScreen::viewer;
                 return true;
             }
             if (result == Shell::Result::open_editor) {

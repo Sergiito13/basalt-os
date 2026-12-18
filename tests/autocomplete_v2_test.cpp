@@ -90,7 +90,7 @@ int main() {
     auto hidden = popup;
     hidden.cursor = false;
     const int top = terminal_layout::suggestion_prompt_top;
-    const int cursor = 32 + 6 * (s.shell().cursor() - s.shell().first_visible());
+    const int cursor = 44 + 6 * (s.shell().cursor() - s.shell().first_visible());
     for (int y = 0; y < screen_height; ++y) {
         const auto on = pixels(popup, y), off = pixels(hidden, y);
         for (int x = 0; x < screen_width; ++x)

@@ -459,6 +459,14 @@ const Case cases[] = {
         CHECK(f.run(u"reboot xyz") && called == 1 && !f.shell().confirming_poweroff());
         return true;
     }, "reiniciar"},
+    {"net", [](Fixture &f) {
+        CHECK(f.run(u"net diag") && f.flow.screen() == LockScreen::net_diag);
+        CHECK(f.flow.net_diagnostic().states[0] == NetState::unavailable);
+        CHECK(f.key(LockKey::escape) && f.flow.screen() == LockScreen::terminal);
+        CHECK(f.run(u"red diagnostico") && f.flow.screen() == LockScreen::net_diag);
+        CHECK(f.key(LockKey::escape) && f.run(u"net diag extra") && f.shell().output() == ShellOutput::error);
+        return true;
+    }, "net"},
     {"monitor", [](Fixture &f) {
         CHECK(f.run(u"monitor x") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"monitor") && f.flow.screen() == LockScreen::monitor);

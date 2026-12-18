@@ -83,6 +83,11 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     case LockScreen::files: state.screen = Screen::files; break;
     case LockScreen::editor: state.screen = Screen::editor; break;
     case LockScreen::viewer: state.screen = Screen::viewer; break;
+    case LockScreen::net_diag:
+        state.screen = Screen::net_diag;
+        state.net_diagnostic = &flow.net_diagnostic();
+        state.net_help = flow.net_help();
+        break;
     case LockScreen::monitor: state.screen = Screen::monitor; break;
     case LockScreen::powered_off: state.screen = Screen::powered_off; break;
     }

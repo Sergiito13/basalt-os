@@ -1201,6 +1201,43 @@ void viewer_screen(const Row &row, const UiState &state) noexcept {
     }
 }
 
+void net_diag_screen(const Row& row, const UiState& state) noexcept {
+    row.fill(0, row.y, screen_width, 1, 0);
+    const auto *snapshot = state.net_diagnostic;
+    if (!snapshot) return;
+    text(row, 8, 8, "BasaltOS / RED", white);
+    if (snapshot->simulated) text(row, 183, 8, "SIMULADO", accent);
+    row.fill(4, 20, 232, 1, accent);
+    text(row, 8, 27, "Diagnostico de red", accent);
+    if (state.net_help) {
+        text(row, 8, 46, "Lee solo el estado local.", white);
+        text(row, 8, 62, "No envia paquetes.", white);
+        text(row, 8, 78, "IP, puerta y DNS configurados", white);
+        text(row, 8, 90, "no prueban acceso a Internet.", white);
+    } else {
+        static constexpr const char *names[] = {"Wi-Fi", "IP", "Gateway", "DNS"};
+        static constexpr const char *present[] = {"Conectado", "Asignada", "Configurado", "Configurado"};
+        static constexpr const char *absent[] = {"Sin conexion", "Sin IP", "Sin gateway", "Sin DNS"};
+        for (int i = 0; i < 4; ++i) {
+            const int y = 44 + 17 * i;
+            const auto v = snapshot->states[i];
+            text(row, 12, y, names[i], white);
+            text(row, 106, y, v == NetState::present ? present[i] : v == NetState::absent ?
+                absent[i] : v == NetState::error ? "Error de lectura" : "No disponible",
+                v == NetState::present ? white : accent);
+            row.fill(8, y + 11, 224, 1, edge);
+        }
+    }
+    const auto key = [&](int x, int w, const char* cap, const char* label) {
+        outline(row, {x, 122, x + w, 133}, accent);
+        description(row, x + 3, 125, cap, accent);
+        description(row, x + w + 4, 125, label, white);
+    };
+    key(4, 37, "ENTER", "Repetir");
+    key(98, state.physical_keyboard ? 31 : 23, state.physical_keyboard ? "Fn+" "\x60" : "ESC", "Salir");
+    key(172, state.physical_keyboard ? 31 : 20, state.physical_keyboard ? "Fn+1" : "F1", "Ayuda");
+}
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     const auto *monitor = state.monitor;
     if (!monitor) return;
@@ -1313,6 +1350,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;
     case Screen::viewer: viewer_screen(row, state); break;
+    case Screen::net_diag: net_diag_screen(row, state); break;
     case Screen::monitor: monitor_screen(row, state); break;
     case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;

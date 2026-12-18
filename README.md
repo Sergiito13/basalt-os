@@ -78,6 +78,8 @@ Both designs use the shared 240×135 renderer and its 5×7 monospace glyphs.
 The preview displays #EF8B32 for the artwork. The device uses its RGB565
 equivalent (0xEC46). Firmware defaults to Teide.
 
+- Run net diag or red diagnostico for a passive local IPv4 snapshot: Wi-Fi link, IP, gateway and DNS. It sends no packets and does not check internet access. On Cardputer without a network provider all rows show No disponible.
+
 - Mix [English and Spanish commands](docs/shell-bilingual-commands.md) in one
   session, e.g. `listar -l /sd`, `cd /sd`, then `teide`.
 - `help`, `ayuda`, F1 and F2 list all 33 pairs. Press Enter on an empty

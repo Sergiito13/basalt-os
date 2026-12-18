@@ -112,6 +112,19 @@ bool LockFlow::press(LockKey key) noexcept {
         default: return false;
         }
     }
+    if (screen_ == LockScreen::net_diag) {
+        switch (key) {
+        case LockKey::escape:
+            screen_ = LockScreen::terminal;
+            return true;
+        case LockKey::enter:
+            net_diagnostic_ = shell_.net_snapshot();
+            net_help_ = false;
+            return true;
+        case LockKey::help: net_help_ = !net_help_; return true;
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::monitor) {
         switch (key) {
         case LockKey::escape:
@@ -261,6 +274,12 @@ bool LockFlow::press(LockKey key) noexcept {
                 input_.clear();
                 invalid_ = false;
                 screen_ = LockScreen::lock;
+                return true;
+            }
+            if (result == Shell::Result::open_net_diag) {
+                net_diagnostic_ = shell_.net_snapshot();
+                net_help_ = false;
+                screen_ = LockScreen::net_diag;
                 return true;
             }
             if (result == Shell::Result::open_monitor) {

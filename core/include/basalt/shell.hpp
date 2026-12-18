@@ -106,6 +106,24 @@ class Shell {
     bool history_enabled() const noexcept { return history_enabled_; }
     bool history_persistent() const noexcept { return history_persistent_; }
 
+    struct CommandHit {
+        const char* name = nullptr;
+        const char* alternate = nullptr;
+        const char* summary = nullptr;
+        const char* arguments = nullptr;
+        const char* example = nullptr;
+    };
+    static constexpr int palette_rows = 5;
+    bool open_palette() noexcept;
+    bool close_palette() noexcept;
+    bool move_palette(int delta) noexcept;
+    bool accept_palette() noexcept;
+    bool palette_active() const noexcept { return palette_selected_ != 255; }
+    int palette_selected() const noexcept { return palette_active() ? palette_selected_ : -1; }
+    int palette_count() const noexcept { return palette_count_; }
+    const char* palette_query() const noexcept { return history_query(); }
+    CommandHit palette_hit(int index) const noexcept;
+
     static constexpr int suggestion_limit = 4;
     static constexpr unsigned suggestion_scan_limit = 256;
     int suggestion_count() const noexcept { return suggestion_count_; }
@@ -185,6 +203,9 @@ class Shell {
     std::array<char, history_query_limit + 1> history_query_{};
     std::array<std::uint8_t, HistoryStore::slots> history_ids_{};
     unsigned char history_query_size_ = 0, history_match_ = 0, history_id_count_ = 0;
+    // The palette and history search share one query buffer; never open both.
+    std::uint8_t palette_selected_ = 255, palette_count_ = 0;
+    void refresh_palette() noexcept;
     bool history_search_active_ = false, history_enabled_ = true;
     bool history_persistent_ = false, history_io_error_ = false;
     bool ssh_active_ = false;

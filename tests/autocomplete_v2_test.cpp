@@ -138,7 +138,7 @@ int main() {
     CHECK(s.shell().viewing_output() && s.key(LockKey::escape) && !s.shell().suggestion_count());
     CHECK(s.shell().viewing_output() && s.input() == "ayuda bor");
     CHECK(s.key(LockKey::output_latest) && !s.shell().viewing_output());
-    CHECK(s.key(LockKey::clear) && s.key(LockKey::commands));
+    CHECK(s.key(LockKey::clear) && s.key(LockKey::help));
     CHECK(s.type(u"ayuda bor") && s.key(LockKey::tab) && s.key(LockKey::escape));
     CHECK(s.line() == "help / ayuda" && s.input() == "ayuda bor");
     while (s.key(LockKey::backspace)) {}

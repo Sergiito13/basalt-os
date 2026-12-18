@@ -120,7 +120,7 @@ int main() {
     CHECK(s.shell().suggestion_count() == 2);
     CHECK(s.key(LockKey::history_search) && s.shell().history_search_active() && !s.shell().suggestion_count());
     CHECK(s.key(LockKey::escape) && s.input() == "ayuda bor");
-    CHECK(s.key(LockKey::clear) && s.key(LockKey::commands) && s.shell().paging());
+    CHECK(s.key(LockKey::clear) && s.key(LockKey::help) && s.shell().paging());
     CHECK(s.key(LockKey::history_search) && s.key(LockKey::escape) && s.shell().paging());
     CHECK(s.key(LockKey::enter) && s.line() == "cd / ir");
 

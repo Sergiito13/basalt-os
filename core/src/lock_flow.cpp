@@ -202,6 +202,19 @@ bool LockFlow::press(LockKey key) noexcept {
             shell_.cancel_ssh();
             return true;
         }
+        if (shell_.palette_active()) {
+            switch (key) {
+            case LockKey::escape:
+            case LockKey::commands: return shell_.close_palette();
+            case LockKey::backspace: return shell_.backspace();
+            case LockKey::up: return shell_.move_palette(-1);
+            case LockKey::down: return shell_.move_palette(1);
+            case LockKey::output_older: return shell_.move_palette(-Shell::palette_rows);
+            case LockKey::output_newer: return shell_.move_palette(Shell::palette_rows);
+            case LockKey::enter: return shell_.accept_palette();
+            default: return false;
+            }
+        }
         switch (key) {
         case LockKey::output_older: {
             const bool search = shell_.cancel_history_search();
@@ -238,7 +251,7 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::tab: return shell_.complete();
         case LockKey::backspace: return shell_.backspace();
         case LockKey::help: shell_.show(ShellOutput::help); return true;
-        case LockKey::commands: shell_.show(ShellOutput::commands); return true;
+        case LockKey::commands: return shell_.open_palette();
         case LockKey::clear: shell_.clear(); return true;
         case LockKey::enter: {
             const auto result = shell_.submit();

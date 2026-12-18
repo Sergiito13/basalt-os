@@ -14,6 +14,7 @@ namespace {
 constexpr struct Command {
     std::string_view name, spanish, usage, summary;
     std::string_view canonical{};
+    const char* example = nullptr;
     constexpr std::string_view operation() const noexcept { return canonical.empty() ? name : canonical; }
 } commands[] = {
     {"help", "ayuda", "help [comando]", "Ayuda general o de un comando"},
@@ -41,13 +42,13 @@ constexpr struct Command {
     {"lock", "bloquear", "lock", "Bloquea la pantalla"},
     {"poweroff", "apagar", "poweroff", "Apaga tras confirmacion"},
     {"note", "nota", "note \"texto\"", "Anade una nota en /sd"},
-    {"find", "buscar", "find nombre [ruta]", "Busca nombres en la SD"},
+    {"find", "buscar", "find nombre [ruta]", "Busca archivos por nombre", {}, " nota /sd"},
     {"grep", "filtrar", "grep [-in] texto archivo", "Busca texto literal por linea"},
     {"sysinfo", "teide", "sysinfo", "El Teide y datos del sistema"},
     {"tail", "final", "tail [-n N] ruta", "Ultimas filas de un archivo"},
     {"wc", "contar", "wc -l ruta", "Cuenta saltos de linea"},
-    {"less", "ver", "less ruta", "Visor de texto de solo lectura"},
-    {"edit", "editar", "edit ruta", "Edita texto en la SD simulada"},
+    {"less", "ver", "less ruta", "Ver archivo sin modificarlo", {}, " /sd/docs/nota.txt"},
+    {"edit", "editar", "edit ruta", "Editar archivo de texto", {}, " /sd/docs/nota.txt"},
     {"rmdir", "borrardir", "rmdir ruta", "Borra solo carpetas vacias"},
     {"exit", "salir", "exit", "Vuelve al menu"},
     {"tree", "arbol", "tree [ruta]", "Arbol de carpetas, max. 4 niveles"},
@@ -84,6 +85,8 @@ constexpr struct Command {
 constexpr bool valid_catalogue() noexcept {
     for (const auto &a : commands) {
         if (a.name.empty() || a.spanish.empty() ||
+            a.usage.substr(0, a.name.size()) != a.name ||
+            (a.usage.size() > a.name.size() && a.usage[a.name.size()] != ' ') ||
             a.usage.size() > Shell::columns || a.summary.size() > Shell::columns ||
             a.name.size() + 3 + a.spanish.size() > Shell::columns) return false;
         for (const auto &b : commands) {
@@ -94,7 +97,24 @@ constexpr bool valid_catalogue() noexcept {
     }
     return true;
 }
-static_assert(valid_catalogue());
+static_assert(valid_catalogue() && std::size(commands) < 255);
+
+int palette_rank(const Command& item, std::string_view query) noexcept {
+    if (query.empty()) return 0;
+    if (item.name == query || item.spanish == query) return 0;
+    if (item.name.substr(0, query.size()) == query ||
+        item.spanish.substr(0, query.size()) == query) return 1;
+    if (item.name.find(query) != query.npos || item.spanish.find(query) != query.npos) return 2;
+    // The canonical summaries are ASCII; compare them without allocating a lowercased copy.
+    const auto contains = [query](std::string_view source) {
+        const auto lower = [](char ch) { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; };
+        return std::search(source.begin(), source.end(), query.begin(), query.end(),
+                           [&](char lhs, char rhs) { return lower(lhs) == rhs; }) != source.end();
+    };
+    if (!contains(item.summary) && !contains(item.usage)) return -1;
+    // Surface the common open/edit/search actions before secondary file operations.
+    return item.name == "less" || item.name == "edit" || item.name == "find" ? 3 : 4;
+}
 
 // The original name identifies the operation. Arguments stay in the input buffer.
 const Command *lookup(std::string_view word) noexcept {
@@ -270,6 +290,14 @@ void Shell::follow_cursor() noexcept {
 bool Shell::type(char16_t ch) noexcept {
     if (ssh_active_) return false;
     if (ch < 32 || ch > 126) return false;
+    if (palette_active()) {
+        if (history_query_size_ == history_query_limit) return false;
+        if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+        history_query_[history_query_size_++] = static_cast<char>(ch);
+        history_query_[history_query_size_] = 0;
+        refresh_palette();
+        return true;
+    }
     if (history_search_active_) {
         if (history_query_size_ == history_query_limit) return false;
         history_query_[history_query_size_++] = static_cast<char>(ch);
@@ -287,6 +315,12 @@ bool Shell::type(char16_t ch) noexcept {
 }
 
 bool Shell::backspace() noexcept {
+    if (palette_active()) {
+        if (!history_query_size_) return false;
+        history_query_[--history_query_size_] = 0;
+        refresh_palette();
+        return true;
+    }
     if (history_search_active_) {
         if (!history_query_size_) return false;
         history_query_[--history_query_size_] = 0;
@@ -397,7 +431,78 @@ void Shell::refresh_history_match(bool newest, bool older) noexcept {
     }
 }
 
+bool Shell::open_palette() noexcept {
+    if (confirming_remove() || confirming_poweroff() || ssh_active() || ping_pending() ||
+        searching() || utility_pending() || interface_page_ || (paging_ && !catalogue())) return false;
+    cancel_history_search();
+    dismiss_suggestions();
+    history_query_.fill(0);
+    history_query_size_ = 0;
+    refresh_palette();
+    return true;
+}
+
+bool Shell::close_palette() noexcept {
+    if (!palette_active()) return false;
+    palette_selected_ = 255;
+    palette_count_ = 0;
+    history_query_.fill(0);
+    history_query_size_ = 0;
+    return true;
+}
+
+void Shell::refresh_palette() noexcept {
+    std::string_view query(history_query_.data(), history_query_size_);
+    palette_count_ = 0;
+    for (const auto& item : commands) if (palette_rank(item, query) >= 0) ++palette_count_;
+    palette_selected_ = 0;
+}
+
+bool Shell::move_palette(int delta) noexcept {
+    if (!palette_active() || !palette_count_) return false;
+    const auto next = std::clamp(palette_selected_ + delta, 0, palette_count_ - 1);
+    if (next == palette_selected_) return false;
+    palette_selected_ = static_cast<std::uint8_t>(next);
+    return true;
+}
+
+Shell::CommandHit Shell::palette_hit(int index) const noexcept {
+    if (!palette_active() || index < 0 || index >= palette_count_) return {};
+    std::string_view query(history_query_.data(), history_query_size_);
+    for (int rank = 0; rank <= 4; ++rank) {
+        for (const auto& item : commands) {
+            if (palette_rank(item, query) != rank || index-- != 0) continue;
+            const bool english = item.name == query || (item.spanish != query && !query.empty() &&
+                item.name.find(query) != query.npos && item.spanish.find(query) == query.npos);
+            const auto args = item.usage.data() + item.name.size();
+            return {english ? item.name.data() : item.spanish.data(),
+                    item.name == item.spanish ? nullptr : (english ? item.spanish.data() : item.name.data()),
+                    item.summary.data(), args, item.example};
+        }
+    }
+    return {};
+}
+
+bool Shell::accept_palette() noexcept {
+    const auto hit = palette_hit(palette_selected());
+    if (!hit.name) return false;
+    // Fill the normal input only. Never dispatch or record a command here.
+    close_palette();
+    follow_output();
+    offset_ = draft_cursor_ = 0;
+    draft_.fill(0);
+    input_.fill(0);
+    const auto size = std::string_view(hit.name).copy(input_.data(), capacity - 1);
+    length_ = static_cast<int>(size);
+    if (*hit.arguments) input_[length_++] = ' ';
+    cursor_ = length_;
+    first_visible_ = 0;
+    follow_cursor();
+    return true;
+}
+
 bool Shell::history_search(bool older) noexcept {
+    if (palette_active()) return false;
     if (!history_enabled_ || confirming_remove() || confirming_poweroff() || ssh_active()) return false;
     dismiss_suggestions();
     const bool fresh = !history_search_active_;
@@ -845,6 +950,7 @@ void Shell::archive_output() noexcept {
 }
 
 void Shell::show(ShellOutput output) noexcept {
+    close_palette();
     cancel_history_search();
     dismiss_suggestions();
     if (output == ShellOutput::help || output == ShellOutput::commands) archive_output();
@@ -889,6 +995,7 @@ bool Shell::recall(bool older) noexcept {
 }
 
 Shell::Result Shell::submit() noexcept {
+    if (palette_active()) return accept_palette() ? Result::redraw : Result::unchanged;
     if (accept_history_search()) return Result::redraw;
     if (accept_suggestion()) return Result::redraw;
     if (follow_output() && !length_) return Result::redraw;

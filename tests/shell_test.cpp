@@ -255,11 +255,11 @@ int main() {
     CHECK(flow.press(LockKey::right) && flow.press(LockKey::backspace) && !shell.length());
     CHECK(run(u"clear") && shell.output() == ShellOutput::cleared);
     CHECK(row(state, 20)[44] == orange);
-    CHECK(flow.press(LockKey::commands) && shell.output() == ShellOutput::commands);
-    CHECK(row(state, 111)[44] == orange);
+    CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
+    CHECK(row(state, 108)[44] == orange);
     int pairs = 0;
     for (int page = 0; page < 13; ++page) {
-        CHECK(shell.output() == ShellOutput::commands);
+        CHECK(shell.output() == ShellOutput::help);
         for (int i = 0; i < Shell::rows - 1; ++i) {
             if (line(i).empty()) continue;
             CHECK(line(i).size() <= Shell::columns && !line(i).empty());

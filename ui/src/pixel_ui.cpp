@@ -937,10 +937,40 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     default: break;
     }
     const int top = terminal_layout::prompt_top(session);
-    prompt(top, session.input() + session.first_visible());
-    if (session.first_visible()) text(row, 26, top, "<", colors.prompt);
+    if (row.y < top || row.y >= top + 8) return;
+    // Keep at least 18 input columns on the Cardputer, even inside deep paths.
+    constexpr int path_columns = 14, glyph_width = 6, right_marker = 230;
+    const char* path = session.cwd();
+    const char* scan = path;
+    int count = 0;
+    while (*scan) {
+        next_character(scan);
+        ++count;
+    }
+    const bool shortened = count > path_columns;
+    if (shortened) {
+        for (int skip = count - (path_columns - 3); skip > 0; --skip)
+            next_character(path);
+        count = path_columns;
+    }
+
+    text(row, 8, top, shortened ? "bs:..." : "bs:", colors.prompt);
+    text(row, shortened ? 44 : 26, top, path, colors.prompt);
+    const int separator = 26 + glyph_width * count;
+    const int input_x = separator + 2 * glyph_width;
+    const int columns = (right_marker - input_x) / glyph_width;
+    const int first = std::clamp(session.first_visible(), std::max(0, session.cursor() - columns),
+                                 std::min(session.cursor(), std::max(0, session.length() - columns)));
+    text(row, separator, top, ">", colors.prompt);
+    if (first) text(row, separator + glyph_width, top, "<", colors.prompt);
+    if (row.y < top + 7) {
+        const auto visible = std::string_view(session.input() + first).substr(0, columns);
+        for (std::size_t i = 0; i < visible.size(); ++i)
+            draw_glyph(row, input_x + glyph_width * static_cast<int>(i), top, 1, visible[i], colors.text_color);
+        if (session.length() - first > columns) text(row, right_marker, top, ">", colors.prompt);
+    }
     if (!state.cursor) return;
-    const int cursor_x = 32 + 6 * (session.cursor() - session.first_visible());
+    const int cursor_x = input_x + glyph_width * (session.cursor() - first);
     if (session.cursor() == session.length()) row.fill(cursor_x, top, 5, 8, colors.prompt);
     else row.fill(cursor_x, top + 7, 5, 1, colors.prompt);
 }

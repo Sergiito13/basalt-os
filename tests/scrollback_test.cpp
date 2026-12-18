@@ -62,7 +62,7 @@ int main() {
     for (int y = 0; y < screen_height; ++y) {
         const auto on = pixels(visible, y), off = pixels(hidden, y);
         for (int x = 0; x < screen_width; ++x) {
-            const bool cursor = y >= top && y < top + 8 && x >= 44 && x < 49;
+            const bool cursor = y >= top && y < top + 8 && x >= 56 && x < 61;
             CHECK((on[x] != off[x]) == cursor);
         }
     }
@@ -121,6 +121,32 @@ int main() {
     CHECK(s.run(u"lock") && s.flow.screen() == LockScreen::lock);
     CHECK(!s.key(LockKey::output_older) && s.open() && !s.shell().scrollback_size());
     CHECK(s.shell().output() == ShellOutput::welcome && !s.key(LockKey::output_older));
+    CHECK(s.run(u"cd /sd"));
+    auto sd = preview::ui_state(s.flow);
+    auto sd_hidden = sd;
+    sd_hidden.cursor = false;
+    const int sd_top = terminal_layout::prompt_top(s.shell());
+    CHECK(pixels(sd, sd_top + 7)[56] != pixels(sd_hidden, sd_top + 7)[56]);
+    CHECK(s.run(u"cd docs"));
+    auto docs = preview::ui_state(s.flow);
+    auto docs_hidden = docs;
+    docs_hidden.cursor = false;
+    const int docs_top = terminal_layout::prompt_top(s.shell());
+    CHECK(pixels(docs, docs_top + 7)[86] != pixels(docs_hidden, docs_top + 7)[86]);
+    CHECK(s.run(u"cd /sd/does-not-exist") && std::string_view(s.shell().cwd()) == "/sd/docs");
+    CHECK(s.run(u"mkdir una-carpeta-larga") && s.run(u"cd una-carpeta-larga"));
+    CHECK(std::string_view(s.shell().cwd()) == "/sd/docs/una-carpeta-larga");
+    for (char16_t ch : std::u16string_view(u"echo abcdefghijklmnopqrstuvwxyz")) CHECK(s.flow.type(ch));
+    auto deep = preview::ui_state(s.flow);
+    auto deep_hidden = deep;
+    deep_hidden.cursor = false;
+    const int deep_top = terminal_layout::prompt_top(s.shell());
+    CHECK(pixels(deep, deep_top + 7)[230] != pixels(deep_hidden, deep_top + 7)[230]);
+    CHECK(s.key(LockKey::line_home));
+    deep = preview::ui_state(s.flow);
+    deep_hidden = deep;
+    deep_hidden.cursor = false;
+    CHECK(pixels(deep, deep_top + 7)[122] != pixels(deep_hidden, deep_top + 7)[122]);
     std::printf("Shell=%zu bytes; visual ring=%zu bytes\n",
                 sizeof(Shell), Shell::scrollback_limit * sizeof(Shell::VisualLine));
 }

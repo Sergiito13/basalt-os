@@ -29,7 +29,7 @@ int main() {
     static_assert(screen_width == 240 && screen_height == 135);
     static_assert(welcome_ink == 0xec46 && preview::preview_rgb(welcome_ink) == 0xef8b32);
     constexpr int top = terminal_layout::prompt_top(ShellOutput::welcome);
-    CHECK(top == 108 && row(state, top)[32] == orange);
+    CHECK(top == 108 && row(state, top)[44] == orange);
     CHECK(state.welcome_art == WelcomeArt::teide && preview::welcome_option(L"") == WelcomeArt::teide);
     const auto peren = preview::ui_state(flow, preview::welcome_option(L"--peren"));
     auto hidden = state;
@@ -43,7 +43,7 @@ int main() {
         const auto sd = row(mounted, y);
         if (y <= 13) CHECK(row(menu, y) == alternative);
         for (int x = 0; x < screen_width; ++x) {
-            const bool cursor = y >= top && y < top + 8 && x >= 32 && x < 37;
+            const bool cursor = y >= top && y < top + 8 && x >= 44 && x < 49;
             CHECK((on[x] != off[x]) == cursor);
             if (y < 14) CHECK(!on[x]);
             if (y >= 14 && y < 103 && x < 152) {
@@ -87,17 +87,17 @@ int main() {
     CHECK(!flow.type(u'y') && shell.input()[Shell::capacity] == 0);
     for (int y = 0; y < screen_height; ++y) {
         if (y < top || y >= top + 8) CHECK(row(before, y) == row(state, y));
-        else CHECK(row(state, y)[228] == orange);
+        else CHECK(row(state, y)[230] == orange);
     }
     CHECK(shell.first_visible() == Shell::capacity - Shell::visible_input);
     for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::left));
     CHECK(shell.first_visible() == 0 && !flow.press(LockKey::left));
     CHECK(!flow.press(LockKey::backspace) && !flow.type(u'y'));
-    CHECK(row(state, top + 7)[32] == orange);
-    CHECK(row(hidden, top + 7)[32] == 0);
+    CHECK(row(state, top + 7)[44] == orange);
+    CHECK(row(hidden, top + 7)[44] == 0);
     const auto has_more_on_right = [&](int top) {
         for (int y = top; y < top + 7; ++y) {
-            const auto pixels = row(state, y);
+            const auto pixels = row(hidden, y);
             if (std::find(pixels.begin() + 230, pixels.begin() + 235, orange) != pixels.begin() + 235)
                 return true;
         }
@@ -107,7 +107,7 @@ int main() {
     for (int i = 0; i < Shell::capacity; ++i) CHECK(flow.press(LockKey::right));
     CHECK(!flow.press(LockKey::right));
     CHECK(!has_more_on_right(top));
-    CHECK(row(state, top + 3)[27] == orange);
+    CHECK(row(state, top + 3)[39] == orange);
     CHECK(flow.press(LockKey::backspace) && shell.length() == Shell::capacity - 1);
     CHECK(flow.press(LockKey::clear) && shell.length() == 0);
     const auto run = [&](std::u16string_view command) {
@@ -119,7 +119,7 @@ int main() {
     const auto line = [&](int i = 0) { return std::string_view(shell.lines()[i].value.data()); };
     CHECK(shell.lines()[0].icon == Shell::Icon::directory && line() == "sd");
     CHECK(shell.lines()[1].icon == Shell::Icon::none && row(state, 48)[10] == 0xffff);
-    CHECK(row(state, 104)[32] == orange);
+    CHECK(row(state, 104)[44] == orange);
     CHECK(run(u"pwd") && line() == "/");
     CHECK(run(u"ls /sd") && shell.lines()[1].icon == Shell::Icon::file);
     CHECK(row(state, 57)[10] == 0xffff);
@@ -254,9 +254,9 @@ int main() {
     CHECK(flow.press(LockKey::backspace) && std::string_view(shell.input()) == "x");
     CHECK(flow.press(LockKey::right) && flow.press(LockKey::backspace) && !shell.length());
     CHECK(run(u"clear") && shell.output() == ShellOutput::cleared);
-    CHECK(row(state, 20)[32] == orange);
+    CHECK(row(state, 20)[44] == orange);
     CHECK(flow.press(LockKey::commands) && shell.output() == ShellOutput::commands);
-    CHECK(row(state, 111)[32] == orange);
+    CHECK(row(state, 111)[44] == orange);
     int pairs = 0;
     for (int page = 0; page < 13; ++page) {
         CHECK(shell.output() == ShellOutput::commands);

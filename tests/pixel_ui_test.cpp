@@ -104,6 +104,68 @@ bool check_menu() {
            bounded_change(menu, demo, {167, 2, 234, 11});
 }
 
+bool check_keycap_geometry() {
+    Shell terminal;
+    FileBrowser files;
+    TextEditor editor;
+    FileViewer viewer{Card{}};
+    ResourceMonitor monitor;
+    NetSnapshot network{};
+    struct Example { Screen screen; int x, host_width, device_width; };
+    const Example cases[] = {
+        {Screen::lock, 8, 21, 25},
+        {Screen::menu, 13, 13, 13},
+        {Screen::unavailable, 93, 17, 21},
+        {Screen::terminal, 8, 13, 21},
+        {Screen::files, 8, 25, 25},
+        {Screen::editor, 8, 13, 21},
+        {Screen::viewer, 8, 9, 9},
+        {Screen::monitor, 8, 13, 25},
+        {Screen::net_diag, 4, 25, 25},
+    };
+    const auto shape = [](int x, int w, auto render) {
+        std::array<std::uint16_t, screen_width> row{};
+        render(122, row.data());
+        const auto ink = row[x + 2];
+        if (!ink || row[x] == ink || row[x + 1] == ink || row[x + w - 1] == ink) return false;
+        for (int col = x + 2; col < x + w - 2; ++col)
+            if (row[col] != ink) return false;
+        render(123, row.data());
+        if (row[x + 1] != ink || row[x + w - 2] != ink) return false;
+        render(126, row.data());
+        if (row[x] != ink || row[x + w - 1] != ink) return false;
+        render(130, row.data());
+        if (row[x + 2] != ink || row[x + w - 3] != ink) return false;
+        render(131, row.data());
+        return row[x + 2] != ink && row[x + w - 3] != ink;
+    };
+    for (bool device : {false, true}) {
+        for (const auto& item : cases) {
+            UiState state;
+            state.screen = item.screen;
+            state.physical_keyboard = device;
+            state.terminal = &terminal;
+            state.files = &files;
+            state.editor = &editor;
+            state.viewer = &viewer;
+            state.monitor = &monitor;
+            state.net_diagnostic = &network;
+            if (!shape(item.x, device ? item.device_width : item.host_width,
+                       [&](int y, std::uint16_t* out) { render_row(state, y, out); })) {
+                std::cerr << "Unexpected footer keycap in screen " << static_cast<int>(item.screen)
+                          << " device=" << device << '\n';
+                return false;
+            }
+        }
+    }
+    for (bool can_cancel : {false, true}) {
+        if (!shape(8, 25, [&](int y, std::uint16_t* out) {
+                render_setup_footer_row(can_cancel, y, out);
+            })) return false;
+    }
+    return true;
+}
+
 bool check_regions() {
     using namespace lock_layout;
     UiState base, typed, blurred, wrong, minute, date, help, power;
@@ -171,7 +233,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice()) {
+    if (!check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

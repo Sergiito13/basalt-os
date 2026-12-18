@@ -16,6 +16,8 @@ constexpr Color rgb(unsigned r, unsigned g, unsigned b) noexcept {
     return rgb565(r, g, b);
 }
 
+constexpr Color white = rgb(255, 255, 255);
+constexpr Color accent = rgb(255, 133, 0);
 constexpr Color cream = rgb(255, 233, 193);
 constexpr Color muted = rgb(165, 173, 202);
 constexpr Color dim = rgb(128, 138, 171);
@@ -317,6 +319,10 @@ void stepped_box(const Row& row, lock_layout::Bounds b, Color border) noexcept {
     if (d) row.fill(b.left + inset + 1, row.y, width - 2, 1, navy);
 }
 
+void key_hint(const Row& row, int x, const char* cap, const char* label,
+              Color key_ink = accent, Color label_ink = white,
+              int top = 122, int label_gap = 4) noexcept;
+
 void lock_panel(const Row& row, LockOverlay mode) noexcept {
     const bool help = mode == LockOverlay::help;
     stepped_box(row, lock_layout::overlay, lavender);
@@ -324,7 +330,8 @@ void lock_panel(const Row& row, LockOverlay mode) noexcept {
     row.fill(34, 82, 168, 1, edge);
     text(row, 118, 86, help ? "Escribe tu contrase\xc3\xb1" "a" : "Solo se cerrar\xc3\xa1 Basalt.", lavender, 1, true);
     text(row, 118, 96, help ? "y pulsa Enter para entrar" : "Apagado f\xc3\xadsico pendiente", lavender, 1, true);
-    text(row, 118, 108, help ? "Ctrl o Esc para volver" : "Enter cerrar / Esc cancelar", ivory, 1, true);
+    key_hint(row, 36, help ? "Ctrl" : "ENTER", help ? "Volver" : "Cerrar", accent, ivory, 107);
+    key_hint(row, 121, "ESC", help ? "Volver" : "Cancelar", accent, ivory, 107);
 }
 
 constexpr unsigned small_glyph(char ch) noexcept {
@@ -344,17 +351,6 @@ constexpr unsigned small_glyph(char ch) noexcept {
     case 'p': return 0b000110101110100;
     case 'g': return 0b000011101011110;
     default: return 0;
-    }
-}
-
-void small_hint(const Row& row, int x, int top, const char* label, Color ink) noexcept {
-    if (row.y < top || row.y >= top + 5) return;
-    const auto shift = static_cast<unsigned>(4 - (row.y - top)) * 3;
-    for (; *label; ++label, x += 4) {
-        const auto bits = small_glyph(*label) >> shift;
-        for (int col = 0; col < 3; ++col) {
-            if (bits & (4u >> col)) row.fill(x + col, row.y, 1, 1, ink);
-        }
     }
 }
 
@@ -404,13 +400,11 @@ void lock_screen(const Row& row, const UiState& state) noexcept {
     text(row, 119, guidance.top + 1, hint, panel, 1, true);
     text(row, 118, guidance.top, hint, state.invalid ? error : ivory, 1, true);
 
-    constexpr Color hint_key = rgb(177, 175, 200);
-    constexpr Color hint_label = rgb(141, 145, 172);
-    for (int shadow : {1, 0}) {
-        small_hint(row, 8 + shadow, 126 + shadow, "Ctrl", shadow ? panel : hint_key);
-        small_hint(row, 28 + shadow, 126 + shadow, "Ayuda", shadow ? panel : hint_label);
-        small_hint(row, 193 + shadow, 126 + shadow, "Esc", shadow ? panel : hint_key);
-        small_hint(row, 209 + shadow, 126 + shadow, "Apagar", shadow ? panel : hint_label);
+    if (!state.physical_keyboard) {
+        key_hint(row, 8, "Ctrl", "Ayuda");
+        key_hint(row, 175, "ESC", "Apagar");
+    } else {
+        key_hint(row, 8, "ENTER", state.lock_hint ? "Continuar" : "Desbloquear");
     }
 }
 
@@ -543,8 +537,10 @@ unsigned compact_glyph(unsigned ch) noexcept {
     case 'K': return 0b101110100110101;
     case 'B': return 0b110101110101110;
     case 'G': return 0b111100101101111;
+    case 'H': return 0b101101111101101;
     case 'I': return 0b111010010010111;
     case 'L': return 0b100100100100111;
+    case 'M': return 0b101111111101101;
     case 'N': return 0b101111111111101;
     case 'O': return 0b111101101101111;
     case 'P': return 0b110101110100100;
@@ -572,6 +568,8 @@ unsigned compact_glyph(unsigned ch) noexcept {
     case 'z': return 0b000111010100111;
     case '+': return 0b000010111010000;
     case '^': return 0b010111010010000;
+    case '/': return 0b001001010100100;
+    case 'U': return 0b101101101101111;
     case '`': return 0b100010000000000;
     case 0x00f3: return 0b001010111101111;
     default: return ch < 128 ? small_glyph(static_cast<char>(ch)) : 0;
@@ -602,6 +600,15 @@ void outline(const Row& row, lock_layout::Bounds b, Color ink) noexcept {
     }
 }
 
+// The launcher is the reference: the same outline, baseline and glyphs on every screen.
+void key_hint(const Row& row, int x, const char* cap, const char* label,
+              Color key_ink, Color label_ink, int top, int label_gap) noexcept {
+    const auto width = 5 + 4 * static_cast<int>(std::strlen(cap));
+    outline(row, {x, top, x + width, top + 9}, key_ink);
+    description(row, x + 3, top + 2, cap, key_ink);
+    description(row, x + width + label_gap, top + 2, label, label_ink);
+}
+
 void launcher_status(const Row& row, bool demo, Color white, Color accent) noexcept {
     const auto ink = demo ? white : muted;
     row.fill(180, 3, 1, 7, white);
@@ -627,8 +634,6 @@ void launcher_status(const Row& row, bool demo, Color white, Color accent) noexc
     text(row, demo ? 217 : 229, 3, demo ? "92%" : "?", ink);
 }
 
-constexpr Color white = rgb(255, 255, 255);
-constexpr Color accent = rgb(255, 133, 0);
 constexpr Color gray = rgb(183, 183, 183);
 
 void launcher_header(const Row& row, bool demo, Color highlight = accent, Color base = white) noexcept {
@@ -822,13 +827,6 @@ void history_search_view(const Row& row, const Shell& session, TerminalColors co
 }
 
 
-void terminal_keycap(const Row& row, int x, int w, const char* cap, const char* label,
-                     TerminalColors colors) noexcept {
-    outline(row, {x, 122, x + w, 133}, colors.prompt);
-    description(row, x + 3, 125, cap, colors.prompt);
-    description(row, x + w + 4, 125, label, colors.text_color);
-}
-
 void command_palette_view(const Row& row, const Shell& session, TerminalColors colors,
                           bool cursor, bool physical) noexcept {
     constexpr int top = terminal_layout::palette_prompt_top;
@@ -845,9 +843,9 @@ void command_palette_view(const Row& row, const Shell& session, TerminalColors c
     if (cursor) row.fill(22 + 6 * static_cast<int>(std::strlen(session.palette_query())), top, 5, 8, colors.prompt);
     row.fill(4, 119, 232, 1, colors.text_color);
     if (row.y >= 122 && row.y < 133) {
-        terminal_keycap(row, 8, physical ? 25 : 13, physical ? "FN+^v" : "^v", "Mover", colors);
-        terminal_keycap(row, 87, 25, "ENTER", "Poner", colors);
-        terminal_keycap(row, 170, physical ? 21 : 17, physical ? "FN+`" : "ESC", "Salir", colors);
+        key_hint(row, 8, physical ? "FN+^v" : "^v", "Mover", colors.prompt, colors.text_color);
+        key_hint(row, 87, "ENTER", "Poner", colors.prompt, colors.text_color);
+        key_hint(row, 170, physical ? "FN+`" : "ESC", "Salir", colors.prompt, colors.text_color);
     }
     if (!session.palette_count()) {
         text(row, 8, 58, "Sin coincidencias", gray);
@@ -901,36 +899,36 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     if (row.y < 14) return;
     if (row.y >= 119) {
         row.fill(4, 119, 232, 1, colors.text_color);
-        const auto key = [&](int x, int w, const char* cap, const char* label) {
-            terminal_keycap(row, x, w, cap, label, colors);
+        const auto key = [&](int x, const char* cap, const char* label) {
+            key_hint(row, x, cap, label, colors.prompt, colors.text_color);
         };
+        const auto back = physical ? "Fn+`" : "ESC";
         if (history) {
-            text(row, 8, 123, physical ? "Fn+R busca  Enter OK  Fn+" "\x60" " Esc" :
-                "Ctrl+R busca  Enter OK  Esc", colors.text_color);
+            key(8, physical ? "Fn+R" : "Ctrl+R", "Buscar");
+            key(87, "ENTER", "Aceptar");
+            key(170, back, "Cancelar");
             return;
         }
         if (completing) {
-            text(row, 8, 123, physical ? "Tab/Fn+flechas  Enter OK  Fn+" "\x60" " Esc" :
-                "Tab/Flechas  Enter OK  Esc Cancela", colors.text_color);
+            key(8, "Tab", "Completar");
+            key(73, physical ? "Fn+^v" : "^v", "Mover");
+            key(132, "ENTER", "OK");
+            key(181, back, "Cancelar");
             return;
         }
         if (session.viewing_output()) {
-            text(row, 8, 123, physical ? "Fn+4/5 Historial   Fn+6 Final" :
-                "PgUp/PgDn Historial   End Final", colors.text_color);
+            key(8, physical ? "Fn+4/5" : "PgUp/Dn", "Historial");
+            key(114, physical ? "Fn+6" : "End", "Final");
             return;
         }
-        if (physical) {
-            description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Buscar  Fn+3 Limpiar", colors.text_color);
-            return;
-        }
-        key(8, 13, "F1", "Ayuda");
-        key(59, 13, "F2", "Buscar");
-        key(122, 13, "F3", "Limpiar");
+        key(8, physical ? "Fn+1" : "F1", "Ayuda");
+        key(63, physical ? "Fn+2" : "F2", "Buscar");
+        key(120, physical ? "Fn+3" : "F3", "Limpiar");
         const bool cancels = session.searching() || session.paging() || session.ping_pending() ||
                              session.utility_pending() ||
                              session.ssh_active() || session.confirming_remove() ||
                              session.confirming_poweroff();
-        key(181, 17, "ESC", cancels ? "Cancelar" : "Salir");
+        key(181, back, cancels ? "Cancelar" : "Salir");
         return;
     }
 
@@ -1096,17 +1094,14 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
         const auto mode = editor->mode();
         if (mode == Mode::confirm_save) {
             text(row, 8, 42, "Confirmar guardado", colors.prompt);
-            text(row, 8, 68, "Enter: guardar   Esc: cancelar", colors.text_color);
         } else if (mode == Mode::confirm_all) {
             char count[28]{};
             std::snprintf(count, sizeof count, "%u coincidencias", editor->match_count());
             text(row, 8, 42, "Confirmar reemplazo global", colors.prompt);
             text(row, 8, 59, count, colors.text_color);
-            text(row, 8, 79, "Enter: aplicar  Esc: cancelar", colors.text_color);
         } else if (mode == Mode::replace_choice) {
             text(row, 8, 42, "Reemplazar texto", colors.prompt);
             text(row, 8, 59, editor->pattern(), colors.text_color);
-            text(row, 8, 77, "Enter: uno  A: todos  Esc: salir", colors.text_color);
         } else {
             const char *title = mode == Mode::find ? "Buscar texto" :
                                 mode == Mode::replace_find ? "Texto a reemplazar" :
@@ -1119,7 +1114,6 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
                 for (auto scan = editor->input(); *scan; x += 6) next_character(scan);
                 row.fill(x, 67, 5, 1, colors.prompt);
             }
-            text(row, 8, 82, "Enter: aceptar  Esc: cancelar", muted);
         }
     }
     char position[36]{};
@@ -1129,10 +1123,45 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
         text(row, 168, 101, editor->dirty() ? "Modificado" : editor->writable() ? "Sin cambios" : "Solo RAM",
              editor->dirty() ? colors.prompt : muted);
     }
-    text(row, 8, 112, editor->status(), !editor->ready() ? colors.failure : editor->dirty() ? colors.prompt : colors.text_color);
-    row.fill(4, 122, 232, 1, edge);
-    text(row, 8, 126, state.physical_keyboard ? "Fn+1 Ayuda Fn+2 Guardar Fn+` Esc" :
-         "F1 Ayuda   F2 Guardar   Esc Volver", muted);
+    if (editor->mode() != Mode::confirm_save && editor->mode() != Mode::confirm_exit)
+        text(row, 8, 112, editor->status(),
+             !editor->ready() ? colors.failure : editor->dirty() ? colors.prompt : colors.text_color);
+    row.fill(4, 119, 232, 1, edge);
+    const auto key = [&](int x, const char* cap, const char* label) {
+        key_hint(row, x, cap, label, colors.prompt, colors.text_color);
+    };
+    const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
+    switch (editor->mode()) {
+    case Mode::help:
+        key(8, back, "Volver");
+        break;
+    case Mode::confirm_exit:
+        key(8, back, "Descartar");
+        key(125, "ENTER", "Continuar");
+        break;
+    case Mode::confirm_save:
+    case Mode::confirm_all:
+        key(8, "ENTER", editor->mode() == Mode::confirm_save ? "Guardar" : "Aplicar");
+        key(125, back, "Cancelar");
+        break;
+    case Mode::replace_choice:
+        key(8, "ENTER", "Uno");
+        key(92, "A", "Todos");
+        key(170, back, "Salir");
+        break;
+    case Mode::find:
+    case Mode::replace_find:
+    case Mode::replace_text:
+    case Mode::go_to:
+        key(8, "ENTER", "Aceptar");
+        key(125, back, "Cancelar");
+        break;
+    default:
+        key(8, state.physical_keyboard ? "Fn+1" : "F1", "Ayuda");
+        key(87, state.physical_keyboard ? "Fn+2" : "F2", "Guardar");
+        key(170, back, "Volver");
+        break;
+    }
 }
 
 void viewer_screen(const Row &row, const UiState &state) noexcept {
@@ -1185,19 +1214,17 @@ void viewer_screen(const Row &row, const UiState &state) noexcept {
     }
 
     row.fill(4, 120, 232, 1, divider);
+    const auto key = [&](int x, const char* cap, const char* label) {
+        key_hint(row, x, cap, label, colors.prompt, colors.text_color);
+    };
+    const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
     if (viewer->finding()) {
-        text(row, 8, 125, "Enter: buscar", colors.text_color);
-        text(row, 132, 125, state.physical_keyboard ? "Fn+` Cancela" : "Esc cancela", secondary);
+        key(8, "ENTER", "Buscar");
+        key(125, back, "Cancelar");
     } else {
-        const auto key = [&](int x, const char *cap, const char *label) {
-            const int width = 7 + 6 * static_cast<int>(std::strlen(cap));
-            outline(row, {x, 122, x + width, 134}, colors.prompt);
-            text(row, x + 4, 125, cap, colors.prompt);
-            text(row, x + width + 4, 125, label, colors.text_color);
-        };
         key(8, "/", "Buscar");
         key(75, "n", "Siguiente");
-        key(155, state.physical_keyboard ? "Fn+`" : "Esc", "Salir");
+        key(155, back, "Salir");
     }
 }
 
@@ -1228,17 +1255,13 @@ void net_diag_screen(const Row& row, const UiState& state) noexcept {
             row.fill(8, y + 11, 224, 1, edge);
         }
     }
-    const auto key = [&](int x, int w, const char* cap, const char* label) {
-        outline(row, {x, 122, x + w, 133}, accent);
-        description(row, x + 3, 125, cap, accent);
-        description(row, x + w + 4, 125, label, white);
-    };
-    key(4, 37, "ENTER", "Repetir");
-    key(98, state.physical_keyboard ? 31 : 23, state.physical_keyboard ? "Fn+" "\x60" : "ESC", "Salir");
-    key(172, state.physical_keyboard ? 31 : 20, state.physical_keyboard ? "Fn+1" : "F1", "Ayuda");
+    key_hint(row, 4, "ENTER", "Repetir");
+    key_hint(row, 98, state.physical_keyboard ? "Fn+`" : "ESC", "Salir");
+    key_hint(row, 172, state.physical_keyboard ? "Fn+1" : "F1", "Ayuda");
 }
 
 void monitor_screen(const Row &row, const UiState &state) noexcept {
+    row.fill(0, row.y, screen_width, 1, 0);
     const auto *monitor = state.monitor;
     if (!monitor) return;
     text(row, 8, 10, monitor->title(), accent);
@@ -1252,8 +1275,8 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
         text(row, 102, y, value, std::strcmp(value, "No disponible") == 0 ? dim : white);
     }
     row.fill(4, 117, 232, 1, edge);
-    text(row, 8, 125, state.physical_keyboard ? "Fn+flechas Pag.  Fn+` Volver" :
-         "Flechas: pagina   Esc: volver", muted);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");
+    key_hint(row, 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }
 
 void files_screen(const Row& row, const UiState& state) noexcept {
@@ -1288,7 +1311,9 @@ void files_screen(const Row& row, const UiState& state) noexcept {
         }
     }
     row.fill(4, 119, 232, 1, white);
-    description(row, 8, 125, "ENTER Abrir   BACK Subir   ESC Volver", white);
+    key_hint(row, 8, "ENTER", "Abrir");
+    key_hint(row, 87, "BACK", "Subir");
+    key_hint(row, 170, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }
 
 void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
@@ -1312,18 +1337,14 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
     }
 
     row.fill(8, 117, 224, 1, white);
-    outline(row, {13, 122, 26, 131}, accent);
-    description(row, 16, 124, "OK", accent);
-    description(row, 32, 124, "Abrir", white);
+    key_hint(row, 13, "OK", "Abrir", accent, white, 122, 6);
     const int y = row.y - 124;
     if (y >= 0 && y < 4) {
         row.fill(93 - y, row.y, 1 + 2 * y, 1, accent);
         row.fill(99 + y, row.y, 7 - 2 * y, 1, accent);
     }
     description(row, 111, 124, "Navegar", white);
-    outline(row, {174, 122, 191, 131}, accent);
-    description(row, 177, 124, "ESC", accent);
-    description(row, 198, 124, "Bloquear", white);
+    key_hint(row, 174, "ESC", "Bloquear", accent, white, 122, 7);
 }
 
 void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {
@@ -1331,10 +1352,19 @@ void unavailable_screen(const Row& row, const UiState& state, int selection) noe
     icon(row, selection, 110, 36, orange);
     text(row, 120, 62, categories[selection], cream, 2, true);
     text(row, 120, 88, "No implementada", muted, 1, true);
-    text(row, 120, 124, "Esc Volver", muted, 1, true);
+    key_hint(row, 93, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }
 
 } // namespace
+
+void render_setup_footer_row(bool can_cancel, int y, std::uint16_t* out) noexcept {
+    if (y < 0 || y >= screen_height || !out) return;
+    const Row row{y, out};
+    row.fill(0, y, screen_width, 1, 0);
+    row.fill(4, 117, 232, 1, white);
+    key_hint(row, 8, "ENTER", "Continuar");
+    key_hint(row, 145, "ESC", can_cancel ? "Cancelar" : "Cerrar");
+}
 
 void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     if (y < 0 || y >= screen_height || !out) {

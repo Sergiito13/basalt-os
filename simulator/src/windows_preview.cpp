@@ -467,8 +467,16 @@ class Preview {
             std::fill_n(mask.begin(), setup_input().value().size(), L'*');
             line(114, mask.data());
             line(175, setup_status_);
-            line(217, credential_.valid ? L"Enter continues   Esc cancels"
-                                        : L"Enter continues   Esc closes");
+            SetStretchBltMode(dc, COLORONCOLOR);
+            std::array<std::uint16_t, screen_width> row{};
+            std::array<std::uint32_t, screen_width> rgb_row{};
+            for (int y = 117; y < screen_height; ++y) {
+                if (y * scale >= paint.rcPaint.bottom || (y + 1) * scale <= paint.rcPaint.top) continue;
+                render_setup_footer_row(credential_.valid, y, row.data());
+                for (int x = 0; x < screen_width; ++x) rgb_row[x] = preview_rgb(row[x]);
+                StretchDIBits(dc, 0, y * scale, client_width, scale, 0, 0, screen_width, 1,
+                              rgb_row.data(), &dib_, DIB_RGB_COLORS, SRCCOPY);
+            }
         }
         EndPaint(window, &paint);
     }

@@ -67,6 +67,10 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
         state.editor = &flow.editor();
         state.menu_demo_status = true;
         break;
+    case LockScreen::viewer:
+        state.screen = Screen::viewer;
+        state.viewer = &flow.viewer();
+        break;
     case LockScreen::monitor:
         state.screen = Screen::monitor;
         state.monitor = &flow.monitor();

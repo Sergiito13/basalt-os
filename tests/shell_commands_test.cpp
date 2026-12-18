@@ -299,6 +299,12 @@ const Case cases[] = {
         CHECK(f.run(u"wc /sd/largo.txt") && f.shell().output() == ShellOutput::error);
         return true;
     }, "contar"},
+    {"less", [](Fixture &f) {
+        CHECK(f.run(u"less /sd") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"less /sd/docs/nota.txt") && f.flow.screen() == LockScreen::viewer);
+        CHECK(f.key(LockKey::escape) && f.flow.screen() == LockScreen::terminal);
+        return true;
+    }, "ver"},
     {"edit", [](Fixture &f) {
         CHECK(f.run(u"touch /sd/demo.txt") && f.run(u"edit /sd/demo.txt") && f.flow.screen() == LockScreen::editor);
         CHECK(f.flow.type(u'x') && f.key(LockKey::commands) && f.key(LockKey::enter) && f.key(LockKey::escape));

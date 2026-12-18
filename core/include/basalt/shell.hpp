@@ -77,7 +77,8 @@ class Shell {
     bool poll_ssh() noexcept;
     void cancel_ssh() noexcept;
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
-    const Card::Path &edit_path() const noexcept { return edit_path_; }
+    const Card::Path &edit_path() const noexcept { return modal_path_; }
+    const Card::Path &view_path() const noexcept { return modal_path_; }
     void cancel_remove() noexcept;
     bool searching() const noexcept { return search_.active(); }
     bool poll_text() noexcept;
@@ -123,7 +124,7 @@ class Shell {
 
     void clear() noexcept;
     bool recall(bool older) noexcept;
-    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, open_monitor, power_off };
+    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, open_viewer, open_monitor, power_off };
     Result submit() noexcept;
 
   private:
@@ -192,7 +193,7 @@ class Shell {
     IPv4 ping_target_{};
     std::uint16_t ping_timeout_ = 750;
     std::uint8_t ping_count_ = 1, ping_sent_ = 0, ping_received_ = 0;
-    Card::Path cwd_{'/'}, page_path_{}, remove_path_{}, edit_path_{};
+    Card::Path cwd_{'/'}, page_path_{}, remove_path_{}, modal_path_{};
     bool remove_dir_ = false;
     std::uint64_t next_offset_ = 0;
     bool paging_ = false, hex_page_ = false, power_pending_ = false;

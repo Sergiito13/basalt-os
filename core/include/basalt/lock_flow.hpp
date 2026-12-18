@@ -2,6 +2,7 @@
 
 #include "basalt/shell.hpp"
 #include "basalt/file_browser.hpp"
+#include "basalt/file_viewer.hpp"
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 
@@ -31,7 +32,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable, terminal, files, editor, monitor, powered_off };
+enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -46,7 +47,7 @@ class LockFlow {
              NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr,
              HistoryStore *history_store = nullptr) noexcept
         : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_, network, ssh, history_store),
-          files_(card), editor_(card) {}
+          files_(card), editor_(card), viewer_(card) {}
 
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;
@@ -63,6 +64,9 @@ class LockFlow {
     void set_theme_store(ThemeStore *store) noexcept { system_.theme_store = store; }
     const FileBrowser &files() const noexcept { return files_; }
     const TextEditor &editor() const noexcept { return editor_; }
+    const FileViewer &viewer() const noexcept { return viewer_; }
+    bool poll_viewer() noexcept { return screen_ == LockScreen::viewer && viewer_.poll(); }
+    void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
     int brightness() const noexcept { return system_.brightness; }
     void power_off() noexcept;
     void disable_power_control() noexcept { system_.power_control_unavailable = true; }
@@ -86,6 +90,7 @@ class LockFlow {
     Shell shell_;
     FileBrowser files_;
     TextEditor editor_;
+    FileViewer viewer_;
     ResourceMonitor monitor_{};
     ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
     ResourceMonitor::Probe monitor_probe_ = nullptr;

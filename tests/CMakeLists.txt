@@ -89,6 +89,11 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_history_v2_test PRIVATE basalt_pixel_ui basalt_sim_card)
     add_test(NAME ui.shell_history_v2 COMMAND basalt_history_v2_test)
 
+    add_executable(basalt_file_viewer_test file_viewer_test.cpp)
+    target_include_directories(basalt_file_viewer_test PRIVATE ../simulator/src ../firmware/cardputer-adv/main)
+    target_link_libraries(basalt_file_viewer_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME ui.file_viewer COMMAND basalt_file_viewer_test)
+
     add_executable(basalt_pixel_ui_test pixel_ui_test.cpp)
     target_link_libraries(basalt_pixel_ui_test PRIVATE basalt_pixel_ui)
     add_test(NAME ui.asset_rows COMMAND basalt_pixel_ui_test

@@ -1040,6 +1040,72 @@ void editor_screen(const Row& row, const UiState& state) noexcept {
          "F1 Ayuda   F2 Guardar   Esc Volver", muted);
 }
 
+void viewer_screen(const Row &row, const UiState &state) noexcept {
+    // Both targets reuse a scanline; fully paint it before adding any glyphs.
+    row.fill(0, row.y, screen_width, 1, 0);
+    const auto *viewer = state.viewer;
+    if (!viewer) return;
+    static constexpr Appearance original{};
+    const auto colors = terminal_colors(state.appearance ? *state.appearance : original);
+    constexpr auto divider = rgb(53, 53, 53);
+    constexpr auto secondary = rgb(156, 156, 156);
+    constexpr auto selected = rgb(24, 24, 24);
+
+    text(row, 8, 6, "ver", colors.prompt);
+    std::string_view name = viewer->path();
+    const auto slash = name.rfind('/');
+    if (slash != name.npos) name.remove_prefix(slash + 1);
+    text(row, 32, 6, name.data(), colors.text_color);
+    text(row, 8, 17, "SOLO LECTURA", secondary);
+    row.fill(4, 27, 232, 1, divider);
+
+    for (int i = 0; i < FileViewer::rows; ++i) {
+        const int y = 31 + i * 8;
+        if (viewer->marked(i)) {
+            row.fill(4, y - 1, 232, 9, selected);
+            row.fill(4, y - 1, 2, 9, colors.prompt);
+        }
+        text(row, 8, y, viewer->row(i), viewer->marked(i) ? cream : colors.text_color);
+        if (viewer->clipped(i)) text(row, 230, y, ">", colors.prompt);
+    }
+
+    row.fill(4, 105, 232, 1, divider);
+    if (viewer->finding()) {
+        row.fill(5, 106, 230, 14, selected);
+        outline(row, {4, 105, 236, 120}, colors.prompt);
+        text(row, 10, 109, "/", colors.prompt);
+        constexpr int input_left = 22;
+        text(row, input_left, 109, viewer->query(), colors.text_color);
+        int caret = input_left;
+        for (auto scan = viewer->query(); *scan; caret += 6) next_character(scan);
+        row.fill(caret, 117, 5, 1, colors.prompt);
+    } else if (*viewer->status()) {
+        text(row, 8, 110, viewer->status(), viewer->error() == Card::Error::none ? secondary : colors.failure);
+    } else if (viewer->size() != 0) {
+        char position[48]{};
+        const auto n = std::snprintf(position, sizeof position, "%llu/%llu B",
+                                     static_cast<unsigned long long>(viewer->offset() + 1),
+                                     static_cast<unsigned long long>(viewer->size()));
+        if (n > 0) text(row, std::max(8, 232 - n * 6), 110, position, secondary);
+    }
+
+    row.fill(4, 120, 232, 1, divider);
+    if (viewer->finding()) {
+        text(row, 8, 125, "Enter: buscar", colors.text_color);
+        text(row, 132, 125, state.physical_keyboard ? "Fn+` Cancela" : "Esc cancela", secondary);
+    } else {
+        const auto key = [&](int x, const char *cap, const char *label) {
+            const int width = 7 + 6 * static_cast<int>(std::strlen(cap));
+            outline(row, {x, 122, x + width, 134}, colors.prompt);
+            text(row, x + 4, 125, cap, colors.prompt);
+            text(row, x + width + 4, 125, label, colors.text_color);
+        };
+        key(8, "/", "Buscar");
+        key(75, "n", "Siguiente");
+        key(155, state.physical_keyboard ? "Fn+`" : "Esc", "Salir");
+    }
+}
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     const auto *monitor = state.monitor;
     if (!monitor) return;
@@ -1151,6 +1217,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     }
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;
+    case Screen::viewer: viewer_screen(row, state); break;
     case Screen::monitor: monitor_screen(row, state); break;
     case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;

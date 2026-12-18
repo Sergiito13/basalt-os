@@ -2,6 +2,7 @@
 
 #include "basalt/shell.hpp"
 #include "basalt/file_browser.hpp"
+#include "basalt/file_viewer.hpp"
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 
@@ -11,7 +12,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, monitor, powered_off };
+enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -89,6 +90,7 @@ struct UiState {
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;
+    const FileViewer *viewer = nullptr;
     const Appearance *appearance = nullptr;
     const ResourceMonitor *monitor = nullptr;
     ResourceMonitor::Mask monitor_changed = 0;

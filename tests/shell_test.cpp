@@ -274,7 +274,7 @@ int main() {
         CHECK(shell.paging() == (page < 12));
         if (shell.paging()) CHECK(flow.press(LockKey::enter));
     }
-    CHECK(pairs == 62 && line(1) == "unset / quitarvar");
+    CHECK(pairs == 63 && line(2) == "unset / quitarvar");
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
     CHECK(line() == "help / ayuda" && shell.paging());
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));

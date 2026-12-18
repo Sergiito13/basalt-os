@@ -107,5 +107,6 @@ struct UiState {
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;
+void render_setup_footer_row(bool can_cancel, int y, std::uint16_t* out) noexcept;
 
 } // namespace basalt

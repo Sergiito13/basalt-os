@@ -56,6 +56,17 @@ int main() {
     hidden.cursor = false;
     const auto top = terminal_layout::prompt_top(shell);
     CHECK(top == terminal_layout::palette_prompt_top);
+    std::array<std::uint16_t, screen_width> footer{}, physical_footer{};
+    render_row(shown, 124, footer.data());
+    auto physical = shown;
+    physical.physical_keyboard = true;
+    render_row(physical, 124, physical_footer.data());
+    const auto accent = footer[8];
+    CHECK(accent && footer[20] == accent && footer[87] == accent && footer[111] == accent);
+    CHECK(footer[170] == accent && footer[186] == accent && !footer[190]);
+    CHECK(physical_footer[8] == accent && physical_footer[32] == accent && !physical_footer[20]);
+    CHECK(physical_footer[87] == accent && physical_footer[111] == accent);
+    CHECK(physical_footer[170] == accent && physical_footer[190] == accent && !physical_footer[186]);
     for (int y = 0; y < screen_height; ++y) {
         std::array<std::uint16_t, screen_width + 2> a{}, b{};
         a.fill(0x1234); b.fill(0x5678);
@@ -70,6 +81,8 @@ int main() {
 
     CHECK(press(LockKey::escape) && !shell.palette_active());
     CHECK(std::string_view(shell.input()) == "echo borrador" && shell.cursor() == cursor);
+    render_row(preview::ui_state(flow), 124, footer.data());
+    CHECK(footer[8] == accent && footer[20] == accent); // Identical footer keycap styling to F1.
     CHECK(shell.history_size() == history && std::string_view(shell.cwd()) == "/sd");
     CHECK(press(LockKey::commands) && type(u"zzzznoexiste") && !shell.palette_count());
     CHECK(!press(LockKey::enter) && !press(LockKey::down) && shell.palette_active());

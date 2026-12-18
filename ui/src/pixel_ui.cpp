@@ -570,6 +570,9 @@ unsigned compact_glyph(unsigned ch) noexcept {
     case 'v': return 0b000101101101010;
     case 'x': return 0b000101010101101;
     case 'z': return 0b000111010100111;
+    case '+': return 0b000010111010000;
+    case '^': return 0b010111010010000;
+    case '`': return 0b100010000000000;
     case 0x00f3: return 0b001010111101111;
     default: return ch < 128 ? small_glyph(static_cast<char>(ch)) : 0;
     }
@@ -819,6 +822,13 @@ void history_search_view(const Row& row, const Shell& session, TerminalColors co
 }
 
 
+void terminal_keycap(const Row& row, int x, int w, const char* cap, const char* label,
+                     TerminalColors colors) noexcept {
+    outline(row, {x, 122, x + w, 133}, colors.prompt);
+    description(row, x + 3, 125, cap, colors.prompt);
+    description(row, x + w + 4, 125, label, colors.text_color);
+}
+
 void command_palette_view(const Row& row, const Shell& session, TerminalColors colors,
                           bool cursor, bool physical) noexcept {
     constexpr int top = terminal_layout::palette_prompt_top;
@@ -834,8 +844,11 @@ void command_palette_view(const Row& row, const Shell& session, TerminalColors c
     text(row, 22, top, session.palette_query(), colors.text_color);
     if (cursor) row.fill(22 + 6 * static_cast<int>(std::strlen(session.palette_query())), top, 5, 8, colors.prompt);
     row.fill(4, 119, 232, 1, colors.text_color);
-    description(row, 8, 125, physical ? "Fn+flechas  Enter: poner  Fn+` Salir" :
-                                         "Flechas  Enter: poner  Esc: salir", colors.text_color);
+    if (row.y >= 122 && row.y < 133) {
+        terminal_keycap(row, 8, physical ? 25 : 13, physical ? "FN+^v" : "^v", "Mover", colors);
+        terminal_keycap(row, 87, 25, "ENTER", "Poner", colors);
+        terminal_keycap(row, 170, physical ? 21 : 17, physical ? "FN+`" : "ESC", "Salir", colors);
+    }
     if (!session.palette_count()) {
         text(row, 8, 58, "Sin coincidencias", gray);
         return;
@@ -889,9 +902,7 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     if (row.y >= 119) {
         row.fill(4, 119, 232, 1, colors.text_color);
         const auto key = [&](int x, int w, const char* cap, const char* label) {
-            outline(row, {x, 122, x + w, 133}, colors.prompt);
-            description(row, x + 3, 125, cap, colors.prompt);
-            description(row, x + w + 4, 125, label, colors.text_color);
+            terminal_keycap(row, x, w, cap, label, colors);
         };
         if (history) {
             text(row, 8, 123, physical ? "Fn+R busca  Enter OK  Fn+" "\x60" " Esc" :

@@ -37,12 +37,12 @@ int main() {
     CHECK(run(u"cd /sd") && type(u"echo borrador") && press(LockKey::left));
     const auto cursor = shell.cursor();
     const auto history = shell.history_size();
-    CHECK(press(LockKey::commands) && shell.palette_active() && shell.palette_count() == 63);
+    CHECK(press(LockKey::commands) && shell.palette_active() && shell.palette_count() == 64);
     CHECK(preview::terminal_view(shell) == preview::TerminalView::palette);
     CHECK(!preview::terminal_prompt_only(true, preview::TerminalView::palette, preview::TerminalView::palette));
     CHECK(press(LockKey::output_newer) && shell.palette_selected() == 5);
     while (press(LockKey::down)) {}
-    CHECK(shell.palette_selected() == 62 && !press(LockKey::down));
+    CHECK(shell.palette_selected() == 63 && !press(LockKey::down));
     CHECK(type(u"ARCH") && shell.palette_count() >= 3 && shell.palette_selected() == 0);
     CHECK(std::string_view(shell.palette_query()) == "arch" && !shell.history_search_active());
     CHECK(std::string_view(shell.palette_hit(0).name) == "buscar");

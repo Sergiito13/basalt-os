@@ -34,6 +34,7 @@ constexpr struct Command {
     {"mv", "mover", "mv origen destino", "Mueve sin sobrescribir"},
     {"rm", "borrar", "rm ruta", "Borra un archivo con permiso"},
     {"status", "estado", "status", "Bateria, memoria y SD"},
+    {"net", "net", "net diag", "Estado local / red diagnostico"},
     {"ifconfig", "red", "ifconfig [-a|ifN]", "Interfaces IPv4 en solo lectura"},
     {"ping", "eco", "ping [-c N] [-W s] IPv4", "1-10 ecos, espera de 1-3 s"},
     {"ssh", "conectar", "ssh usuario@IP [-p puerto]", "Abre SSH con clave y huella fija"},
@@ -1058,7 +1059,7 @@ Shell::Result Shell::submit() noexcept {
         return Result::open_files;
     }
     modal_path_ = {};
-    bool open_monitor = false, open_viewer = false;
+    bool open_monitor = false, open_viewer = false, open_net_diag = false;
     if (!command.empty()) {
         archive_output();
         recorded_command_ = false;
@@ -1087,7 +1088,10 @@ Shell::Result Shell::submit() noexcept {
         sleeping_ = utility_more_ = false;
         if (valid_pipe) {
             open_monitor = verb == "monitor" && args.empty();
-            execute(verb, args, source);
+            open_net_diag = source.empty() && ((verb == "net" && args == " diag") ||
+                           (verb == "ifconfig" && item && word == "red" && args == " diagnostico"));
+            if (open_net_diag) show(ShellOutput::cleared);
+            else execute(verb, args, source);
             open_viewer = verb == "less" && modal_path_[0];
         }
         else {
@@ -1098,6 +1102,7 @@ Shell::Result Shell::submit() noexcept {
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
     if (open_monitor) return Result::open_monitor;
+    if (open_net_diag) return Result::open_net_diag;
     if (open_viewer) return Result::open_viewer;
     return modal_path_[0] ? Result::open_editor : Result::redraw;
 }
@@ -1866,6 +1871,10 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
             return print("No se pudo abrir OpenSSH");
         }
         return;
+    }
+    if (verb == "net") {
+        output_ = ShellOutput::error;
+        return print("Usa net diag / red diagnostico");
     }
     if (verb == "ifconfig" || verb == "aliseo") {
         if (verb == "aliseo" && !args.empty()) {

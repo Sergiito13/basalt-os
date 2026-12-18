@@ -37,6 +37,44 @@ PingReply echo(IPv4 address, std::uint16_t timeout_ms) noexcept {
 
 } // namespace
 
+NetSnapshot WindowsNetwork::snapshot() noexcept {
+    NetSnapshot result;
+    result.states.fill(NetState::error);
+    try {
+        constexpr ULONG capacity = 32 * 1024;
+        std::vector<std::uint64_t> storage(capacity / sizeof(std::uint64_t));
+        ULONG bytes = capacity;
+        auto *adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(storage.data());
+        const auto status = GetAdaptersAddresses(AF_INET,
+            GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST,
+            nullptr, adapters, &bytes);
+        if (status == ERROR_NO_DATA) {
+            result.states.fill(NetState::absent);
+            return result;
+        }
+        if (status != NO_ERROR) return result;
+        result.states.fill(NetState::absent);
+        for (auto *a = adapters; a; a = a->Next) {
+            if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            if (a->IfType == IF_TYPE_IEEE80211) result.states[0] = NetState::present;
+            const auto v4 = [](const SOCKET_ADDRESS& address) {
+                if (!address.lpSockaddr || address.iSockaddrLength < static_cast<int>(sizeof(sockaddr_in)) ||
+                    address.lpSockaddr->sa_family != AF_INET) return false;
+                return reinterpret_cast<const sockaddr_in *>(address.lpSockaddr)->sin_addr.s_addr != 0;
+            };
+            for (auto *u = a->FirstUnicastAddress; u; u = u->Next)
+                if (v4(u->Address)) result.states[1] = NetState::present;
+            for (auto *g = a->FirstGatewayAddress; g; g = g->Next)
+                if (v4(g->Address)) result.states[2] = NetState::present;
+            for (auto *d = a->FirstDnsServerAddress; d; d = d->Next)
+                if (v4(d->Address)) result.states[3] = NetState::present;
+        }
+    } catch (...) {
+        result.states.fill(NetState::error);
+    }
+    return result;
+}
+
 bool WindowsNetwork::ipv4(NetworkInfo &info) noexcept {
     try {
         DWORD selected = 0;

@@ -12,7 +12,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, powered_off };
+enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -94,6 +94,8 @@ struct UiState {
     const TextEditor *editor = nullptr;
     const FileViewer *viewer = nullptr;
     const Appearance *appearance = nullptr;
+    const NetSnapshot *net_diagnostic = nullptr;
+    bool net_help = false;
     const ResourceMonitor *monitor = nullptr;
     ResourceMonitor::Mask monitor_changed = 0;
     int brightness = 100;

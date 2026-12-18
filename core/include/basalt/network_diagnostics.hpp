@@ -8,6 +8,12 @@
 namespace basalt {
 
 using IPv4 = std::array<std::uint8_t, 4>;
+enum class NetState : std::uint8_t { unavailable, absent, present, error };
+struct NetSnapshot {
+    std::array<NetState, 4> states{}; // Wi-Fi link, IPv4, gateway, DNS
+    bool simulated = false;
+};
+
 struct NetworkInfo { IPv4 address{}, mask{}; };
 struct NetworkInterface {
     std::uint32_t index;
@@ -22,6 +28,8 @@ class NetworkDiagnostics {
   public:
     virtual ~NetworkDiagnostics() = default;
     virtual const char *label() const noexcept = 0;
+    // Passive: implementations must not send packets, scan or connect.
+    virtual NetSnapshot snapshot() noexcept { return {}; }
     virtual bool ipv4(NetworkInfo &) noexcept = 0;
     using Visit = bool (*)(void *, const NetworkInterface &) noexcept;
     virtual bool interfaces(Visit, void *) noexcept = 0;

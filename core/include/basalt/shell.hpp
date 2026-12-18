@@ -142,7 +142,8 @@ class Shell {
 
     void clear() noexcept;
     bool recall(bool older) noexcept;
-    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, open_viewer, open_monitor, power_off };
+    NetSnapshot net_snapshot() noexcept { return network_ ? network_->snapshot() : NetSnapshot{}; }
+    enum class Result { unchanged, redraw, exit, lock, open_files, open_editor, open_viewer, open_monitor, open_net_diag, power_off };
     Result submit() noexcept;
 
   private:

@@ -292,6 +292,8 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
+        } else if (state.screen == Screen::net_diag) {
+            invalidate(window, 0, 0, screen_width, screen_height);
         } else if (state.screen == Screen::viewer) {
             invalidate(window, 4, 17, 236, screen_height);
         } else if (state.screen == Screen::files || state.screen == Screen::editor ||

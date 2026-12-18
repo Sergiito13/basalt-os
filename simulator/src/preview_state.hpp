@@ -72,6 +72,11 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
         state.screen = Screen::viewer;
         state.viewer = &flow.viewer();
         break;
+    case LockScreen::net_diag:
+        state.screen = Screen::net_diag;
+        state.net_diagnostic = &flow.net_diagnostic();
+        state.net_help = flow.net_help();
+        break;
     case LockScreen::monitor:
         state.screen = Screen::monitor;
         state.monitor = &flow.monitor();

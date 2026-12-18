@@ -7,7 +7,9 @@ using namespace basalt;
 
 struct Network final : NetworkDiagnostics {
     IPv4 target{};
-    unsigned starts = 0;
+    unsigned starts = 0, reads = 0;
+    NetSnapshot values{{NetState::present, NetState::present, NetState::absent, NetState::error}, true};
+    NetSnapshot snapshot() noexcept override { ++reads; return values; }
     std::uint16_t timeout = 0;
     PingStart start_status = PingStart::started;
     PingReply result{PingStatus::pending};
@@ -83,6 +85,14 @@ int main() {
     CHECK(run(u"ping -c 4 127.0.0.1") && flow.press(LockKey::escape));
     CHECK(!flow.poll_network() && net.starts == previous + 4);
 
+    CHECK(net.reads == 0 && run(u"net diag") && flow.screen() == LockScreen::net_diag);
+    CHECK(net.reads == 1 && flow.net_diagnostic().simulated && flow.net_diagnostic().states == net.values.states);
+    CHECK(flow.press(LockKey::help) && flow.net_help() && net.reads == 1);
+    net.values.states.fill(NetState::error);
+    CHECK(flow.press(LockKey::enter) && !flow.net_help() && flow.net_diagnostic().states == net.values.states);
+    CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::terminal && net.reads == 2);
+    CHECK(run(u"red diagnostico") && flow.screen() == LockScreen::net_diag);
+    CHECK(flow.press(LockKey::escape) && net.reads == 3 && net.starts == previous + 4);
     Shell offline;
     for (char ch : std::string_view("ping 127.0.0.1")) CHECK(offline.type(ch));
     CHECK(offline.submit() == Shell::Result::redraw);

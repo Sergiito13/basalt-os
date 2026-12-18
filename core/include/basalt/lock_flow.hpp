@@ -32,7 +32,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, powered_off };
+enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -80,6 +80,8 @@ class LockFlow {
         monitor_source_ = source; monitor_probe_ = probe; monitor_context_ = context;
     }
     ResourceMonitor::Mask poll_monitor(std::uint32_t now_ms) noexcept;
+    const NetSnapshot &net_diagnostic() const noexcept { return net_diagnostic_; }
+    bool net_help() const noexcept { return net_help_; }
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
@@ -91,6 +93,8 @@ class LockFlow {
     FileBrowser files_;
     TextEditor editor_;
     FileViewer viewer_;
+    NetSnapshot net_diagnostic_{};
+    bool net_help_ = false;
     ResourceMonitor monitor_{};
     ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
     ResourceMonitor::Probe monitor_probe_ = nullptr;

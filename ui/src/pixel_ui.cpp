@@ -819,12 +819,66 @@ void history_search_view(const Row& row, const Shell& session, TerminalColors co
 }
 
 
+void command_palette_view(const Row& row, const Shell& session, TerminalColors colors,
+                          bool cursor, bool physical) noexcept {
+    constexpr int top = terminal_layout::palette_prompt_top;
+    text(row, 8, 19, "Buscar comandos", colors.prompt);
+    if (row.y >= 19 && row.y < 26) {
+        char label[15]{};
+        std::snprintf(label, sizeof label, "%d/%d",
+                      session.palette_count() ? session.palette_selected() + 1 : 0, session.palette_count());
+        text(row, 195, 19, label, gray);
+    }
+    outline(row, {6, 30, 234, 45}, colors.prompt);
+    text(row, 10, top, "/", colors.prompt);
+    text(row, 22, top, session.palette_query(), colors.text_color);
+    if (cursor) row.fill(22 + 6 * static_cast<int>(std::strlen(session.palette_query())), top, 5, 8, colors.prompt);
+    row.fill(4, 119, 232, 1, colors.text_color);
+    description(row, 8, 125, physical ? "Fn+flechas  Enter: poner  Fn+` Salir" :
+                                         "Flechas  Enter: poner  Esc: salir", colors.text_color);
+    if (!session.palette_count()) {
+        text(row, 8, 58, "Sin coincidencias", gray);
+        return;
+    }
+    const int first = std::max(0, session.palette_selected() - Shell::palette_rows + 1);
+    constexpr int list_top = 49, pitch = 9;
+    if (row.y >= list_top && row.y < list_top + Shell::palette_rows * pitch) {
+        const int slot = (row.y - list_top) / pitch;
+        const int index = first + slot;
+        const int y = list_top + 1 + slot * pitch;
+        const auto hit = session.palette_hit(index);
+        if (!hit.name) return;
+        if (index == session.palette_selected()) {
+            row.fill(6, y - 1, 228, pitch, rgb(41, 27, 16));
+            text(row, 9, y, ">", colors.prompt);
+        }
+        text(row, 20, y, hit.name, colors.text_color);
+        if (hit.alternate) text(row, 129, y, hit.alternate, gray);
+    }
+    if (row.y >= 96 && row.y < 115) {
+        const auto hit = session.palette_hit(session.palette_selected());
+        if (!hit.name) return;
+        text(row, 8, 96, hit.summary, gray);
+        if (row.y >= 107 && row.y < 114) {
+            char usage[38]{};
+            const auto written = std::snprintf(usage, sizeof usage, "%s%s", hit.name, hit.example ? hit.example : hit.arguments);
+            if (written >= static_cast<int>(sizeof usage)) std::memcpy(usage + 34, "...", 3);
+            text(row, 8, 107, usage, colors.prompt);
+        }
+    }
+}
+
 void terminal_screen(const Row& row, const Shell& session, const UiState& state) noexcept {
     const auto &appearance = state.appearance ? *state.appearance : session.appearance();
     const auto colors = terminal_colors(appearance);
     const auto art = appearance.welcome == WelcomeChoice::initial ? state.welcome_art :
                      appearance.welcome == WelcomeChoice::peren ? WelcomeArt::peren : WelcomeArt::teide;
     const bool physical = state.physical_keyboard;
+    if (session.palette_active()) {
+        launcher_header(row, !physical, colors.prompt, colors.text_color);
+        if (row.y >= 14) command_palette_view(row, session, colors, state.cursor, physical);
+        return;
+    }
     const bool history = session.history_search_active();
     const bool completing = session.suggestion_count() != 0;
     const bool teide_start = !history && !completing && session.output() == ShellOutput::welcome &&
@@ -855,11 +909,11 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
             return;
         }
         if (physical) {
-            description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Cmd  Fn+3 Limpiar", colors.text_color);
+            description(row, 8, 125, "Fn+1 Ayuda  Fn+2 Buscar  Fn+3 Limpiar", colors.text_color);
             return;
         }
         key(8, 13, "F1", "Ayuda");
-        key(59, 13, "F2", "Comandos");
+        key(59, 13, "F2", "Buscar");
         key(122, 13, "F3", "Limpiar");
         const bool cancels = session.searching() || session.paging() || session.ping_pending() ||
                              session.utility_pending() ||

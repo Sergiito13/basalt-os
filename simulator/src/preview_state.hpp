@@ -18,9 +18,10 @@ constexpr std::uint32_t preview_rgb(std::uint16_t color) noexcept {
            (((color >> 5) & 63) * 255 / 63 << 8) | ((color & 31) * 255 / 31);
 }
 
-enum class TerminalView { live, scrollback, suggestions, search };
+enum class TerminalView { live, scrollback, suggestions, search, palette };
 
 inline TerminalView terminal_view(const Shell &shell) noexcept {
+    if (shell.palette_active()) return TerminalView::palette;
     if (shell.history_search_active()) return TerminalView::search;
     if (shell.suggestion_count()) return TerminalView::suggestions;
     return shell.viewing_output() ? TerminalView::scrollback : TerminalView::live;

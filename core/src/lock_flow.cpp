@@ -99,7 +99,6 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::up: return apps_.move(0, -1);
         case LockKey::down: return apps_.move(0, 1);
         case LockKey::escape: screen_ = LockScreen::menu; return true;
-        case LockKey::commands: screen_ = LockScreen::app_install; return true;
         case LockKey::enter:
             apps_.open();
             utility_return_ = LockScreen::apps;
@@ -115,13 +114,12 @@ bool LockFlow::press(LockKey key) noexcept {
         default: return false;
         }
     }
-    if (screen_ == LockScreen::app_install || screen_ == LockScreen::app_tool) {
+    if (screen_ == LockScreen::app_tool) {
         if (key == LockKey::escape) {
             apps_.open();
             screen_ = LockScreen::apps;
             return true;
         }
-        if (screen_ == LockScreen::app_install) return false;
         switch (key) {
         case LockKey::backspace: return apps_.erase();
         case LockKey::commands: return apps_.secondary();

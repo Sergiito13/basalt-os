@@ -141,6 +141,8 @@ class Preview {
         case WM_TIMER:
             if (wparam == clock_timer) {
                 if (flow_.poll_network()) refresh(window);
+                if (flow_.poll_app()) invalidate(window, 0, app_clock_layout::top, screen_width,
+                                               app_clock_layout::top + app_clock_layout::height);
                 if (flow_.screen() == LockScreen::monitor) {
                     const auto changed = flow_.poll_monitor(GetTickCount());
                     for (int i = 0; i < ResourceMonitor::rows; ++i) {
@@ -292,6 +294,8 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness) {
             InvalidateRect(window, nullptr, FALSE);
+        } else if (state.screen == Screen::apps || state.screen == Screen::app_tool) {
+            invalidate(window, 4, 15, 236, screen_height);
         } else if (state.screen == Screen::net_diag) {
             invalidate(window, 0, 0, screen_width, screen_height);
         } else if (state.screen == Screen::viewer) {

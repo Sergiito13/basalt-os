@@ -53,7 +53,12 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     UiState state;
     state.welcome_art = art;
     state.appearance = &flow.appearance();
+    state.apps = &flow.apps();
+    state.app_clock = flow.app_clock();
     switch (flow.screen()) {
+    case LockScreen::apps: state.screen = Screen::apps; state.menu_demo_status = true; break;
+    case LockScreen::app_tool: state.screen = Screen::app_tool; state.menu_demo_status = true; break;
+    case LockScreen::app_install: state.screen = Screen::app_install; state.menu_demo_status = true; break;
     case LockScreen::terminal:
         state.screen = Screen::terminal;
         state.terminal = &flow.shell();

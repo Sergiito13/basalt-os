@@ -5,6 +5,7 @@
 #include "basalt/file_viewer.hpp"
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
+#include "basalt/apps.hpp"
 
 #include <array>
 #include <cstddef>
@@ -32,7 +33,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, powered_off };
+enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, app_install, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -56,6 +57,11 @@ class LockFlow {
     }
 
     LockScreen screen() const noexcept { return screen_; }
+    bool app_clock() const noexcept { return system_.monotonic_ms != nullptr; }
+    const Apps &apps() const noexcept { return apps_; }
+    bool poll_app() noexcept {
+        return screen_ == LockScreen::app_tool && system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
+    }
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
@@ -99,6 +105,8 @@ class LockFlow {
     ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;
+    Apps apps_{};
+    LockScreen utility_return_ = LockScreen::terminal;
     LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;
     int selection_ = 0;

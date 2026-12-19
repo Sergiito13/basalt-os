@@ -6,7 +6,7 @@ if(NOT CONFIG_BASALT_SD_SMOKE)
         list(APPEND sources battery.cpp)
     endif()
     list(APPEND sources runtime.cpp display.cpp "${ui}/src/pixel_ui.cpp"
-         "${core}/lock_flow.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp" "${core}/resource_monitor.cpp" "${core}/file_viewer.cpp")
+         "${core}/lock_flow.cpp" "${core}/apps.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp" "${core}/resource_monitor.cpp" "${core}/file_viewer.cpp")
 endif()
 
 idf_component_register(

@@ -4,7 +4,7 @@
 
 namespace basalt {
 namespace device {
-enum class Redraw { none, full, cursor, terminal_cursor, monitor_rows };
+enum class Redraw { none, full, cursor, terminal_cursor, monitor_rows, app_clock };
 
 // Session-local so a failed transfer always forces a new first paint.
 struct Refresh {
@@ -23,6 +23,7 @@ struct Refresh {
             last = now;
             return Redraw::full;
         }
+        if (state.screen == Screen::app_tool && state.app_clock_changed) return Redraw::app_clock;
         if (state.screen == Screen::monitor && state.monitor_changed) return Redraw::monitor_rows;
         if (!active || now - last < 500) return Redraw::none;
         last = now;
@@ -61,6 +62,9 @@ bool send_frame(Redraw redraw, const UiState &state, Render render, Submit submi
     if (redraw == Redraw::cursor) {
         top = lock_layout::cursor_top;
         bottom = lock_layout::cursor_bottom;
+    } else if (redraw == Redraw::app_clock) {
+        top = app_clock_layout::top;
+        bottom = top + app_clock_layout::height;
     } else if (redraw == Redraw::terminal_cursor) {
         if (!state.terminal) return false;
         top = terminal_layout::prompt_top(*state.terminal);

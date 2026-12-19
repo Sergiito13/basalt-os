@@ -1347,6 +1347,124 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
     key_hint(row, 174, "ESC", "Bloquear", accent, white, 122, 7);
 }
 
+void app_icon(const Row &row, AppId id, int x, int y) noexcept {
+    constexpr Color colors[] {rgb(89, 180, 246), rgb(107, 218, 173), rgb(194, 155, 250),
+                             rgb(247, 151, 92), rgb(105, 206, 219)};
+    const auto ink = colors[static_cast<unsigned>(id)];
+    row.fill(x, y, 24, 24, rgb(19, 25, 34));
+    outline(row, {x, y, x + 24, y + 24}, ink);
+    switch (id) {
+    case AppId::calculator:
+        row.box(x + 6, y + 5, 12, 14, ink);
+        row.fill(x + 8, y + 8, 8, 2, ink);
+        for (int dy : {12, 15}) for (int dx : {8, 11, 14})
+            row.fill(x + dx, y + dy, 2, 1, white);
+        break;
+    case AppId::stopwatch:
+        row.box(x + 6, y + 7, 12, 12, ink);
+        row.fill(x + 10, y + 4, 4, 2, ink);
+        row.line(x + 12, y + 9, x + 12, y + 13, white);
+        row.line(x + 12, y + 13, x + 15, y + 15, white);
+        break;
+    case AppId::converter:
+        row.line(x + 5, y + 9, x + 18, y + 9, ink);
+        row.line(x + 15, y + 6, x + 18, y + 9, white);
+        row.line(x + 18, y + 9, x + 15, y + 12, white);
+        row.line(x + 5, y + 15, x + 18, y + 15, ink);
+        row.line(x + 8, y + 12, x + 5, y + 15, white);
+        row.line(x + 5, y + 15, x + 8, y + 18, white);
+        break;
+    case AppId::monitor:
+        row.fill(x + 6, y + 13, 3, 5, ink);
+        row.fill(x + 10, y + 9, 3, 9, ink);
+        row.fill(x + 14, y + 5, 3, 13, ink);
+        row.fill(x + 4, y + 19, 16, 1, white);
+        break;
+    case AppId::network:
+        row.line(x + 5, y + 10, x + 9, y + 6, ink);
+        row.line(x + 9, y + 6, x + 14, y + 6, ink);
+        row.line(x + 14, y + 6, x + 18, y + 10, ink);
+        row.line(x + 8, y + 13, x + 11, y + 10, ink);
+        row.line(x + 11, y + 10, x + 15, y + 13, ink);
+        row.fill(x + 11, y + 15, 2, 2, white);
+        break;
+    }
+}
+
+void apps_footer(const Row &row, const UiState &state, const char *primary, const char *secondary) noexcept {
+    row.fill(8, 117, 224, 1, white);
+    if (primary) key_hint(row, 10, "OK", primary, accent, white, 122, 6);
+    if (secondary) key_hint(row, 76, state.physical_keyboard ? "Fn+2" : "F2", secondary, accent, white, 122, 6);
+    key_hint(row, 179, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", accent, white, 122, 6);
+}
+
+void apps_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    static constexpr Apps fallback{};
+    const auto &apps = state.apps ? *state.apps : fallback;
+    text(row, 9, 19, "Apps instaladas", white);
+    char count[32]{};
+    std::snprintf(count, sizeof count, "%d/%d", apps.selection() + 1, Apps::count);
+    text(row, 207, 19, count, muted);
+    for (int slot = 0; slot < Apps::columns * Apps::visible_rows; ++slot) {
+        const int index = apps.first_row() * Apps::columns + slot;
+        if (index >= Apps::count) break;
+        const int x = 8 + (slot % Apps::columns) * 112;
+        const int y = 33 + (slot / Apps::columns) * 40;
+        const bool selected = index == apps.selection();
+        const auto &app = installed_apps[static_cast<std::size_t>(index)];
+        row.fill(x + 1, y + 1, 104, 35, selected ? rgb(39, 24, 15) : rgb(16, 19, 27));
+        outline(row, {x, y, x + 107, y + 37}, selected ? accent : edge);
+        app_icon(row, app.id, x + 6, y + 6);
+        text(row, x + 34, y + 8, app.name, white);
+        description(row, x + 34, y + 22, app.category, muted);
+    }
+    if (Apps::rows > Apps::visible_rows) {
+        constexpr int track = 77;
+        constexpr int thumb = track * Apps::visible_rows / Apps::rows;
+        row.fill(232, 33, 2, track, edge);
+        row.fill(232, 33 + (track - thumb) * apps.first_row() / (Apps::rows - Apps::visible_rows),
+                 2, thumb, accent);
+    }
+    apps_footer(row, state, "Abrir", "Instalar");
+}
+
+void app_install_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 120, 27, "Instalar apps", white, 2, true);
+    text(row, 120, 58, "Catalogo no configurado", accent, 1, true);
+    text(row, 120, 78, "No hay descargas disponibles", muted, 1, true);
+    apps_footer(row, state, nullptr, nullptr);
+}
+
+void app_tool_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    if (!state.apps) return;
+    const auto &apps = *state.apps;
+    const auto &app = installed_apps[static_cast<std::size_t>(apps.selection())];
+    app_icon(row, app.id, 12, 22);
+    text(row, 44, 27, app.name, white, 2);
+    if (app.id == AppId::stopwatch) {
+        const auto seconds = apps.seconds();
+        char clock[24]{};
+        std::snprintf(clock, sizeof clock, "%02llu:%02u:%02u", static_cast<unsigned long long>(seconds / 3600),
+                      static_cast<unsigned>(seconds / 60 % 60), static_cast<unsigned>(seconds % 60));
+        text(row, 120, app_clock_layout::top, clock, white, 2, true);
+        text(row, 120, 84, !state.app_clock ? "Reloj no disponible" : apps.running() ? "En marcha" : "En pausa",
+             muted, 1, true);
+        apps_footer(row, state, state.app_clock ? (apps.running() ? "Pausar" : "Iniciar") : nullptr,
+                    state.app_clock && !apps.running() ? "Cero" : nullptr);
+    } else {
+        const bool convert = app.id == AppId::converter;
+        text(row, 12, 52, convert ? (apps.to_fahrenheit() ? "Celsius a Fahrenheit" : "Fahrenheit a Celsius")
+                                  : "Operacion con enteros", muted);
+        row.box(10, 64, 220, 18, edge);
+        text(row, 15, 70, apps.input()[0] ? apps.input() : "Escribe aqui", apps.input()[0] ? white : muted);
+        text(row, 15, 94, apps.result()[0] ? apps.result() : "-", apps.result_error() ? error : accent);
+        apps_footer(row, state, convert ? "Convertir" : "Calcular", convert ? "Cambiar" : "Limpiar");
+    }
+}
+
 void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {
     shell(row, state);
     icon(row, selection, 110, 36, orange);
@@ -1377,6 +1495,9 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         terminal_screen(row, state.terminal ? *state.terminal : welcome, state);
         break;
     }
+    case Screen::apps: apps_screen(row, state); break;
+    case Screen::app_tool: app_tool_screen(row, state); break;
+    case Screen::app_install: app_install_screen(row, state); break;
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;
     case Screen::viewer: viewer_screen(row, state); break;

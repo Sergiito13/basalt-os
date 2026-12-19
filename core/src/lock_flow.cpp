@@ -51,6 +51,7 @@ void LockInput::clear() noexcept {
 bool LockFlow::type(char16_t character) noexcept {
     if (screen_ == LockScreen::terminal) return shell_.type(character);
     if (screen_ == LockScreen::editor) return editor_.insert(character);
+    if (screen_ == LockScreen::app_tool) return apps_.type(character);
     if (screen_ == LockScreen::viewer) return viewer_.type(character);
     if (screen_ != LockScreen::lock || !input_.append(character)) {
         return false;
@@ -65,6 +66,7 @@ void LockFlow::power_off() noexcept {
     files_.close();
     editor_.close();
     monitor_.close();
+    apps_.reset();
     viewer_.close();
     screen_ = LockScreen::powered_off;
 }
@@ -90,6 +92,45 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
 
 bool LockFlow::press(LockKey key) noexcept {
     if (screen_ == LockScreen::powered_off) return false;
+    if (screen_ == LockScreen::apps) {
+        switch (key) {
+        case LockKey::left: return apps_.move(-1, 0);
+        case LockKey::right: return apps_.move(1, 0);
+        case LockKey::up: return apps_.move(0, -1);
+        case LockKey::down: return apps_.move(0, 1);
+        case LockKey::escape: screen_ = LockScreen::menu; return true;
+        case LockKey::commands: screen_ = LockScreen::app_install; return true;
+        case LockKey::enter:
+            apps_.open();
+            utility_return_ = LockScreen::apps;
+            if (apps_.selected() == AppId::monitor) {
+                monitor_.open(monitor_source_);
+                screen_ = LockScreen::monitor;
+            } else if (apps_.selected() == AppId::network) {
+                net_diagnostic_ = shell_.net_snapshot();
+                net_help_ = false;
+                screen_ = LockScreen::net_diag;
+            } else screen_ = LockScreen::app_tool;
+            return true;
+        default: return false;
+        }
+    }
+    if (screen_ == LockScreen::app_install || screen_ == LockScreen::app_tool) {
+        if (key == LockKey::escape) {
+            apps_.open();
+            screen_ = LockScreen::apps;
+            return true;
+        }
+        if (screen_ == LockScreen::app_install) return false;
+        switch (key) {
+        case LockKey::backspace: return apps_.erase();
+        case LockKey::commands: return apps_.secondary();
+        case LockKey::enter:
+            if (apps_.selected() == AppId::stopwatch && !system_.monotonic_ms) return false;
+            return apps_.activate(system_.monotonic_ms ? system_.monotonic_ms() : 0);
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::viewer) {
         switch (key) {
         case LockKey::escape:
@@ -115,7 +156,7 @@ bool LockFlow::press(LockKey key) noexcept {
     if (screen_ == LockScreen::net_diag) {
         switch (key) {
         case LockKey::escape:
-            screen_ = LockScreen::terminal;
+            screen_ = utility_return_;
             return true;
         case LockKey::enter:
             net_diagnostic_ = shell_.net_snapshot();
@@ -129,7 +170,7 @@ bool LockFlow::press(LockKey key) noexcept {
         switch (key) {
         case LockKey::escape:
             monitor_.close();
-            screen_ = LockScreen::terminal;
+            screen_ = utility_return_;
             return true;
         case LockKey::up:
         case LockKey::left: return monitor_.select(false);
@@ -277,12 +318,14 @@ bool LockFlow::press(LockKey key) noexcept {
                 return true;
             }
             if (result == Shell::Result::open_net_diag) {
+                utility_return_ = LockScreen::terminal;
                 net_diagnostic_ = shell_.net_snapshot();
                 net_help_ = false;
                 screen_ = LockScreen::net_diag;
                 return true;
             }
             if (result == Shell::Result::open_monitor) {
+                utility_return_ = LockScreen::terminal;
                 monitor_.open(monitor_source_);
                 screen_ = LockScreen::monitor;
                 return true;
@@ -357,6 +400,9 @@ bool LockFlow::press(LockKey key) noexcept {
             file_return_ = LockScreen::menu;
             files_.open();
             screen_ = LockScreen::files;
+        } else if (selection_ == 2) {
+            apps_.reset();
+            screen_ = LockScreen::apps;
         } else {
             screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
         }

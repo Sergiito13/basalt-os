@@ -303,7 +303,7 @@ int main() {
     CHECK(run(u"exit") && flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     for (int i = 1; i < 8; ++i) {
         CHECK(flow.press(LockKey::down) && flow.press(LockKey::enter));
-        CHECK(flow.screen() == (i == 1 ? LockScreen::files : LockScreen::unavailable));
+        CHECK(flow.screen() == (i == 1 ? LockScreen::files : i == 2 ? LockScreen::apps : LockScreen::unavailable));
         CHECK(flow.press(LockKey::escape));
         CHECK(flow.selection() == i);
     }

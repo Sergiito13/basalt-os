@@ -332,6 +332,36 @@ bool check_status_icons() {
     return true;
 }
 
+bool check_lock_battery_icon() {
+    UiState lock, menu;
+    lock.screen = Screen::lock;
+    menu.screen = Screen::menu;
+    std::array<std::uint16_t, screen_width> a{}, b{};
+    for (int accent = 0; accent < system_accent_count; ++accent) {
+        lock.accent_index = menu.accent_index = accent;
+        for (int percent : {-1, 0, 40, 100}) {
+            lock.battery_percent = menu.battery_percent = percent;
+            for (bool saving : {false, true}) {
+                lock.battery_saver_active = menu.battery_saver_active = saving;
+                for (int y = 0; y < 9; ++y) {
+                    render_row(lock, y + 6, a.data());
+                    render_row(menu, y + 2, b.data());
+                    // Compare the shared track and fill. The scenery visible outside a rounded
+                    // corner is deliberately different from the plain menu background.
+                    const int inset = y == 0 || y == 8 ? 2 : y == 1 || y == 7 ? 1 : 0;
+                    for (int x = 213 + inset; x < 234 - inset; ++x)
+                        if (a[x] != b[x]) return false;
+                    if (y >= 3 && y < 6 && a[235] != b[235]) return false;
+                }
+            }
+        }
+        auto before = lock;
+        before.battery_percent = 40;
+        if (!bounded_change(before, lock, {213, 6, 236, 15})) return false;
+    }
+    return true;
+}
+
 bool check_keycap_geometry() {
     Shell terminal;
     FileBrowser files;
@@ -461,7 +491,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

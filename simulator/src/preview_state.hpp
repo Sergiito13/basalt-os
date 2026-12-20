@@ -127,6 +127,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
         break;
     case LockScreen::lock:
         state.screen = Screen::lock;
+        state.menu_demo_status = true;
         break;
     case LockScreen::menu:
         state.screen = Screen::menu;

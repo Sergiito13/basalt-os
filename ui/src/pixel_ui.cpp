@@ -262,11 +262,40 @@ void reading_text(const Row& row, int x, int top, const char* value, Color color
         reading_glyph(row, x, top, next_character(value), color, font);
 }
 
-void status(const Row& row) noexcept {
+void battery_icon(const Row& row, bool demo, int top) noexcept {
+    if (row.y < top || row.y >= top + 9) return;
+    constexpr Color track = ink565(0x858585);
+    const Color level = row.battery_saver_active ? row.highlight : row.theme.text;
+    constexpr int left = 213, width = 21, height = 9;
+    const int percent = row.battery_percent >= 0 && row.battery_percent <= 100
+        ? row.battery_percent : demo ? 92 : -1;
+    const int filled = percent < 0 ? 0 : (width * percent + 50) / 100;
+    if (row.y >= top && row.y < top + height) {
+        const int edge = std::min(row.y - top, top + height - 1 - row.y);
+        const int inset = edge == 0 ? 2 : edge == 1 ? 1 : 0;
+        row.fill(left+inset, row.y, width-2*inset, 1, track);
+        if (percent >= 0) {
+            row.fill(left+inset, row.y, std::max(0, std::min(filled-inset, width-2*inset)), 1, level);
+        } else if (row.battery_saver_active) {
+            // An accent outline signals the mode, not a fictional charge level.
+            if (edge == 0) row.fill(left+inset, row.y, width-2*inset, 1, level);
+            else {
+                row.fill(left+inset, row.y, 1, 1, level);
+                row.fill(left+width-1-inset, row.y, 1, 1, level);
+            }
+        }
+    }
+    row.fill(left+width+1, top+3, 1, 3, track);
+    char digits[4] = "?";
+    if (percent >= 0) std::snprintf(digits, sizeof digits, "%u", static_cast<unsigned>(percent));
+    text(row, left + width/2, top + 1, digits, ink565(0x000000), 1, true);
+}
+
+void status(const Row& row, bool demo = false) noexcept {
     if (row.y < 6 || row.y > 15) {
         return;
     }
-    // Outlines and question mark indicate that live readings are unavailable.
+    // Radio readings on this surface are not live.
     row.line(189, 9, 192, 7, row.theme.subdued);
     row.line(192, 7, 196, 7, row.theme.subdued);
     row.line(196, 7, 199, 9, row.theme.subdued);
@@ -281,9 +310,7 @@ void status(const Row& row) noexcept {
     row.line(204, 7, 210, 12, row.theme.subdued);
     row.line(210, 12, 207, 14, row.theme.subdued);
 
-    row.box(216, 6, 14, 9, row.theme.subdued);
-    row.fill(230, 9, 2, 3, row.theme.subdued);
-    text(row, 221, 7, "?", row.theme.subdued);
+    battery_icon(row, demo, 6);
 }
 
 void teide(const Row& row) noexcept {
@@ -378,8 +405,7 @@ constexpr unsigned small_glyph(char ch) noexcept {
 void lock_screen(const Row& row, const UiState& state) noexcept {
     using namespace lock_layout;
     teide(row);
-    const Row art_row{row.y, row.out};
-    status(art_row);
+    status(row, state.menu_demo_status);
     if (state.clock) {
         clock_face(row, state.clock, 1, basalt_dark.deep_panel);
         clock_face(row, state.clock, 0, basalt_dark.field_text);
@@ -657,31 +683,7 @@ void launcher_status(const Row& row, bool demo, Color base, Color highlight) noe
     row.line(209, 5, 204, 9, ink);
     row.line(204, 3, 209, 7, ink);
     row.line(209, 7, 206, 10, ink);
-    constexpr Color track = ink565(0x858585);
-    const Color level = row.battery_saver_active ? row.highlight : row.theme.text;
-    constexpr int left = 213, top = 2, width = 21, height = 9;
-    const int percent = row.battery_percent >= 0 && row.battery_percent <= 100
-        ? row.battery_percent : demo ? 92 : -1;
-    const int filled = percent < 0 ? 0 : (width * percent + 50) / 100;
-    if (row.y >= top && row.y < top + height) {
-        const int edge = std::min(row.y - top, top + height - 1 - row.y);
-        const int inset = edge == 0 ? 2 : edge == 1 ? 1 : 0;
-        row.fill(left+inset, row.y, width-2*inset, 1, track);
-        if (percent >= 0) {
-            row.fill(left+inset, row.y, std::max(0, std::min(filled-inset, width-2*inset)), 1, level);
-        } else if (row.battery_saver_active) {
-            // An accent outline signals the mode, not a fictional charge level.
-            if (edge == 0) row.fill(left+inset, row.y, width-2*inset, 1, level);
-            else {
-                row.fill(left+inset, row.y, 1, 1, level);
-                row.fill(left+width-1-inset, row.y, 1, 1, level);
-            }
-        }
-    }
-    row.fill(left+width+1, 5, 1, 3, track);
-    char digits[4] = "?";
-    if (percent >= 0) std::snprintf(digits, sizeof digits, "%u", static_cast<unsigned>(percent));
-    text(row,left+width/2,3,digits,ink565(0x000000),1,true);
+    battery_icon(row, demo, 2);
 }
 
 void launcher_header(const Row& row, bool demo, Color highlight, Color base) noexcept {

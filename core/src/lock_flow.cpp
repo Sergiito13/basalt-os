@@ -440,6 +440,7 @@ bool LockFlow::press(LockKey key) noexcept {
         return true;
     }
     if (screen_ == LockScreen::settings) {
+        const auto row = static_cast<SettingsRow>(settings_selection_);
         switch (key) {
         case LockKey::escape:
             apply_settings(settings_at_entry_);
@@ -447,34 +448,42 @@ bool LockFlow::press(LockKey key) noexcept {
             return true;
         case LockKey::up:
         case LockKey::down:
-            settings_selection_ = (settings_selection_ + (key == LockKey::down ? 1 : 3)) % 4;
+            settings_selection_ = (settings_selection_ + (key == LockKey::down ? 1 : settings_row_count - 1)) % settings_row_count;
             return true;
         case LockKey::left:
         case LockKey::right: {
             const int direction = key == LockKey::right ? 1 : -1;
-            if (settings_selection_ == 0) {
+            if (row == SettingsRow::brightness) {
                 const int next = std::clamp(system_.brightness + direction * 10, 10, 100);
                 if (next == system_.brightness) return false;
                 system_.brightness = next;
                 settings_saved_ = settings_failed_ = false;
                 return true;
             }
-            if (settings_selection_ == 1) {
+            if (row == SettingsRow::accent) {
                 accent_index_ = (accent_index_ + direction + system_accent_count) % system_accent_count;
                 settings_saved_ = settings_failed_ = false;
                 return true;
             }
-            return false;
+            if (row == SettingsRow::timeout) {
+                const int next = (static_cast<int>(display_timeout_) + direction + display_timeout_count)
+                                 % display_timeout_count;
+                display_timeout_ = static_cast<DisplayTimeout>(next);
+            } else if (row == SettingsRow::dim) {
+                if (display_timeout_ == DisplayTimeout::never || dim_before_off_ == (direction > 0)) return false;
+                dim_before_off_ = direction > 0;
+            } else return false;
+            settings_saved_ = settings_failed_ = false;
+            return true;
         }
         case LockKey::commands: return save_settings();
         case LockKey::enter:
-            if (settings_selection_ == 2) {
+            if (row == SettingsRow::information) {
                 screen_ = LockScreen::system_info;
                 return true;
             }
-            if (settings_selection_ == 3 && (system_.brightness != 100 || accent_index_ != 0)) {
-                system_.brightness = 100;
-                accent_index_ = 0;
+            if (row == SettingsRow::restore && !(settings_values() == SettingsValues{})) {
+                apply_settings(SettingsValues{});
                 settings_saved_ = settings_failed_ = false;
                 return true;
             }

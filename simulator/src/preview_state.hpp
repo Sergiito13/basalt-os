@@ -58,6 +58,8 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     state.settings_selection = flow.settings_selection();
+    state.display_timeout = flow.display_timeout();
+    state.dim_before_off = flow.dim_before_off();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {

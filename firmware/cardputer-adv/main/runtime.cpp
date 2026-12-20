@@ -78,6 +78,8 @@ struct Controller {
 UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     UiState state{};
     state.settings_selection = flow.settings_selection();
+    state.display_timeout = flow.display_timeout();
+    state.dim_before_off = flow.dim_before_off();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
@@ -169,6 +171,8 @@ void session(Access &gate) {
     SessionInput input(gate, flow);
     bool waiting = gate.waiting();
     Refresh refresh;
+    DisplayIdle idle;
+    int light = -1;
     bool dirty = true;
     MediaPoll media;
     struct ProbeContext { const SdCard &sd; const MediaPoll &media; } context{sd, media};
@@ -202,7 +206,9 @@ void session(Access &gate) {
         const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS);
         if (media_changed) flow.viewer_media_changed();
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
-        const auto result = drain(controller, keys, input, xTaskGetTickCount() * portTICK_PERIOD_MS);
+        const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+        idle.update(ms, flow.display_timeout(), flow.dim_before_off());
+        const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms);
         if (result == Poll::lost || result == Poll::fault) {
             ESP_LOGW(tag, "Keyboard desynchronized");
             return;
@@ -220,16 +226,20 @@ void session(Access &gate) {
         state.app_clock_changed = app_clock_changed;
         if (state.screen == Screen::monitor)
             state.monitor_changed = flow.poll_monitor(xTaskGetTickCount() * portTICK_PERIOD_MS);
-        const auto redraw = refresh.update(xTaskGetTickCount() * portTICK_PERIOD_MS, dirty, state);
-        if (redraw != Redraw::none) {
+        const int effective = idle.brightness(flow.brightness());
+        // Keep session polls alive, but do not transfer LCD pixels with the backlight off.
+        const auto redraw = idle.off() ? Redraw::none :
+            refresh.update(now * portTICK_PERIOD_MS, dirty || light == 0, state);
+        if (redraw != Redraw::none || light != effective) {
             state.cursor = refresh.cursor;
             state.lock_hint = gate.hint();
             if (state.lock_hint) state.password_length = gate.length();
-            if (!paint(state, flow.brightness(), redraw)) {
+            if (!paint(state, effective, redraw)) {
                 ESP_LOGW(tag, "Display transfer failed");
                 return;
             }
-            dirty = false;
+            light = effective;
+            if (redraw != Redraw::none) dirty = false;
         }
         vTaskDelay(pdMS_TO_TICKS(10) + 1);
     }

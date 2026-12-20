@@ -1491,24 +1491,31 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         }
     } else {
         const int accent_id = std::clamp(state.accent_index, 0, system_accent_count - 1);
-        const int selected = std::clamp(state.settings_selection, 0, 3);
+        const int selected = std::clamp(state.settings_selection, 0, settings_row_count - 1);
         char value[22]{};
         char color[22]{};
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
-        const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto"};
-        const char *values[] = {value, color, ">", "OK"};
-        for (int i = 0; i < 4; ++i) {
-            const int y = 40 + i * 16;
-            if (i == selected) outline(row, {8, y, 232, y + 15}, highlight);
-            text(row, 15, y + 4, names[i], row.theme.text);
-            text(row, 142, y + 4, values[i], i == selected ? highlight : row.theme.muted);
+        const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto",
+                               "Apagar pantalla", "Atenuar antes"};
+        char timeout[20]{};
+        const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
+        std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
+        const char *values[] = {value, color, ">", "OK", timeout,
+                               !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >"};
+        for (int i = 0; i < settings_row_count; ++i) {
+            const int y = 36 + i * 12;
+            const bool enabled = i != 5 || timeout_index;
+            if (i == selected) outline(row, {8, y, 232, y + 12}, highlight);
+            text(row, 15, y + 2, names[i], enabled ? row.theme.text : row.theme.subdued);
+            text(row, 142, y + 2, values[i], i == selected && enabled ? highlight : row.theme.muted);
         }
         const auto status = state.settings_status;
         const char *notice = status == SettingsStatus::failed ? "No se pudo guardar" :
                              status == SettingsStatus::saved ? "Ajustes guardados" :
                              status == SettingsStatus::dirty ? "Cambios sin guardar" :
-                             selected < 2 ? "Izq / der: cambiar" : "OK para abrir o restaurar";
+                             selected == 5 && !timeout_index ? "Elige un tiempo de apagado" :
+                             selected == 2 || selected == 3 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
         description(row, 13, 108, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", highlight, row.theme.text, 122);
         key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", highlight, row.theme.text, 122);

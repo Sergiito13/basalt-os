@@ -72,7 +72,8 @@ bool check_settings() {
 
     // An I/O failure leaves the unsaved preview visible, then Esc rolls it back.
     store.fail = true;
-    if (!rebooted.press(LockKey::up) || rebooted.settings_selection() != 3 ||
+    for (int i = 0; i < 3; ++i) if (!rebooted.press(LockKey::up)) return false;
+    if (rebooted.settings_selection() != 3 ||
         !rebooted.press(LockKey::enter) || rebooted.brightness() != 100 ||
         rebooted.accent_index() != 0 || !rebooted.press(LockKey::commands) ||
         rebooted.settings_status() != SettingsStatus::failed ||
@@ -83,18 +84,39 @@ bool check_settings() {
     if (recovered.brightness() != 90 || recovered.accent_index() != 3) return false;
 
     store.fail = false;
-    if (!open(rebooted) || !rebooted.press(LockKey::up) ||
-        !rebooted.press(LockKey::enter) || !rebooted.press(LockKey::commands)) return false;
+    if (!open(rebooted)) return false;
+    for (int i = 0; i < 3; ++i) if (!rebooted.press(LockKey::up)) return false;
+    if (!rebooted.press(LockKey::enter) || !rebooted.press(LockKey::commands)) return false;
     recovered.load_settings(store);
     if (recovered.brightness() != 100 || recovered.accent_index() != 0 || store.writes != 3) return false;
 
-    for (int invalid : {4, 5, 6, 8}) {
+    // Existing v1 records still load the saved color and brightness without rewriting.
+    store.record = {'B', 'S', 'E', 'T', 1, 50, 2};
+    recovered.load_settings(store);
+    if (recovered.brightness() != 50 || recovered.accent_index() != 2 ||
+        recovered.display_timeout() != DisplayTimeout::never || !recovered.dim_before_off() ||
+        store.writes != 3 || !login(recovered) || !open(recovered)) return false;
+    const auto set_idle = [](LockFlow &f) {
+        for (int i = 0; i < 4; ++i) if (!f.press(LockKey::down)) return false;
+        return f.press(LockKey::right) && f.display_timeout() == DisplayTimeout::seconds30 &&
+               f.press(LockKey::down) && f.press(LockKey::left) && !f.dim_before_off();
+    };
+    if (!set_idle(recovered) || !recovered.press(LockKey::escape) ||
+        recovered.display_timeout() != DisplayTimeout::never || !recovered.dim_before_off() ||
+        !open(recovered) || !set_idle(recovered) || !recovered.press(LockKey::commands) ||
+        store.writes != 4) return false;
+    LockFlow saved_idle(verify, &password);
+    saved_idle.load_settings(store);
+    if (saved_idle.display_timeout() != DisplayTimeout::seconds30 ||
+        saved_idle.dim_before_off() || saved_idle.brightness() != 50 || saved_idle.accent_index() != 2) return false;
+
+    for (int invalid : {4, 5, 6, 7, 8, 9}) {
         store.record = SettingsStore::encode({40, 2});
         store.record[invalid] = 255;
         LockFlow corrupt(verify, &password);
         corrupt.load_settings(store);
         if (corrupt.brightness() != 100 || corrupt.accent_index() != 0 ||
-            !login(corrupt) || store.writes != 3) return false;
+            !login(corrupt) || store.writes != 4) return false;
     }
     return true;
 }

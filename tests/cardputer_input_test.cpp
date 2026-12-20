@@ -212,6 +212,34 @@ int main() {
     hold();
     CHECK(drain(bad, keyboard, sink, 500) == Poll::fault && !keyboard.repeat(600, sink));
 
+    // Idle time is monotonic. Dimming never raises a low brightness.
+    for (const auto timeout : {DisplayTimeout::seconds30, DisplayTimeout::minute1, DisplayTimeout::minutes5}) {
+        DisplayIdle policy;
+        const auto limit = display_timeout_ms(timeout);
+        CHECK(!policy.update(50, timeout, true));
+        CHECK(!policy.update(limit - 5000 + 49, timeout, true) && policy.brightness(80) == 80);
+        CHECK(policy.update(limit - 5000 + 50, timeout, true) && policy.brightness(80) == 20);
+        CHECK(policy.brightness(10) == 10 && !policy.activity(limit - 40));
+        CHECK(!policy.update(2 * limit - 41, timeout, false));
+        CHECK(policy.update(2 * limit - 40, timeout, false) && policy.brightness(80) == 0);
+        CHECK(policy.activity(2 * limit) && policy.brightness(80) == 80);
+        CHECK(!policy.update(0, timeout, true) && !policy.off());
+    }
+    DisplayIdle idle_screen;
+    idle_screen.activity(0);
+    CHECK(!idle_screen.update(600000, DisplayTimeout::never, true) && !idle_screen.off());
+    CHECK(idle_screen.update(600000, DisplayTimeout::seconds30, true) && idle_screen.off());
+    Keyboard wake;
+    Sink wake_sink;
+    // A buffered Fn+2 or held Fn arrow must not send Save or start a repeat.
+    Bus chord{1, 2, 0, 99, 0, {131, 139}};
+    CHECK(drain(chord, wake, wake_sink, 600000, &idle_screen, 600000) == Poll::changed);
+    CHECK(!idle_screen.off() && wake_sink.calls == 0 && !wake.repeat(600600, wake_sink));
+    CHECK(!wake.apply(128 + 57, wake_sink, 600600, &idle_screen, 600600) && wake_sink.calls == 0);
+    for (unsigned raw : {3, 11, 57}) CHECK(!wake.apply(raw, wake_sink, 600700, &idle_screen, 600700));
+    CHECK(wake.apply(134, wake_sink, 601000, &idle_screen, 601000) && wake_sink.character == u'q');
+    CHECK(wake_sink.calls == 1);
+
     UiState state;
     Refresh frame;
     CHECK(frame.update(0xffffff00u, false, state) == Redraw::full);
@@ -230,7 +258,7 @@ int main() {
         CHECK(frame.update(5000, false, state) == Redraw::none);
         CHECK(frame.update(5100, true, state) == Redraw::full);
     }
-    CHECK(duty(-1) == 102 && duty(10) == 102 && duty(50) == 512);
+    CHECK(duty(0) == 0 && duty(-1) == 102 && duty(10) == 102 && duty(50) == 512);
     CHECK(duty(100) == 1024 && duty(101) == 1024);
     for (int i = 11; i <= 100; ++i) CHECK(duty(i) > duty(i - 1));
     CHECK(wire565(0xf800) == 0x00f8 && wire565(0x001f) == 0x1f00);

@@ -149,6 +149,8 @@ struct UiState {
     int brightness = 100;
     int settings_brightness = 100;
     int settings_selection = 0;
+    DisplayTimeout display_timeout = DisplayTimeout::never;
+    bool dim_before_off = true;
     SettingsStatus settings_status = SettingsStatus::current;
     int accent_index = 0;
     const UiTheme *theme = nullptr; // null uses Basalto dark

@@ -83,6 +83,8 @@ class LockFlow {
     bool poll_viewer() noexcept { return screen_ == LockScreen::viewer && viewer_.poll(); }
     void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
     int brightness() const noexcept { return system_.brightness; }
+    DisplayTimeout display_timeout() const noexcept { return display_timeout_; }
+    bool dim_before_off() const noexcept { return dim_before_off_; }
     int settings_selection() const noexcept { return settings_selection_; }
     int accent_index() const noexcept { return accent_index_; }
     void load_settings(SettingsStore &store) noexcept;
@@ -107,11 +109,15 @@ class LockFlow {
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
+        display_timeout_ = values.display_timeout;
+        dim_before_off_ = values.dim_before_off;
     }
+    DisplayTimeout display_timeout_ = DisplayTimeout::never;
+    bool dim_before_off_ = true;
     bool save_settings() noexcept;
     SettingsStore *settings_store_ = nullptr;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};

@@ -16,10 +16,11 @@ class Keyboard {
     LockScreen origin{};
     LockKey arrow{};
     std::uint32_t last = 0, delay = 0;
+    bool waking = false;
     bool down(int index) const { return (held >> index) & 1; }
 
   public:
-    void reset() { held = delay = 0; }
+    void reset() { held = delay = 0; waking = false; }
 
     template<class Sink>
     bool repeat(std::uint32_t now, Sink &sink) {
@@ -34,18 +35,23 @@ class Keyboard {
     }
 
     template<class Sink>
-    bool apply(unsigned raw, Sink &sink, std::uint32_t now = 0) {
+    bool apply(unsigned raw, Sink &sink, std::uint32_t now = 0,
+               DisplayIdle *idle = nullptr, std::uint64_t clock_ms = 0) {
         const int i = position(raw);
         if (i < 0) { reset(); return false; }
         const auto mask = std::uint64_t{1} << i;
         if (!(raw & 128)) {
             if (held & mask) delay = 0;
             held &= ~mask;
+            if (!held) waking = false;
             return false;
         }
         if (held & mask) return false;
         delay = 0;
         held |= mask;
+        const bool consumed = idle && idle->activity(clock_ms);
+        waking |= consumed;
+        if (waking) return consumed; // Swallow the entire wake chord until all keys are released.
         if (down(42) || down(43) || down(44)) return false;
         if (down(28)) {
             const auto screen = sink.screen();
@@ -117,7 +123,8 @@ enum class Poll { idle, changed, lost, fault };
 
 // Stage a whole FIFO snapshot. Never dispatch a partial or overflowed batch.
 template<class Bus, class Sink>
-Poll drain(Bus &bus, Keyboard &keyboard, Sink &sink, std::uint32_t now = 0) {
+Poll drain(Bus &bus, Keyboard &keyboard, Sink &sink, std::uint32_t now = 0,
+           DisplayIdle *idle = nullptr, std::uint64_t clock_ms = 0) {
     auto fail = [&](Poll reason) {
         keyboard.reset();
         return reason;
@@ -141,9 +148,10 @@ Poll drain(Bus &bus, Keyboard &keyboard, Sink &sink, std::uint32_t now = 0) {
     if (!bus.read(2, status) || (status & ~0x09)) return fail(Poll::fault);
     if (status && !bus.write(2, status)) return fail(Poll::fault);
     if (lost || (status & 0x08)) return fail(Poll::lost);
-    bool changed = !count && keyboard.repeat(now, sink);
+    bool changed = !count && (!idle || !idle->off()) && keyboard.repeat(now, sink);
+    if (changed && idle) idle->activity(clock_ms);
     for (unsigned i = 0; i < count; ++i)
-        changed |= keyboard.apply(events[i], sink, now);
+        changed |= keyboard.apply(events[i], sink, now, idle, clock_ms);
     return changed ? Poll::changed : Poll::idle;
 }
 

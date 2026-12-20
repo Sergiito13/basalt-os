@@ -38,3 +38,17 @@ seleccionarlo en el estado compartido sin reescribir pantallas. Los
 fondos artísticos y el estado apagado no se recolorean. La prueba de
 render aplica una segunda paleta a la misma interfaz; no se ofrece aún
 como opción de Ajustes.
+
+## Apagado de pantalla por inactividad
+
+- **Apagar pantalla:** Nunca (valor inicial), 30 s, 1 min o 5 min.
+- **Atenuar antes:** reduce el brillo a un máximo del 20 % durante los
+  últimos cinco segundos, sin subir un brillo configurado por debajo del 20 %.
+- Apagar la pantalla no suspende ni bloquea el equipo. El teclado sigue activo;
+  la primera pulsación despierta la pantalla sin escribir ni ejecutar nada.
+  En el Cardputer se descarta la combinación completa hasta soltar las teclas.
+- **Fn+2 Guardar** (F2 en Windows) conserva los dos valores. Salir sin guardar
+  restaura lo anterior. Los registros v1 mantienen el brillo y el color tras
+  actualizar, con apagado automático desactivado.
+- Prueba física pendiente: comprobar el brillo al atenuar, que se apaga la
+  retroiluminación y que Fn+2/OK solo despiertan desde pantalla apagada.

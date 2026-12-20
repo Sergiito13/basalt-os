@@ -127,6 +127,29 @@ class Preview {
         dib_.bmiHeader.biCompression = BI_RGB;
     }
 
+    bool consume_idle_key(const MSG &message) {
+        const auto msg = message.message;
+        const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        const bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+        if (!focused_ || (!down && !up)) return false;
+        if (wake_key_) {
+            if (up && message.wParam == wake_key_) wake_key_ = 0;
+            return true;
+        }
+        if (!down) return false;
+        const auto was = display_.state();
+        const auto now = GetTickCount64();
+        display_.update(now, setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
+                        flow_.dim_before_off());
+        const bool wake = display_.activity(now);
+        if (wake) {
+            wake_key_ = message.wParam;
+            control_pending_ = false;
+        }
+        if (wake || was != DisplayIdle::State::on) refresh(message.hwnd);
+        return wake;
+    }
+
     LRESULT dispatch(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         switch (message) {
         case WM_CREATE:
@@ -144,7 +167,11 @@ class Preview {
             return 0;
         case WM_TIMER:
             if (wparam == clock_timer) {
-                if (flow_.poll_network()) refresh(window);
+                const bool changed = display_.update(GetTickCount64(),
+                    setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
+                    flow_.dim_before_off());
+                const bool network_changed = flow_.poll_network();
+                if (changed || network_changed) refresh(window);
                 if (flow_.poll_app()) invalidate(window, 0, app_clock_layout::top, screen_width,
                                                app_clock_layout::top + app_clock_layout::height);
                 if (flow_.screen() == LockScreen::monitor) {
@@ -171,6 +198,7 @@ class Preview {
             focused_ = message == WM_SETFOCUS;
             control_pending_ = false;
             if (focused_) refresh_clock(window);
+            else wake_key_ = 0;
             if (setup_ == Setup::none && flow_.screen() == LockScreen::lock) {
                 refresh(window);
             } else if (setup_ == Setup::none && flow_.screen() == LockScreen::terminal) {
@@ -258,6 +286,8 @@ class Preview {
         state.date = date_.data();
         state.cursor = focused_;
         state.overlay = overlay_;
+        if (display_.off()) state.screen = Screen::powered_off;
+        else state.brightness = display_.brightness(state.brightness);
         return state;
     }
 
@@ -300,7 +330,10 @@ class Preview {
             painted_state_->brightness != state.brightness ||
             painted_state_->accent_index != state.accent_index ||
             (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
-                painted_state_->settings_status != state.settings_status))) {
+                painted_state_->settings_status != state.settings_status ||
+                painted_state_->settings_brightness != state.settings_brightness ||
+                painted_state_->display_timeout != state.display_timeout ||
+                painted_state_->dim_before_off != state.dim_before_off))) {
             InvalidateRect(window, nullptr, FALSE);
         } else if (state.screen == Screen::apps || state.screen == Screen::app_tool) {
             invalidate(window, 4, 15, 236, screen_height);
@@ -513,6 +546,8 @@ class Preview {
     LockOverlay overlay_ = LockOverlay::none;
     bool control_pending_ = false;
     WelcomeArt art_;
+    DisplayIdle display_;
+    WPARAM wake_key_ = 0;
     bool focused_ = false, utility_timer_active_ = false;
     SYSTEMTIME shown_time_{};
     std::array<char, 6> clock_{};
@@ -561,6 +596,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     MSG message{};
     BOOL result;
     while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+        // Before translating, so a wake keystroke cannot ever enqueue WM_CHAR.
+        if (message.hwnd == window && preview.consume_idle_key(message)) continue;
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }

@@ -42,15 +42,15 @@ bool check_settings_palette() {
         menu.accent_index = settings.accent_index = i;
         const auto color = system_accent_rgb(i);
         const auto ink = rgb565((color >> 16) & 255, (color >> 8) & 255, color & 255);
-        if (sample(menu, 45, 22) != ink || sample(settings, 35, 40) != ink) return false;
+        if (sample(menu, 45, 22) != ink || sample(settings, 35, 36) != ink) return false;
         UiState apps{};
         apps.screen = Screen::apps;
         apps.accent_index = i;
         if (sample(apps, 23, 33) != ink || sample(apps, 20, 39) != rgb565(89, 180, 246)) return false;
     }
     settings.settings_selection = 1;
-    return sample(settings, 35, 56) == sample(menu, 45, 22) &&
-           sample(settings, 35, 40) == 0;
+    return sample(settings, 35, 48) == sample(menu, 45, 22) &&
+           sample(settings, 35, 36) == 0;
 }
 
 bool check_theme_across_screens() {

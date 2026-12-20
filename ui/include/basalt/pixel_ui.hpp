@@ -175,6 +175,7 @@ struct UiState {
     const char *last_test_key = nullptr;
     unsigned test_key_count = 0;
     SettingsStatus settings_status = SettingsStatus::current;
+    ResetSettingsNotice reset_settings_notice = ResetSettingsNotice::none;
     int accent_index = 0;
     const UiTheme *theme = nullptr; // null uses Basalto dark
     bool settings_sd_available = false;

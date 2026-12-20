@@ -1514,6 +1514,15 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
     text(row, 10, 21, info ? "Sistema" : "Ajustes", row.theme.text, 2);
     row.fill(8, 117, 224, 1, row.theme.text);
     if (info) {
+        const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
+        if (state.reset_settings_notice == ResetSettingsNotice::confirm) {
+            text(row, 120, 48, "Restablecer ajustes?", row.theme.text, 1, true);
+            text(row, 120, 68, "Vuelven los valores de fabrica.", row.theme.muted, 1, true);
+            text(row, 120, 84, "Conserva PIN, historial y microSD.", row.theme.muted, 1, true);
+            key_hint(row, 8, "OK", "Restablecer", highlight, row.theme.text, 122);
+            key_hint(row, 149, back, "Cancelar", highlight, row.theme.text, 122);
+            return;
+        }
         char version[24]{};
         const auto host = system_identity().version;
         if (state.firmware_version && *state.firmware_version) {
@@ -1530,8 +1539,12 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
             text(row, 111, y, values[i], row.theme.muted);
             if (i < 2) row.fill(12, y + 12, 216, 1, row.theme.border);
         }
-        description(row, 14, 105, "Memoria, microSD y bateria en vivo", row.theme.muted);
+        const auto notice = state.reset_settings_notice;
+        description(row, 14, 105, notice == ResetSettingsNotice::restored ? "Ajustes restablecidos" :
+            notice == ResetSettingsNotice::failed ? "No se pudo guardar. Sin cambios." :
+            "Memoria, microSD y bateria en vivo", notice == ResetSettingsNotice::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, "OK", "Diagnostico", highlight, row.theme.text, 122);
+        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Restablecer", highlight, row.theme.text, 122);
     } else {
         const int accent_id = std::clamp(state.accent_index, 0, system_accent_count - 1);
         const int selected = std::clamp(state.settings_selection, 0, settings_row_count - 1);

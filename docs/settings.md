@@ -2,7 +2,7 @@
 
 Abre **Ajustes** desde el menú principal. En Cardputer ADV mantén **Fn**
 para usar las flechas impresas; en el simulador usa las flechas sin Fn.
-**Enter** abre Información o restaura el aspecto. **Fn+2** (F2 en el
+**Enter** abre Sistema o restaura el aspecto. **Fn+2** (F2 en el
 simulador) guarda. **Fn+`** (Esc en el simulador) vuelve al menú y descarta
 solo los cambios hechos desde el último guardado o desde la entrada.
 
@@ -14,12 +14,13 @@ solo los cambios hechos desde el último guardado o desde la entrada.
   visor, Monitor y Red. No recolorea iconos, fondo artístico ni errores.
   Al volver a Basalto se respeta el color del prompt si se personalizó
   expresamente desde la terminal.
-- **Información:** versión del firmware, plataforma y microSD. «Sin montar»
+- **Sistema:** versión del firmware, plataforma y microSD. «Sin montar»
   no distingue ausencia de fallo de montaje. El simulador lo indica como tal.
-- **Restaurar aspecto:** vuelve a brillo 100 % y acento Basalto. No borra
+- **Restaurar aspecto:** previsualiza brillo 100 % y acento Basalto
+  hasta Guardar. No cambia otros ajustes ni borra
   credenciales, archivos, preferencias de terminal ni datos de la microSD.
 
-El brillo y el acento se previsualizan al instante. Guardar graba los dos
+El brillo y el acento se previsualizan al instante. Guardar graba las preferencias
 como un solo registro de ajustes; no modifica la clave, la configuración
 propia de la terminal ni la microSD. En el ADV usa la memoria interna NVS
 (`basalt_settings`); en el simulador de Windows usa
@@ -118,3 +119,10 @@ de la microSD, y las lecturas de batería que estén disponibles. No se
 estima el porcentaje si el dispositivo solo informa del voltaje. En Windows
 la RAM es del equipo anfitrión y la microSD es simulada. Volver regresa a
 Sistema sin cambiar el borrador de Ajustes.
+
+**Ajustes → Sistema → Fn+2 Restablecer** (F2 en el simulador) pide confirmación.
+Pulsa **OK** para guardar y aplicar los valores de fábrica de Ajustes, o
+**Volver** para cancelar y conservar el borrador. Si falla el guardado,
+no se aplican los valores de fábrica. No modifica el PIN ni toca la microSD.
+El historial ya guardado se conserva; **Guardar historial** vuelve a
+desactivarse y puedes volver a activarlo para recuperar las entradas.

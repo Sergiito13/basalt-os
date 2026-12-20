@@ -281,6 +281,125 @@ bool check_terminal_settings() {
     return true;
 }
 
+
+bool check_reset_settings() {
+    using namespace basalt;
+    using K = LockKey;
+    using S = LockScreen;
+    using N = ResetSettingsNotice;
+    const std::u16string_view pin = u"Example9-Only";
+    FakeSettings settings;
+    FakeHistory history;
+    SettingsValues original;
+    original.brightness = 40;
+    original.accent = 2;
+    original.display_timeout = DisplayTimeout::seconds30;
+    original.dim_before_off = false;
+    original.key_repeat = KeyRepeatMode::fast;
+    original.terminal_start = TerminalStart::sd;
+    original.keep_history = true;
+    original.auto_lock = AutoLock::minute1;
+    original.reading_font = ReadingFont::large;
+    original.unlock_destination = UnlockDestination::terminal;
+    const auto expected = SettingsStore::encode(original);
+    settings.record = expected;
+    settings.present = true;
+    struct CardSentinel final : Card::Provider {
+        int writes = 0;
+        bool mounted() const noexcept override { return true; }
+        Card::Error stat(const char *, Card::Info &info) const noexcept override {
+            info = {true, 0};
+            return Card::Error::none;
+        }
+        Card::Error list(const char *, Card::Visit, void *) const noexcept override { return Card::Error::none; }
+        Card::Error read(const char *, std::uint64_t, char *, std::size_t,
+                         std::size_t &) const noexcept override { return Card::Error::io; }
+        Card::Error space(Card::Space &) const noexcept override { return Card::Error::none; }
+        Card::Error mutate(Card::Write, const char *, const char *) noexcept override {
+            ++writes;
+            return Card::Error::read_only;
+        }
+        Card::Error append_note(std::string_view) noexcept override {
+            ++writes;
+            return Card::Error::read_only;
+        }
+        Card::Error replace_text(const char *, std::string_view) noexcept override {
+            ++writes;
+            return Card::Error::read_only;
+        }
+    } card;
+    const auto enter = [](LockFlow &f, std::u16string_view chars) {
+        for (auto c : chars) if (!f.type(c)) return false;
+        return f.press(K::enter);
+    };
+    const auto open_settings = [](LockFlow &f) {
+        while (f.selection() != 3) if (!f.press(K::down)) return false;
+        return f.press(K::enter) && f.screen() == S::settings;
+    };
+    const auto open_system = [](LockFlow &f) {
+        while (f.settings_selection() != static_cast<int>(SettingsRow::information))
+            if (!f.press(K::down)) return false;
+        return f.press(K::enter) && f.screen() == S::system_info;
+    };
+    int pin_changes = 0;
+    LockFlow flow(verify, &pin, Card{card}, false, nullptr, nullptr, &history);
+    flow.set_clocks(mock_clock, nullptr);
+    flow.set_change_key([](void *ctx, std::u16string_view, std::u16string_view) noexcept {
+        ++*static_cast<int *>(ctx);
+        return CredentialChange::denied;
+    }, &pin_changes);
+    clock_ms = 100;
+    flow.load_settings(settings);
+    if (!enter(flow, pin) || flow.screen() != S::terminal || !enter(flow, u"pwd") ||
+        !enter(flow, u"exit") || !history.present || history.writes != 1 || !open_settings(flow))
+        return false;
+    const auto saved_history = history.record;
+    // The old appearance shortcut must neither reset other preferences nor write immediately.
+    while (flow.settings_selection() != static_cast<int>(SettingsRow::restore))
+        if (!flow.press(K::down)) return false;
+    if (!flow.press(K::enter) || flow.brightness() != 100 || flow.accent_index() != 0 ||
+        !flow.keep_history() || flow.auto_lock() != original.auto_lock ||
+        flow.unlock_destination() != original.unlock_destination || settings.writes ||
+        !flow.press(K::escape) || !open_settings(flow) || !flow.press(K::right) ||
+        flow.brightness() != 50 || !open_system(flow) || !flow.press(K::commands) ||
+        flow.reset_settings_notice() != N::confirm || flow.press(K::commands) ||
+        !flow.press(K::escape) || flow.screen() != S::system_info ||
+        flow.reset_settings_notice() != N::none || flow.brightness() != 50 || settings.writes)
+        return false;
+    // A failed write must preserve both the preview and the last durable values.
+    settings.fail = true;
+    if (!flow.press(K::commands) || !flow.press(K::enter) ||
+        flow.reset_settings_notice() != N::failed || flow.brightness() != 50 ||
+        settings.record != expected || settings.writes != 1 ||
+        !flow.press(K::escape) || !flow.press(K::escape) || flow.brightness() != 40)
+        return false;
+    settings.fail = false;
+    // An unattended confirmation goes away at the normal lock boundary.
+    if (!open_settings(flow) || !open_system(flow) || !flow.press(K::commands)) return false;
+    clock_ms = 60100;
+    if (!flow.poll_auto_lock() || flow.screen() != S::lock || !enter(flow, pin) ||
+        flow.screen() != S::menu || !open_settings(flow) || !open_system(flow) ||
+        flow.reset_settings_notice() != N::none || settings.writes != 1)
+        return false;
+    // Only confirmed success updates defaults and the Esc rollback point.
+    if (!flow.press(K::commands) || !flow.press(K::enter) ||
+        flow.reset_settings_notice() != N::restored || flow.settings_status() != SettingsStatus::saved ||
+        settings.writes != 2 || settings.record != SettingsStore::encode({}) ||
+        !flow.press(K::escape) || !flow.press(K::escape) ||
+        flow.brightness() != 100 || flow.keep_history() || flow.auto_lock() != AutoLock::never)
+        return false;
+    LockFlow rebooted(verify, &pin, Card{card}, false, nullptr, nullptr, &history);
+    rebooted.load_settings(settings);
+    if (!enter(rebooted, u"wrong") || rebooted.screen() != S::lock ||
+        !enter(rebooted, pin) || rebooted.screen() != S::menu ||
+        rebooted.reading_font() != ReadingFont::compact || rebooted.keep_history() ||
+        !rebooted.press(K::enter) || rebooted.screen() != S::terminal || !enter(rebooted, u"ls"))
+        return false;
+    clock_ms = 0;
+    return history.writes == 1 && history.erases == 0 && history.present &&
+           history.record == saved_history && !card.writes && !pin_changes;
+}
+
 bool check_settings() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -306,7 +425,7 @@ bool check_settings() {
 
     // Visiting Information must not discard the preview or save it.
     if (!flow.press(LockKey::down) || !flow.press(LockKey::enter) ||
-        flow.screen() != LockScreen::system_info || flow.press(LockKey::commands) ||
+        flow.screen() != LockScreen::system_info ||
         !flow.press(LockKey::enter) || flow.screen() != LockScreen::monitor || !flow.monitor().active() ||
         !flow.poll_monitor(0) || std::string_view(flow.monitor().value(1)) != "No disponible" ||
         !flow.press(LockKey::right) || flow.monitor().page() != 1 ||
@@ -457,7 +576,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_settings() || !check_terminal_settings() || !check_reading_font() || !check_unlock_destination() || !check_security_settings()) {
+    if (!check_flow() || !check_reset_settings() || !check_settings() || !check_terminal_settings() || !check_reading_font() || !check_unlock_destination() || !check_security_settings()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

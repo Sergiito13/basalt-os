@@ -110,6 +110,7 @@ class LockFlow {
     int accent_index() const noexcept { return accent_index_; }
     void load_settings(SettingsStore &store) noexcept;
     SettingsStatus settings_status() const noexcept;
+    ResetSettingsNotice reset_settings_notice() const noexcept { return reset_settings_notice_; }
     const char *firmware_version() const noexcept {
         return system_.firmware_version ? system_.firmware_version() : nullptr;
     }
@@ -173,6 +174,8 @@ class LockFlow {
     ChangeKey change_key_ = nullptr;
     void *change_context_ = nullptr;
     bool save_settings() noexcept;
+    bool persist_settings(SettingsValues values) noexcept;
+    ResetSettingsNotice reset_settings_notice_ = ResetSettingsNotice::none;
     SettingsStore *settings_store_ = nullptr;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};
     bool settings_on_disk_known_ = false, settings_saved_ = false, settings_failed_ = false;

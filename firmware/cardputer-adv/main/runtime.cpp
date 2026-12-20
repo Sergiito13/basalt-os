@@ -81,6 +81,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.settings_selection = flow.settings_selection();
     state.battery_saver_active = flow.battery_saver_active();
     state.battery_saver_pending = flow.battery_saver();
+    state.header_notice = flow.header_notice();
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
@@ -250,6 +251,7 @@ void session(Access &gate) {
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();
         waiting = gate.waiting();
+        flow.expire_header_notice();
         auto state = snapshot(flow, refresh.cursor, gate.notice());
         state.welcome_sd_mounted = sd.mounted();
         state.settings_sd_available = state.welcome_sd_mounted;

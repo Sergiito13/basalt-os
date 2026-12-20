@@ -167,3 +167,15 @@ supera el 35% y la pantalla se apaga a los 30 s de inactividad. Un brillo
 preferido inferior sigue respetándose. No se altera el brillo guardado, se
 duerme la CPU ni se detiene Wi‑Fi. Al desactivar el ahorro vuelven los ajustes
 habituales. El color de ahorro toma el acento del sistema.
+
+### Isla de avisos
+
+El centro de la barra muestra durante dos segundos «Ahorro activo»,
+«Sin ahorro» o «Guardado» tras guardar. No mueve los iconos y desaparece sin
+alterar pantalla, PIN ni entrada de teclado. El borde usa el acento activo.
+
+Para incorporar avisos de apps, añade un evento a `HeaderNotice`, asígnale una
+etiqueta corta en el renderizador y emítelo desde el controlador con
+`LockFlow::post_header_notice`. No pases texto dinámico: solo se muestran
+etiquetas predefinidas. El último aviso reemplaza al anterior; no hay cola.
+No se conservan avisos al bloquear o apagar.

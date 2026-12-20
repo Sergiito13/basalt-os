@@ -4,12 +4,13 @@
 
 namespace basalt {
 namespace device {
-enum class Redraw { none, full, cursor, terminal_cursor, monitor_rows, app_clock };
+enum class Redraw { none, full, cursor, terminal_cursor, monitor_rows, app_clock, status };
 
 // Session-local so a failed transfer always forces a new first paint.
 struct Refresh {
     std::uint32_t last = 0;
     Screen previous{};
+    HeaderNotice notice = HeaderNotice::none;
     bool first = true, cursor = true, blinking = false;
     Redraw update(std::uint32_t now, bool dirty, const UiState &state) {
         const bool terminal = state.screen == Screen::terminal && state.terminal;
@@ -17,11 +18,19 @@ struct Refresh {
                                          state.overlay == LockOverlay::none);
         if (first || dirty || state.screen != previous || active != blinking) {
             previous = state.screen;
+            notice = state.header_notice;
             blinking = active;
             first = false;
             cursor = true;
             last = now;
             return Redraw::full;
+        }
+        if (notice != state.header_notice) {
+            notice = state.header_notice;
+            // Do not lose a simultaneous update in a different band.
+            if ((state.screen == Screen::app_tool && state.app_clock_changed) ||
+                (state.screen == Screen::monitor && state.monitor_changed)) return Redraw::full;
+            return Redraw::status;
         }
         if (state.screen == Screen::app_tool && state.app_clock_changed) return Redraw::app_clock;
         if (state.screen == Screen::monitor && state.monitor_changed) return Redraw::monitor_rows;
@@ -63,6 +72,9 @@ bool send_frame(Redraw redraw, const UiState &state, Render render, Submit submi
     if (redraw == Redraw::cursor) {
         top = lock_layout::cursor_top;
         bottom = lock_layout::cursor_bottom;
+    } else if (redraw == Redraw::status) {
+        top = status_layout::notice.top;
+        bottom = status_layout::notice.bottom;
     } else if (redraw == Redraw::app_clock) {
         top = app_clock_layout::top;
         bottom = top + app_clock_layout::height;

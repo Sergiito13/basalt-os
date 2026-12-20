@@ -40,6 +40,7 @@ struct Row {
     bool custom_accent = false;
     int battery_percent = -1;
     bool battery_saver_active = false;
+    HeaderNotice header_notice = HeaderNotice::none;
 
     void fill(int x, int top, int width, int height, Color color) const noexcept {
         if (y < top || y >= top + height) {
@@ -684,11 +685,33 @@ void launcher_status(const Row& row, bool demo, Color base, Color highlight) noe
     text(row,left+width/2,3,digits,ink565(0x000000),1,true);
 }
 
+void floating_notice(const Row& row) noexcept {
+    constexpr auto badge = status_layout::notice;
+    constexpr int width = badge.right - badge.left;
+    if (row.y < badge.top || row.y >= badge.bottom) return;
+    const char* label = nullptr;
+    switch (row.header_notice) {
+    case HeaderNotice::settings_saved: label = "Guardado"; break;
+    case HeaderNotice::saver_enabled: label = "Ahorro activo"; break;
+    case HeaderNotice::saver_disabled: label = "Sin ahorro"; break;
+    default: return;
+    }
+    // A longer future label must be shortened rather than covering status or title.
+    if (std::strlen(label) * 6 > width - 8) return;
+    const int d = std::min(row.y - badge.top, badge.bottom - 1 - row.y);
+    const int inset = d == 0 ? 2 : d == 1 ? 1 : 0;
+    const auto tint = scale_ink(row.highlight, 21);
+    row.fill(badge.left + inset, row.y, width - 2*inset, 1, tint);
+    outline(row, badge, row.highlight);
+    text(row, (badge.left + badge.right) / 2, 3, label, row.theme.text, 1, true);
+}
+
 void launcher_header(const Row& row, bool demo, Color highlight, Color base) noexcept {
     row.fill(0, 0, screen_width, screen_height, row.theme.background);
     text(row, 9, 3, "Basalt", base);
     text(row, 47, 3, "OS", highlight);
     launcher_status(row, demo, base, highlight);
+    floating_notice(row);
     row.fill(4, 13, 232, 1, base);
 }
 
@@ -1982,7 +2005,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     }
     const auto &theme = state.theme ? *state.theme : basalt_dark;
     const Row row{y, out, theme, theme.accent(state.accent_index), state.accent_index != 0,
-                  state.battery_percent, state.battery_saver_active};
+                  state.battery_percent, state.battery_saver_active, state.header_notice};
     switch (state.screen) {
     case Screen::terminal: {
         static constexpr Shell welcome{};

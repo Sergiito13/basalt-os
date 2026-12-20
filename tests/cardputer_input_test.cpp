@@ -307,6 +307,20 @@ int main() {
         CHECK(frame.update(5000, false, state) == Redraw::none);
         CHECK(frame.update(5100, true, state) == Redraw::full);
     }
+    state.screen = Screen::battery_settings;
+    CHECK(frame.update(6000, false, state) == Redraw::full);
+    state.header_notice = HeaderNotice::saver_enabled;
+    CHECK(frame.update(6010, false, state) == Redraw::status);
+    CHECK(frame.update(6020, false, state) == Redraw::none);
+    state.header_notice = HeaderNotice::none;
+    CHECK(frame.update(8010, false, state) == Redraw::status);
+    state.screen = Screen::app_tool;
+    CHECK(frame.update(8020, false, state) == Redraw::full);
+    state.app_clock_changed = true;
+    state.header_notice = HeaderNotice::settings_saved;
+    CHECK(frame.update(8030, false, state) == Redraw::full);
+    state.app_clock_changed = false;
+    state.header_notice = HeaderNotice::none;
     CHECK(duty(0) == 0 && duty(-1) == 102 && duty(10) == 102 && duty(50) == 512);
     CHECK(duty(100) == 1024 && duty(101) == 1024);
     for (int i = 11; i <= 100; ++i) CHECK(duty(i) > duty(i - 1));
@@ -335,6 +349,10 @@ int main() {
     rows = end = 88;
     CHECK(send_frame(Redraw::cursor, state, render, submit, wait));
     CHECK(!unsafe && !busy && end == 97 && waits == 2);
+    rows = end = status_layout::notice.top;
+    waits = 0;
+    CHECK(send_frame(Redraw::status, state, render, submit, wait));
+    CHECK(!unsafe && !busy && end == status_layout::notice.bottom && waits == 2);
     rows = end = waits = 0;
     CHECK(send_frame(Redraw::full, state, render, submit, wait));
     CHECK(!unsafe && !busy && end == 135 && waits == 17);

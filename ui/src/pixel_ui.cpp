@@ -1540,16 +1540,22 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
         const char *names[] = {"Brillo", "Color de acento", "Sistema", "Restaurar aspecto",
-                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas", "Terminal", "Seguridad"};
+                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas",
+                               "Al desbloquear", "Terminal", "Seguridad"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
         std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
         char repeat[22]{};
         const int repeat_index = std::clamp(static_cast<int>(state.key_repeat), 0, key_repeat_count - 1);
         std::snprintf(repeat, sizeof repeat, "< %s >", key_repeat_labels[repeat_index]);
+        constexpr const char *destinations[] = {"< Men\xc3\xba principal >", "< Terminal >", "< Apps >"};
+        static_assert(std::size(destinations) == static_cast<int>(UnlockDestination::count));
+        const int destination = std::clamp(static_cast<int>(state.unlock_destination), 0,
+                                           static_cast<int>(std::size(destinations)) - 1);
         const char *values[] = {value, color, ">", "OK", timeout,
                                !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
-                               repeat, ">", ">", ">"};
+                               repeat, ">", destinations[destination], ">", ">"};
+        static_assert(std::size(names) == settings_row_count && std::size(values) == settings_row_count);
         constexpr int visible = 6;
         const int first = std::max(0, selected - visible + 1);
         for (int i = first; i < first + visible; ++i) {
@@ -1557,7 +1563,8 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
             const bool enabled = i != 5 || timeout_index;
             if (i == selected) outline(row, {8, y, 232, y + 12}, highlight);
             text(row, 15, y + 2, names[i], enabled ? row.theme.text : row.theme.subdued);
-            text(row, 142, y + 2, values[i], i == selected && enabled ? highlight : row.theme.muted);
+            const int value_x = i == static_cast<int>(SettingsRow::unlock_destination) ? 118 : 142;
+            text(row, value_x, y + 2, values[i], i == selected && enabled ? highlight : row.theme.muted);
         }
         row.fill(235, 36, 1, 72, row.theme.border);
         row.fill(235, 36 + (first * 72) / settings_row_count, 1,
@@ -1567,6 +1574,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
                              status == SettingsStatus::saved ? "Ajustes guardados" :
                              status == SettingsStatus::dirty ? "Cambios sin guardar" :
                              selected == 5 && !timeout_index ? "Elige un tiempo de apagado" :
+                             selected == static_cast<int>(SettingsRow::unlock_destination) ? "Izq / der: pantalla tras el PIN" :
                              selected == 2 || selected == 3 || selected >= 7 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
         description(row, 13, 108, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", highlight, row.theme.text, 122);

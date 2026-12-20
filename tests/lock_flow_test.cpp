@@ -112,6 +112,76 @@ bool check_security_settings() {
     return restarted.auto_lock() == AutoLock::minute1;
 }
 
+bool check_unlock_destination() {
+    using namespace basalt;
+    using K = LockKey;
+    using S = LockScreen;
+    const std::u16string_view pin = u"test";
+    FakeSettings store;
+    SettingsValues base{};
+    base.brightness = 40;
+    base.accent = 2;
+    base.terminal_start = TerminalStart::sd;
+    base.reading_font = ReadingFont::large;
+    base.auto_lock = AutoLock::minute1;
+    store.record = SettingsStore::encode(base);
+    // Old records keep appearance and use the main menu without writing.
+    store.record[4] = 6;
+    store.present = true;
+    const auto enter = [](LockFlow &f, std::u16string_view keys) {
+        for (auto c : keys) if (!f.type(c)) return false;
+        return f.press(K::enter);
+    };
+    const auto open_destination = [](LockFlow &f) {
+        while (f.selection() != 3) if (!f.press(K::down)) return false;
+        if (!f.press(K::enter) || f.screen() != S::settings) return false;
+        while (f.settings_selection() != static_cast<int>(SettingsRow::unlock_destination))
+            if (!f.press(K::up)) return false;
+        return true;
+    };
+    LockFlow flow(verify, &pin, Card{true});
+    flow.load_settings(store);
+    if (!enter(flow, pin) || flow.screen() != S::menu || flow.brightness() != 40 ||
+        flow.accent_index() != 2 || flow.reading_font() != ReadingFont::large ||
+        !open_destination(flow) || !flow.press(K::right) ||
+        flow.unlock_destination() != UnlockDestination::terminal ||
+        !flow.press(K::escape) || flow.unlock_destination() != UnlockDestination::menu || store.writes)
+        return false;
+
+    if (!open_destination(flow) || !flow.press(K::right) || !flow.press(K::commands) ||
+        !flow.press(K::escape) || !flow.press(K::escape)) return false;
+    LockFlow terminal(verify, &pin, Card{true});
+    terminal.load_settings(store);
+    if (terminal.screen() != S::lock || terminal.press(K::escape) ||
+        !enter(terminal, u"wrong") || terminal.screen() != S::lock || !terminal.invalid() ||
+        !enter(terminal, pin) || terminal.screen() != S::terminal ||
+        std::string_view(terminal.shell().cwd()) != "/sd" || !terminal.press(K::escape) ||
+        terminal.screen() != S::menu || terminal.selection() != 0 ||
+        !open_destination(terminal) || !terminal.press(K::right) || !terminal.press(K::commands))
+        return false;
+
+    LockFlow apps(verify, &pin, Card{false});
+    apps.set_clocks(mock_clock, nullptr);
+    apps.load_settings(store);
+    clock_ms = 100;
+    if (!enter(apps, u"wrong") || apps.screen() != S::lock ||
+        !enter(apps, pin) || apps.screen() != S::apps || apps.apps().selection() != 0 ||
+        !apps.press(K::escape) || apps.screen() != S::menu || apps.selection() != 2 ||
+        !apps.press(K::up) || !apps.press(K::up) || !apps.press(K::enter) ||
+        apps.screen() != S::terminal || std::string_view(apps.shell().cwd()) != "/" ||
+        !apps.type(u'x')) return false;
+    clock_ms = 60100;
+    if (!apps.poll_auto_lock() || apps.screen() != S::lock ||
+        !enter(apps, pin) || apps.screen() != S::terminal ||
+        std::string_view(apps.shell().input()) != "x") return false;
+
+    if (store.writes != 2 || store.record[4] != 7) return false;
+    store.record[14] = 255;
+    LockFlow damaged(verify, &pin);
+    damaged.load_settings(store);
+    return enter(damaged, pin) && damaged.screen() == S::menu && store.writes == 2;
+}
+
 bool check_reading_font() {
     using namespace basalt;
     using K = LockKey;
@@ -141,7 +211,7 @@ bool check_reading_font() {
     LockFlow reboot(verify, &pin);
     reboot.load_settings(store);
     if (reboot.reading_font() != ReadingFont::large || reboot.brightness() != 40 ||
-        reboot.accent_index() != 2 || store.record[4] != 6) return false;
+        reboot.accent_index() != 2 || store.record[4] != 7) return false;
     for (auto c : pin) if (!reboot.type(c)) return false;
     if (!reboot.press(K::enter) || !open_font(reboot) || !reboot.press(K::left) ||
         !reboot.press(K::commands)) return false;
@@ -306,8 +376,10 @@ bool check_settings() {
     SettingsValues migrated{};
     if (!SettingsStore::decode(v2, migrated) || migrated.display_timeout != DisplayTimeout::seconds30 ||
         migrated.key_repeat != KeyRepeatMode::normal) return false;
-    if (!login(saved_idle) || !open(saved_idle) || !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::up) ||
-        !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::right) ||
+    if (!login(saved_idle) || !open(saved_idle)) return false;
+    while (saved_idle.settings_selection() != static_cast<int>(SettingsRow::repeat))
+        if (!saved_idle.press(LockKey::down)) return false;
+    if (!saved_idle.press(LockKey::right) ||
         saved_idle.key_repeat_mode() != KeyRepeatMode::fast ||
         !saved_idle.press(LockKey::down) || !saved_idle.press(LockKey::enter) ||
         saved_idle.screen() != LockScreen::keyboard_test || !saved_idle.type(u'q') ||
@@ -385,7 +457,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_settings() || !check_terminal_settings() || !check_reading_font() || !check_security_settings()) {
+    if (!check_flow() || !check_settings() || !check_terminal_settings() || !check_reading_font() || !check_unlock_destination() || !check_security_settings()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

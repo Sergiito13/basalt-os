@@ -167,6 +167,7 @@ struct UiState {
     bool can_change_key = false;
     TerminalStart terminal_start = TerminalStart::home;
     ReadingFont reading_font = ReadingFont::compact;
+    UnlockDestination unlock_destination = UnlockDestination::menu;
     HistoryNotice history_notice = HistoryNotice::none;
     int terminal_settings_selection = 0;
     bool keep_history = false, history_store_available = false;

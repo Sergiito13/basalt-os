@@ -205,6 +205,24 @@ bool LockFlow::save_settings() noexcept {
     return true;
 }
 
+void LockFlow::open_terminal() noexcept {
+    if (terminal_start_ == TerminalStart::sd)
+        shell_.set_start_directory("/sd");
+    else if (terminal_start_ == TerminalStart::last)
+        shell_.set_start_directory(last_terminal_dir_.data());
+    if (keep_history_) {
+        const auto restored = shell_.restore_saved_history();
+        history_notice_ = (restored == HistoryStore::Read::io || restored == HistoryStore::Read::invalid)
+            ? HistoryNotice::load_error : HistoryNotice::none;
+    }
+    screen_ = LockScreen::terminal;
+}
+
+void LockFlow::open_apps() noexcept {
+    apps_.reset();
+    screen_ = LockScreen::apps;
+}
+
 void LockFlow::power_off() noexcept {
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
@@ -416,8 +434,20 @@ bool LockFlow::press(LockKey key) noexcept {
             input_.clear();
             invalid_ = !accepted;
             if (accepted) {
-                screen_ = auto_locked_ ? unlock_return_ : LockScreen::menu;
-                if (!auto_locked_) selection_ = 0;
+                if (auto_locked_) {
+                    // Resume work in progress instead of applying the landing preference.
+                    screen_ = unlock_return_;
+                } else {
+                    selection_ = 0;
+                    switch (unlock_destination_) {
+                    case UnlockDestination::terminal: open_terminal(); break;
+                    case UnlockDestination::apps:
+                        selection_ = 2;
+                        open_apps();
+                        break;
+                    default: screen_ = LockScreen::menu; break;
+                    }
+                }
                 auto_locked_ = false;
             }
             return true;
@@ -735,6 +765,10 @@ bool LockFlow::press(LockKey key) noexcept {
             } else if (row == SettingsRow::repeat) {
                 key_repeat_mode_ = static_cast<KeyRepeatMode>(
                     (static_cast<int>(key_repeat_mode_) + direction + key_repeat_count) % key_repeat_count);
+            } else if (row == SettingsRow::unlock_destination) {
+                constexpr int count = static_cast<int>(UnlockDestination::count);
+                unlock_destination_ = static_cast<UnlockDestination>(
+                    (static_cast<int>(unlock_destination_) + direction + count) % count);
             } else return false;
             settings_saved_ = settings_failed_ = false;
             return true;
@@ -790,24 +824,14 @@ bool LockFlow::press(LockKey key) noexcept {
             files_.open();
             screen_ = LockScreen::files;
         } else if (selection_ == 2) {
-            apps_.reset();
-            screen_ = LockScreen::apps;
+            open_apps();
         } else if (selection_ == 3) {
             settings_selection_ = 0;
             settings_at_entry_ = settings_values();
             settings_saved_ = settings_failed_ = false;
             screen_ = LockScreen::settings;
         } else if (selection_ == 0) {
-            if (terminal_start_ == TerminalStart::sd)
-                shell_.set_start_directory("/sd");
-            else if (terminal_start_ == TerminalStart::last)
-                shell_.set_start_directory(last_terminal_dir_.data());
-            if (keep_history_) {
-                const auto restored = shell_.restore_saved_history();
-                history_notice_ = (restored == HistoryStore::Read::io || restored == HistoryStore::Read::invalid)
-                    ? HistoryNotice::load_error : HistoryNotice::none;
-            }
-            screen_ = LockScreen::terminal;
+            open_terminal();
         } else {
             screen_ = LockScreen::unavailable;
         }

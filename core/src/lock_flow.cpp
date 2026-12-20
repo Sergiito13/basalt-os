@@ -43,9 +43,14 @@ bool LockFlow::poll_auto_lock() noexcept {
     }
     if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off || now - last_input_ms_ < limit)
         return false;
+    return lock_and_resume();
+}
+
+bool LockFlow::lock_and_resume() noexcept {
     const bool settings = in_settings();
     if (settings) {
         apply_settings(settings_at_entry_);
+        reset_settings_notice_ = ResetSettingsNotice::none;
         if (screen_ == LockScreen::monitor) monitor_.close();
     }
     reset_key_change();
@@ -53,7 +58,7 @@ bool LockFlow::poll_auto_lock() noexcept {
     input_.clear();
     last_terminal_dir_ = {'/'};
     invalid_ = false;
-    auto_locked_ = true;
+    resume_after_unlock_ = true;
     unlock_return_ = settings ? LockScreen::menu : screen_;
     screen_ = LockScreen::lock;
     return true;
@@ -234,7 +239,7 @@ void LockFlow::power_off() noexcept {
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key)
         apply_settings(settings_at_entry_);
     reset_key_change();
-    auto_locked_ = false;
+    resume_after_unlock_ = false;
     last_terminal_dir_ = {'/'};
     last_test_key_.fill(0);
     test_key_count_ = 0;
@@ -271,6 +276,10 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
 bool LockFlow::press(LockKey key) noexcept {
     if (note_activity()) return true;
     if (screen_ == LockScreen::powered_off) return false;
+    if (key == LockKey::quick_lock && screen_ != LockScreen::keyboard_test) {
+        const bool enabled = in_settings() ? settings_at_entry_.quick_lock : quick_lock_;
+        return screen_ != LockScreen::lock && enabled && lock_and_resume();
+    }
     if (screen_ == LockScreen::apps) {
         switch (key) {
         case LockKey::left: return apps_.move(-1, 0);
@@ -439,7 +448,7 @@ bool LockFlow::press(LockKey key) noexcept {
             input_.clear();
             invalid_ = !accepted;
             if (accepted) {
-                if (auto_locked_) {
+                if (resume_after_unlock_) {
                     // Resume work in progress instead of applying the landing preference.
                     screen_ = unlock_return_;
                 } else {
@@ -453,7 +462,7 @@ bool LockFlow::press(LockKey key) noexcept {
                     default: screen_ = LockScreen::menu; break;
                     }
                 }
-                auto_locked_ = false;
+                resume_after_unlock_ = false;
             }
             return true;
         }
@@ -632,13 +641,16 @@ bool LockFlow::press(LockKey key) noexcept {
             return true;
         case LockKey::up:
         case LockKey::down:
-            security_selection_ = 1 - security_selection_;
+            security_selection_ = (security_selection_ + (key == LockKey::down ? 1 : 2)) % 3;
             return true;
         case LockKey::left:
         case LockKey::right:
-            if (security_selection_ != 0) return false;
-            auto_lock_ = static_cast<AutoLock>((static_cast<int>(auto_lock_) +
-                        (key == LockKey::right ? 1 : 3)) % static_cast<int>(AutoLock::count));
+            if (security_selection_ == 0) {
+                auto_lock_ = static_cast<AutoLock>((static_cast<int>(auto_lock_) +
+                            (key == LockKey::right ? 1 : 3)) % static_cast<int>(AutoLock::count));
+            } else if (security_selection_ == 2) {
+                quick_lock_ = !quick_lock_;
+            } else return false;
             settings_saved_ = settings_failed_ = false;
             return true;
         case LockKey::commands: security_notice_ = SecurityNotice::none; return save_settings();
@@ -715,6 +727,7 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::commands: label = "Fn+2 / F2"; break;
         case LockKey::help: label = "Fn+1 / F1"; break;
         case LockKey::clear: label = "Fn+3 / F3"; break;
+        case LockKey::quick_lock: label = "Fn+9 / F9"; break;
         case LockKey::backspace: label = "Retroceso"; break;
         case LockKey::tab: label = "Tab"; break;
         default: break;
@@ -906,6 +919,7 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockKey::editor_next:
     case LockKey::editor_go:
     case LockKey::editor_delete:
+    case LockKey::quick_lock:
         break;
     }
     return previous != selection_;

@@ -62,6 +62,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
     state.auto_lock = flow.auto_lock();
+    state.quick_lock = flow.quick_lock();
     state.key_change_stage = flow.key_change_stage();
     state.security_notice = flow.security_notice();
     state.security_selection = flow.security_selection();

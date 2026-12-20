@@ -142,6 +142,15 @@ class Preview {
         const auto now = GetTickCount64();
         display_.update(now, setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
                         flow_.dim_before_off());
+        if (display_.off() && setup_ == Setup::none && message.wParam == VK_F9 &&
+            !(message.lParam & (1L << 30)) && modifiers() == 0 &&
+            flow_.screen() != LockScreen::keyboard_test && flow_.press(LockKey::quick_lock)) {
+            wake_key_ = message.wParam;
+            control_pending_ = false;
+            stop_arrow(message.hwnd);
+            refresh(message.hwnd);
+            return true; // Keep the display dark; the next ordinary key only wakes it.
+        }
         const bool wake = display_.activity(now);
         if (wake) {
             wake_key_ = message.wParam;
@@ -254,7 +263,7 @@ class Preview {
                 return 0;
             }
             stop_arrow(window);
-            if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2) &&
+            if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2 || wparam == VK_F9) &&
                 (lparam & (1L << 30))) {
                 return 0;
             }
@@ -488,6 +497,7 @@ class Preview {
         const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         auto action = screen == LockScreen::editor ? editor_key(key, control && !(GetKeyState(VK_MENU) & 0x8000), shift)
                                                    : std::nullopt;
+        if (key == VK_F9 && modifiers() == 0) action = LockKey::quick_lock;
         if (!action) action = lock_key(key, screen == LockScreen::terminal && control);
         if (action && flow_.press(*action)) {
             if (screen != LockScreen::monitor && flow_.screen() == LockScreen::monitor)

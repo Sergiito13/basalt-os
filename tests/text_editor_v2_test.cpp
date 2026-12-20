@@ -172,5 +172,23 @@ int main() {
     std::array<std::uint16_t, screen_width> line{};
     render_row(state, 101, line.data());
     CHECK(std::any_of(line.begin(), line.end(), [](auto color) { return color != 0; }));
+    // A real editor draft remains in RAM, inaccessible until the same PIN succeeds.
+    struct QuickLockSettings final : SettingsStore {
+        bool read(Record &out) noexcept override {
+            SettingsValues values;
+            values.quick_lock = true;
+            out = encode(values);
+            return true;
+        }
+        bool write(const Record &) noexcept override { return false; }
+    } settings;
+    Session draft;
+    draft.flow.load_settings(settings);
+    CHECK(draft.open() && draft.file("/sd/lock.txt", "a") && draft.run(u"edit /sd/lock.txt"));
+    CHECK(draft.key(LockKey::line_end) && draft.type(u"9") && draft.editor().dirty());
+    CHECK(draft.key(LockKey::quick_lock) && draft.flow.screen() == LockScreen::lock);
+    CHECK(draft.run(u"wrong") && draft.flow.screen() == LockScreen::lock);
+    CHECK(draft.run(u"qa") && draft.flow.screen() == LockScreen::editor);
+    CHECK(draft.editor().content() == "a9" && draft.editor().dirty() && draft.raw("/sd/lock.txt") == "a");
     std::printf("Editor=%zu LockFlow=%zu\n", sizeof(TextEditor), sizeof(LockFlow));
 }

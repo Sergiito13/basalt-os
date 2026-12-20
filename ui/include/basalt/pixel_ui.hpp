@@ -161,6 +161,7 @@ struct UiState {
     DisplayTimeout display_timeout = DisplayTimeout::never;
     bool dim_before_off = true;
     AutoLock auto_lock = AutoLock::never;
+    bool quick_lock = false;
     KeyChangeStage key_change_stage = KeyChangeStage::current;
     SecurityNotice security_notice = SecurityNotice::none;
     int security_selection = 0, key_change_length = 0;

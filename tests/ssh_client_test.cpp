@@ -52,5 +52,21 @@ int main() {
     ssh.result = SshStart::started;
     ssh.state = SshState::error;
     CHECK(run(u"ssh basalt@127.0.0.1") && flow.poll_network() && flow.shell().output() == ShellOutput::error);
+    struct Settings final : SettingsStore {
+        bool read(Record &out) noexcept override {
+            SettingsValues values;
+            values.quick_lock = true;
+            out = encode(values);
+            return true;
+        }
+        bool write(const Record &) noexcept override { return false; }
+    } settings;
+    flow.load_settings(settings);
+    ssh.state = SshState::running;
+    CHECK(run(u"ssh basalt@127.0.0.1") && flow.shell().ssh_active());
+    const auto cancels = ssh.cancels;
+    CHECK(flow.press(LockKey::quick_lock) && flow.screen() == LockScreen::lock);
+    CHECK(!flow.shell().ssh_active() && ssh.cancels == cancels + 1);
+    CHECK(run(u"x") && flow.screen() == LockScreen::terminal && !flow.shell().ssh_active());
     return 0;
 }

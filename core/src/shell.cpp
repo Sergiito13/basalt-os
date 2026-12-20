@@ -903,9 +903,9 @@ void Shell::reset() noexcept {
     history_enabled_ = history_enabled;
 }
 
-int Shell::scrollback_first() const noexcept {
+int Shell::scrollback_first(ReadingFont font) const noexcept {
     const auto end = scrollback_end();
-    return end > scrollback_visible ? end - scrollback_visible : 0;
+    return std::max(0, end - output_rows(font));
 }
 
 const Shell::VisualLine* Shell::scrollback_line(int index) const noexcept {
@@ -913,11 +913,11 @@ const Shell::VisualLine* Shell::scrollback_line(int index) const noexcept {
     return &scrollback_[(scroll_next_ + scrollback_limit - scroll_count_ + index) % scrollback_limit];
 }
 
-bool Shell::scroll_output(bool older) noexcept {
+bool Shell::scroll_output(bool older, ReadingFont font) noexcept {
     if (!scroll_count_ || confirming_remove() || confirming_poweroff() || ssh_active()) return false;
     const auto before = scroll_offset_;
     if (older) {
-        const int max_offset = std::max(1, scroll_count_ - scrollback_visible + 1);
+        const int max_offset = std::max(1, scroll_count_ - output_rows(font) + 1);
         scroll_offset_ = static_cast<unsigned char>(std::min(max_offset, before + 1));
     } else if (before) {
         --scroll_offset_;

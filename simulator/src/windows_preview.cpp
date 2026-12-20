@@ -395,9 +395,9 @@ class Preview {
             if (painted_terminal_view_ != view) {
                 InvalidateRect(window, nullptr, FALSE);
             } else {
-                const int top = terminal_layout::prompt_top(*state.terminal);
+                const int top = terminal_layout::prompt_top(*state.terminal, state.reading_font);
                 const bool prompt_only = terminal_prompt_only(editing, painted_terminal_view_, view);
-                invalidate(window, 4, prompt_only ? top : 14, 236, prompt_only ? top + 8 : screen_height);
+                invalidate(window, 4, prompt_only ? top : 14, 236, prompt_only ? top + terminal_layout::prompt_height(*state.terminal, state.reading_font) : screen_height);
             }
         } else if (state.screen == Screen::lock) {
             const auto &prior = *painted_state_;

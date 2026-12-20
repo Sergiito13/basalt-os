@@ -110,6 +110,43 @@ int main(int argc, char **argv) {
     CHECK(viewer.offset() == 0 && !viewer.move(false));
     CHECK(storage.largest <= 192 && !storage.writes);
 
+    // Large text changes pagination, not the content or the number of columns.
+    viewer.open(path, ReadingFont::large);
+    settle(viewer);
+    CHECK(viewer.visible_rows() == 6 && std::string_view(viewer.row(5)) == "line 5");
+    CHECK(viewer.move(true, true));
+    settle(viewer);
+    CHECK(std::string_view(viewer.row(0)) == "line 6");
+    CHECK(viewer.move(false, true));
+    settle(viewer);
+    CHECK(viewer.offset() == 0);
+    CHECK(viewer.find());
+    for (auto ch : std::u16string_view(u"line 7")) CHECK(viewer.type(ch));
+    CHECK(viewer.next());
+    settle(viewer);
+    CHECK(viewer.marked(0) && std::string_view(viewer.row(0)) == "line 7");
+    storage.bytes = std::string(120, 'A');
+    viewer.open(path, ReadingFont::large);
+    settle(viewer);
+    CHECK(viewer.clipped(0) && std::strlen(viewer.row(0)) == FileViewer::columns);
+    CHECK(viewer.pan(true));
+    settle(viewer);
+    CHECK(std::strlen(viewer.row(0)) == FileViewer::columns);
+
+    // Verify that the last visible row and a full search query leave the footer alone.
+    UiState large_state{};
+    large_state.screen = Screen::viewer;
+    large_state.viewer = &viewer;
+    std::array<std::uint16_t, screen_width> footer_before{}, footer_after{}, query_line{};
+    render_row(large_state, 125, footer_before.data());
+    CHECK(viewer.find());
+    for (int i = 0; i < FileViewer::query_limit; ++i) CHECK(viewer.type(u'A'));
+    render_row(large_state, 118, query_line.data());
+    CHECK(query_line[214] == basalt_dark.accent(0) && query_line[220] != basalt_dark.accent(0));
+    render_row(large_state, 125, footer_after.data());
+    // The footer actions change on entering search, but its separator and bounds do not.
+    CHECK(footer_before[0] == footer_after[0] && footer_before[screen_width - 1] == footer_after[screen_width - 1]);
+
     // Search continues through file blocks and can hit two terms on the same long line.
     // Accented lookup, UTF-8 removal in the input and block-boundary search.
     storage.bytes = "\n" + std::string(4000, 'x') + "\n" + std::string(766, 'z') +

@@ -447,12 +447,12 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::output_older: {
             const bool search = shell_.cancel_history_search();
             const bool dismissed = shell_.dismiss_suggestions() || search;
-            return shell_.scroll_output(true) || dismissed;
+            return shell_.scroll_output(true, reading_font_) || dismissed;
         }
         case LockKey::output_newer: {
             const bool search = shell_.cancel_history_search();
             const bool dismissed = shell_.dismiss_suggestions() || search;
-            return shell_.scroll_output(false) || dismissed;
+            return shell_.scroll_output(false, reading_font_) || dismissed;
         }
         case LockKey::output_latest: {
             const bool search = shell_.cancel_history_search();
@@ -506,7 +506,7 @@ bool LockFlow::press(LockKey key) noexcept {
                 return true;
             }
             if (result == Shell::Result::open_viewer) {
-                viewer_.open(shell_.view_path());
+                viewer_.open(shell_.view_path(), reading_font_);
                 screen_ = LockScreen::viewer;
                 return true;
             }
@@ -636,7 +636,7 @@ bool LockFlow::press(LockKey key) noexcept {
             return save_settings();
         case LockKey::down:
         case LockKey::up:
-            terminal_settings_selection_ = (terminal_settings_selection_ + (key == LockKey::down ? 1 : 2)) % 3;
+            terminal_settings_selection_ = (terminal_settings_selection_ + (key == LockKey::down ? 1 : 3)) % 4;
             history_notice_ = HistoryNotice::none;
             return true;
         case LockKey::left:
@@ -648,12 +648,16 @@ bool LockFlow::press(LockKey key) noexcept {
                 const bool next = key == LockKey::right;
                 if (keep_history_ == next) return false;
                 keep_history_ = next;
+            } else if (terminal_settings_selection_ == 2) {
+                const auto next = key == LockKey::right ? ReadingFont::large : ReadingFont::compact;
+                if (reading_font_ == next) return false;
+                reading_font_ = next;
             } else return false;
             settings_saved_ = settings_failed_ = false;
             history_notice_ = HistoryNotice::none;
             return true;
         case LockKey::enter:
-            if (terminal_settings_selection_ != 2 || !shell_.has_history_store()) return false;
+            if (terminal_settings_selection_ != 3 || !shell_.has_history_store()) return false;
             history_notice_ = HistoryNotice::confirm;
             return true;
         default: return false;

@@ -112,6 +112,43 @@ bool check_security_settings() {
     return restarted.auto_lock() == AutoLock::minute1;
 }
 
+bool check_reading_font() {
+    using namespace basalt;
+    using K = LockKey;
+    using S = LockScreen;
+    const std::u16string_view pin = u"test";
+    FakeSettings store;
+    // Load the previous format and preserve brightness and accent.
+    store.record = SettingsStore::encode({40, 2});
+    store.record[4] = 5;
+    store.present = true;
+    LockFlow flow(verify, &pin);
+    flow.load_settings(store);
+    const auto open_font = [](LockFlow &f) {
+        while (f.selection() != 3) if (!f.press(K::down)) return false;
+        return f.press(K::enter) && f.press(K::up) && f.press(K::up) &&
+               f.press(K::enter) && f.screen() == S::terminal_settings &&
+               f.press(K::down) && f.press(K::down) && f.terminal_settings_selection() == 2;
+    };
+    for (auto c : pin) if (!flow.type(c)) return false;
+    if (!flow.press(K::enter) || flow.reading_font() != ReadingFont::compact ||
+        !open_font(flow) || !flow.press(K::right) || flow.reading_font() != ReadingFont::large ||
+        !flow.press(K::escape) || !flow.press(K::escape) || store.writes ||
+        flow.reading_font() != ReadingFont::compact) return false;
+    if (!open_font(flow) || !flow.press(K::right) || !flow.press(K::commands) ||
+        !flow.press(K::left) || !flow.press(K::escape) || !flow.press(K::escape) ||
+        flow.reading_font() != ReadingFont::large || store.writes != 1) return false;
+    LockFlow reboot(verify, &pin);
+    reboot.load_settings(store);
+    if (reboot.reading_font() != ReadingFont::large || reboot.brightness() != 40 ||
+        reboot.accent_index() != 2 || store.record[4] != 6) return false;
+    for (auto c : pin) if (!reboot.type(c)) return false;
+    if (!reboot.press(K::enter) || !open_font(reboot) || !reboot.press(K::left) ||
+        !reboot.press(K::commands)) return false;
+    flow.load_settings(store);
+    return flow.reading_font() == ReadingFont::compact && store.writes == 2;
+}
+
 bool check_terminal_settings() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -348,7 +385,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_settings() || !check_terminal_settings() || !check_security_settings()) {
+    if (!check_flow() || !check_settings() || !check_terminal_settings() || !check_reading_font() || !check_security_settings()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

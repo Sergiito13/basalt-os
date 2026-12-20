@@ -116,6 +116,19 @@ int main() {
     for (int i = 0; i < 40; ++i) CHECK(s.key(LockKey::output_older));
     CHECK(!s.key(LockKey::output_older) && s.shell().scrollback_first() == 0 && s.shell().scrollback_end() == 8);
     CHECK(s.key(LockKey::output_latest) && !s.shell().viewing_output());
+    // Large uses seven spaced rows, and still reaches the oldest retained line.
+    Shell large;
+    for (int i = 0; i < 30; ++i) {
+        for (auto c : std::u16string_view(u"pwd")) CHECK(large.type(c));
+        CHECK(large.submit() == Shell::Result::redraw);
+    }
+    const auto font = ReadingFont::large;
+    CHECK(large.scroll_output(true, font));
+    CHECK(large.scrollback_end() - large.scrollback_first(font) == 7);
+    for (int i = 0; i < Shell::scrollback_limit && large.scroll_output(true, font); ++i) {}
+    CHECK(large.scrollback_first(font) == 0 && large.scrollback_end() == 7);
+    CHECK(large.follow_output());
+
     CHECK(s.key(LockKey::output_older) && s.run(u"pwd") && !s.shell().viewing_output());
 
     CHECK(s.run(u"lock") && s.flow.screen() == LockScreen::lock);

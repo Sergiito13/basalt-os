@@ -24,7 +24,7 @@ using namespace basalt::preview;
 constexpr int scale = 3;
 constexpr int client_width = screen_width * scale;
 constexpr int client_height = screen_height * scale;
-constexpr UINT_PTR clock_timer = 1, utility_timer = 2;
+constexpr UINT_PTR clock_timer = 1, utility_timer = 2, repeat_timer = 3;
 constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
@@ -185,6 +185,14 @@ class Preview {
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
                 if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi()) refresh(window);
+            } else if (wparam == repeat_timer) {
+                if (!focused_ || display_.off() || flow_.screen() != repeat_screen_ ||
+                    modifiers() != repeat_modifiers_ || !(GetKeyState(static_cast<int>(held_arrow_)) & 0x8000)) {
+                    stop_arrow(window);
+                } else if (arrow_repeat_.tick(GetTickCount(), flow_.key_repeat_mode())) {
+                    display_.activity(GetTickCount64());
+                    key_down(window, held_arrow_);
+                }
             }
             return 0;
         case WM_TIMECHANGE:
@@ -198,7 +206,7 @@ class Preview {
             focused_ = message == WM_SETFOCUS;
             control_pending_ = false;
             if (focused_) refresh_clock(window);
-            else wake_key_ = 0;
+            else { wake_key_ = 0; stop_arrow(window); }
             if (setup_ == Setup::none && flow_.screen() == LockScreen::lock) {
                 refresh(window);
             } else if (setup_ == Setup::none && flow_.screen() == LockScreen::terminal) {
@@ -209,6 +217,7 @@ class Preview {
             control_pending_ = false;
             return DefWindowProcW(window, message, wparam, lparam);
         case WM_KEYUP:
+            if (held_arrow_ && wparam == held_arrow_) stop_arrow(window);
             // Toggle on a standalone release so AltGr and Ctrl chords still work.
             if (wparam == VK_CONTROL && control_pending_ && focused_) {
                 control_pending_ = false;
@@ -224,6 +233,24 @@ class Preview {
                 return 0;
             }
             control_pending_ = false;
+            if (wparam == VK_LEFT || wparam == VK_RIGHT || wparam == VK_UP || wparam == VK_DOWN) {
+                // Use the BasaltOS delay, not the host OS's repeat rate.
+                if (lparam & (1L << 30)) return 0;
+                stop_arrow(window);
+                const auto before = flow_.screen();
+                key_down(window, wparam);
+                if (setup_ == Setup::none && overlay_ == LockOverlay::none &&
+                    before == flow_.screen() && before != LockScreen::keyboard_test &&
+                    flow_.key_repeat_mode() != KeyRepeatMode::disabled) {
+                    held_arrow_ = wparam;
+                    repeat_screen_ = before;
+                    repeat_modifiers_ = modifiers();
+                    arrow_repeat_.start(GetTickCount(), flow_.key_repeat_mode());
+                    if (!SetTimer(window, repeat_timer, 20, nullptr)) stop_arrow(window);
+                }
+                return 0;
+            }
+            stop_arrow(window);
             if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2) &&
                 (lparam & (1L << 30))) {
                 return 0;
@@ -246,6 +273,7 @@ class Preview {
         case WM_DESTROY:
             KillTimer(window, clock_timer);
             KillTimer(window, utility_timer);
+            stop_arrow(window);
             PostQuitMessage(0);
             return 0;
         default:
@@ -333,9 +361,11 @@ class Preview {
                 painted_state_->settings_status != state.settings_status ||
                 painted_state_->settings_brightness != state.settings_brightness ||
                 painted_state_->display_timeout != state.display_timeout ||
-                painted_state_->dim_before_off != state.dim_before_off))) {
+                painted_state_->dim_before_off != state.dim_before_off ||
+                painted_state_->key_repeat != state.key_repeat))) {
             InvalidateRect(window, nullptr, FALSE);
-        } else if (state.screen == Screen::apps || state.screen == Screen::app_tool) {
+        } else if (state.screen == Screen::apps || state.screen == Screen::app_tool ||
+                   state.screen == Screen::keyboard_test) {
             invalidate(window, 4, 15, 236, screen_height);
         } else if (state.screen == Screen::net_diag || state.screen == Screen::wifi_inspector) {
             invalidate(window, 0, 0, screen_width, screen_height);
@@ -384,6 +414,18 @@ class Preview {
     void invalidate_setup(HWND window) {
         const RECT field{32, 99, client_width - 32, 149};
         InvalidateRect(window, &field, FALSE);
+    }
+
+    static unsigned modifiers() {
+        return ((GetKeyState(VK_CONTROL) & 0x8000) ? 1u : 0u) |
+               ((GetKeyState(VK_SHIFT) & 0x8000) ? 2u : 0u) |
+               ((GetKeyState(VK_MENU) & 0x8000) ? 4u : 0u);
+    }
+
+    void stop_arrow(HWND window) {
+        if (held_arrow_) KillTimer(window, repeat_timer);
+        held_arrow_ = 0;
+        arrow_repeat_.stop();
     }
 
     void key_down(HWND window, WPARAM key) {
@@ -547,7 +589,10 @@ class Preview {
     bool control_pending_ = false;
     WelcomeArt art_;
     DisplayIdle display_;
-    WPARAM wake_key_ = 0;
+    WPARAM wake_key_ = 0, held_arrow_ = 0;
+    KeyRepeat arrow_repeat_;
+    LockScreen repeat_screen_{};
+    unsigned repeat_modifiers_ = 0;
     bool focused_ = false, utility_timer_active_ = false;
     SYSTEMTIME shown_time_{};
     std::array<char, 6> clock_{};

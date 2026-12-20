@@ -72,7 +72,7 @@ bool check_settings() {
 
     // An I/O failure leaves the unsaved preview visible, then Esc rolls it back.
     store.fail = true;
-    for (int i = 0; i < 3; ++i) if (!rebooted.press(LockKey::up)) return false;
+    for (int i = 0; i < settings_row_count - 3; ++i) if (!rebooted.press(LockKey::up)) return false;
     if (rebooted.settings_selection() != 3 ||
         !rebooted.press(LockKey::enter) || rebooted.brightness() != 100 ||
         rebooted.accent_index() != 0 || !rebooted.press(LockKey::commands) ||
@@ -85,7 +85,7 @@ bool check_settings() {
 
     store.fail = false;
     if (!open(rebooted)) return false;
-    for (int i = 0; i < 3; ++i) if (!rebooted.press(LockKey::up)) return false;
+    for (int i = 0; i < settings_row_count - 3; ++i) if (!rebooted.press(LockKey::up)) return false;
     if (!rebooted.press(LockKey::enter) || !rebooted.press(LockKey::commands)) return false;
     recovered.load_settings(store);
     if (recovered.brightness() != 100 || recovered.accent_index() != 0 || store.writes != 3) return false;
@@ -110,13 +110,34 @@ bool check_settings() {
     if (saved_idle.display_timeout() != DisplayTimeout::seconds30 ||
         saved_idle.dim_before_off() || saved_idle.brightness() != 50 || saved_idle.accent_index() != 2) return false;
 
-    for (int invalid : {4, 5, 6, 7, 8, 9}) {
+    // v2 documents carry the idle setting but no keyboard preference.
+    auto v2 = store.record;
+    v2[4] = 2;
+    SettingsValues migrated{};
+    if (!SettingsStore::decode(v2, migrated) || migrated.display_timeout != DisplayTimeout::seconds30 ||
+        migrated.key_repeat != KeyRepeatMode::normal) return false;
+    if (!login(saved_idle) || !open(saved_idle) || !saved_idle.press(LockKey::up) ||
+        !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::right) ||
+        saved_idle.key_repeat_mode() != KeyRepeatMode::fast ||
+        !saved_idle.press(LockKey::down) || !saved_idle.press(LockKey::enter) ||
+        saved_idle.screen() != LockScreen::keyboard_test || !saved_idle.type(u'q') ||
+        std::string_view(saved_idle.last_test_key()) != "q" ||
+        !saved_idle.press(LockKey::commands) || std::string_view(saved_idle.last_test_key()) != "Fn+2 / F2" ||
+        saved_idle.test_key_count() != 2 || store.writes != 4 ||
+        !saved_idle.press(LockKey::escape) || saved_idle.test_key_count() ||
+        !saved_idle.press(LockKey::commands) || !saved_idle.press(LockKey::escape) ||
+        store.writes != 5) return false;
+    LockFlow saved_keyboard(verify, &password);
+    saved_keyboard.load_settings(store);
+    if (saved_keyboard.key_repeat_mode() != KeyRepeatMode::fast ||
+        saved_keyboard.display_timeout() != DisplayTimeout::seconds30) return false;
+    for (int invalid : {4, 5, 6, 7, 8, 9, 10}) {
         store.record = SettingsStore::encode({40, 2});
         store.record[invalid] = 255;
         LockFlow corrupt(verify, &password);
         corrupt.load_settings(store);
         if (corrupt.brightness() != 100 || corrupt.accent_index() != 0 ||
-            !login(corrupt) || store.writes != 4) return false;
+            !login(corrupt) || store.writes != 5) return false;
     }
     return true;
 }

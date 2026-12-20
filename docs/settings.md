@@ -52,3 +52,15 @@ como opción de Ajustes.
   actualizar, con apagado automático desactivado.
 - Prueba física pendiente: comprobar el brillo al atenuar, que se apaga la
   retroiluminación y que Fn+2/OK solo despiertan desde pantalla apagada.
+
+## Teclado
+
+- **Repetir flechas**: Normal (400 ms de espera y después 100 ms entre
+  repeticiones), Rápida (260 ms y después 55 ms) o Desactivada. Un toque
+  siempre mueve una posición. OK y Guardar no forman parte de la repetición.
+- **Prueba de teclas**: muestra la última acción o carácter recibido y un
+  contador, sin guardarlos. Sal con Esc (Fn+` en la placa). No ejecuta
+  los atajos ni alimenta la consola o el campo de clave.
+- La preferencia se guarda con Fn+2 (F2 en Windows) desde Ajustes, nunca
+  desde la pantalla de prueba. Los registros v1 y v2 conservan sus ajustes y
+  usan repetición Normal al actualizar.

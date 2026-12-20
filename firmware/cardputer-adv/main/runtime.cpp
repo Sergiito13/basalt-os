@@ -80,9 +80,13 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.settings_selection = flow.settings_selection();
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
+    state.key_repeat = flow.key_repeat_mode();
+    state.last_test_key = flow.last_test_key();
+    state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
     case LockScreen::lock: state.screen = Screen::lock; break;
@@ -208,7 +212,7 @@ void session(Access &gate) {
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         idle.update(ms, flow.display_timeout(), flow.dim_before_off());
-        const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms);
+        const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
             ESP_LOGW(tag, "Keyboard desynchronized");
             return;

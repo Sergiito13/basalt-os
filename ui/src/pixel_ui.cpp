@@ -1497,30 +1497,51 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
         const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto",
-                               "Apagar pantalla", "Atenuar antes"};
+                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
         std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
+        char repeat[22]{};
+        const int repeat_index = std::clamp(static_cast<int>(state.key_repeat), 0, key_repeat_count - 1);
+        std::snprintf(repeat, sizeof repeat, "< %s >", key_repeat_labels[repeat_index]);
         const char *values[] = {value, color, ">", "OK", timeout,
-                               !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >"};
-        for (int i = 0; i < settings_row_count; ++i) {
-            const int y = 36 + i * 12;
+                               !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
+                               repeat, ">"};
+        constexpr int visible = 6;
+        const int first = std::max(0, selected - visible + 1);
+        for (int i = first; i < first + visible; ++i) {
+            const int y = 36 + (i - first) * 12;
             const bool enabled = i != 5 || timeout_index;
             if (i == selected) outline(row, {8, y, 232, y + 12}, highlight);
             text(row, 15, y + 2, names[i], enabled ? row.theme.text : row.theme.subdued);
             text(row, 142, y + 2, values[i], i == selected && enabled ? highlight : row.theme.muted);
         }
+        row.fill(235, 36, 1, 72, row.theme.border);
+        row.fill(235, 36 + (first * 72) / settings_row_count, 1,
+                 visible * 72 / settings_row_count, highlight);
         const auto status = state.settings_status;
         const char *notice = status == SettingsStatus::failed ? "No se pudo guardar" :
                              status == SettingsStatus::saved ? "Ajustes guardados" :
                              status == SettingsStatus::dirty ? "Cambios sin guardar" :
                              selected == 5 && !timeout_index ? "Elige un tiempo de apagado" :
-                             selected == 2 || selected == 3 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
+                             selected == 2 || selected == 3 || selected == 7 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
         description(row, 13, 108, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", highlight, row.theme.text, 122);
         key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", highlight, row.theme.text, 122);
     }
     key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", highlight, row.theme.text, 122);
+}
+
+void keyboard_test_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "Prueba de teclas", row.theme.text, 2);
+    text(row, 120, 45, "Pulsa una tecla o un atajo", row.theme.muted, 1, true);
+    const auto *label = state.test_key_count && state.last_test_key ? state.last_test_key : "--";
+    text(row, 120, 63, label, row.highlight, 2, true);
+    char count[24]{};
+    std::snprintf(count, sizeof count, "Pulsaciones: %u", state.test_key_count);
+    text(row, 120, 91, count, row.theme.muted, 1, true);
+    apps_footer(row, state, nullptr, nullptr);
 }
 
 void format_ipv4(char (&out)[16], std::uint32_t address) noexcept {
@@ -1773,6 +1794,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::lock: lock_screen(row, state); break;
     case Screen::settings: settings_screen(row, state, false); break;
     case Screen::system_info: settings_screen(row, state, true); break;
+    case Screen::keyboard_test: keyboard_test_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
     case Screen::unavailable:
         unavailable_screen(row, state, std::clamp(state.selection, 0, last_category));

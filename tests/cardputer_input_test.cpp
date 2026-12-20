@@ -212,6 +212,29 @@ int main() {
     hold();
     CHECK(drain(bad, keyboard, sink, 500) == Poll::fault && !keyboard.repeat(600, sink));
 
+    KeyRepeat repeat_gate;
+    repeat_gate.start(0xffffff00u, KeyRepeatMode::fast);
+    CHECK(!repeat_gate.tick(3, KeyRepeatMode::fast));
+    CHECK(repeat_gate.tick(4, KeyRepeatMode::fast));
+    CHECK(!repeat_gate.tick(58, KeyRepeatMode::fast) && repeat_gate.tick(59, KeyRepeatMode::fast));
+    CHECK(!repeat_gate.tick(200, KeyRepeatMode::disabled));
+    CHECK(!repeat_gate.tick(300, KeyRepeatMode::fast)); // Changed mode stops an existing hold.
+    Keyboard fast;
+    Sink fast_sink;
+    CHECK(!fast.apply(131, fast_sink));
+    CHECK(fast.apply(128 + 57, fast_sink, 0, nullptr, 0, KeyRepeatMode::fast));
+    CHECK(!fast.repeat(259, fast_sink, KeyRepeatMode::fast));
+    CHECK(fast.repeat(260, fast_sink, KeyRepeatMode::fast) && fast_sink.calls == 2);
+    fast.reset();
+    CHECK(!fast.apply(131, fast_sink));
+    CHECK(fast.apply(128 + 57, fast_sink, 0, nullptr, 0, KeyRepeatMode::disabled));
+    CHECK(!fast.repeat(1000, fast_sink, KeyRepeatMode::disabled) && fast_sink.calls == 3);
+    fast.reset();
+    fast_sink.current = LockScreen::keyboard_test;
+    CHECK(!fast.apply(131, fast_sink));
+    CHECK(fast.apply(128 + 57, fast_sink, 0, nullptr, 0, KeyRepeatMode::fast));
+    CHECK(!fast.repeat(1000, fast_sink, KeyRepeatMode::fast) && fast_sink.calls == 4);
+
     // Idle time is monotonic. Dimming never raises a low brightness.
     for (const auto timeout : {DisplayTimeout::seconds30, DisplayTimeout::minute1, DisplayTimeout::minutes5}) {
         DisplayIdle policy;

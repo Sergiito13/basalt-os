@@ -15,39 +15,37 @@ class Keyboard {
     std::uint64_t held = 0;
     LockScreen origin{};
     LockKey arrow{};
-    std::uint32_t last = 0, delay = 0;
+    KeyRepeat repeat_gate;
     bool waking = false;
     bool down(int index) const { return (held >> index) & 1; }
 
   public:
-    void reset() { held = delay = 0; waking = false; }
+    void reset() { held = 0; repeat_gate.stop(); waking = false; }
 
     template<class Sink>
-    bool repeat(std::uint32_t now, Sink &sink) {
-        if (!delay) return false;
-        if (sink.screen() != origin) delay = 0;
-        if (!delay || now - last < delay) return false;
-        last = now;
-        delay = 100;
+    bool repeat(std::uint32_t now, Sink &sink, KeyRepeatMode mode = KeyRepeatMode::normal) {
+        if (sink.screen() != origin) repeat_gate.stop();
+        if (!repeat_gate.tick(now, mode)) return false;
         const bool changed = sink.press(arrow);
-        if (!changed || sink.screen() != origin) delay = 0;
+        if (!changed || sink.screen() != origin) repeat_gate.stop();
         return changed;
     }
 
     template<class Sink>
     bool apply(unsigned raw, Sink &sink, std::uint32_t now = 0,
-               DisplayIdle *idle = nullptr, std::uint64_t clock_ms = 0) {
+               DisplayIdle *idle = nullptr, std::uint64_t clock_ms = 0,
+               KeyRepeatMode mode = KeyRepeatMode::normal) {
         const int i = position(raw);
         if (i < 0) { reset(); return false; }
         const auto mask = std::uint64_t{1} << i;
         if (!(raw & 128)) {
-            if (held & mask) delay = 0;
+            if (held & mask) repeat_gate.stop();
             held &= ~mask;
             if (!held) waking = false;
             return false;
         }
         if (held & mask) return false;
-        delay = 0;
+        repeat_gate.stop();
         held |= mask;
         const bool consumed = idle && idle->activity(clock_ms);
         waking |= consumed;
@@ -103,8 +101,7 @@ class Keyboard {
             // Only the accepted key and its exact modifiers can arm a hold.
             const auto modifiers = (std::uint64_t{1} << 28) | (shift_edit ? (std::uint64_t{1} << 29) : 0);
             if (changed && sink.screen() == origin && held == (mask | modifiers)) {
-                last = now;
-                delay = 400;
+                if (origin != LockScreen::keyboard_test) repeat_gate.start(now, mode);
             }
             return changed;
         }
@@ -124,7 +121,8 @@ enum class Poll { idle, changed, lost, fault };
 // Stage a whole FIFO snapshot. Never dispatch a partial or overflowed batch.
 template<class Bus, class Sink>
 Poll drain(Bus &bus, Keyboard &keyboard, Sink &sink, std::uint32_t now = 0,
-           DisplayIdle *idle = nullptr, std::uint64_t clock_ms = 0) {
+           DisplayIdle *idle = nullptr, std::uint64_t clock_ms = 0,
+               KeyRepeatMode mode = KeyRepeatMode::normal) {
     auto fail = [&](Poll reason) {
         keyboard.reset();
         return reason;
@@ -148,10 +146,10 @@ Poll drain(Bus &bus, Keyboard &keyboard, Sink &sink, std::uint32_t now = 0,
     if (!bus.read(2, status) || (status & ~0x09)) return fail(Poll::fault);
     if (status && !bus.write(2, status)) return fail(Poll::fault);
     if (lost || (status & 0x08)) return fail(Poll::lost);
-    bool changed = !count && (!idle || !idle->off()) && keyboard.repeat(now, sink);
+    bool changed = !count && (!idle || !idle->off()) && keyboard.repeat(now, sink, mode);
     if (changed && idle) idle->activity(clock_ms);
     for (unsigned i = 0; i < count; ++i)
-        changed |= keyboard.apply(events[i], sink, now, idle, clock_ms);
+        changed |= keyboard.apply(events[i], sink, now, idle, clock_ms, mode);
     return changed ? Poll::changed : Poll::idle;
 }
 

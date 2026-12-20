@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdio>
 #include "basalt/lock_flow.hpp"
 #include "basalt/system_identity.hpp"
 
@@ -50,6 +51,16 @@ void LockInput::clear() noexcept {
 }
 
 bool LockFlow::type(char16_t character) noexcept {
+    if (screen_ == LockScreen::keyboard_test) {
+        if (character >= u'!' && character <= u'~')
+            std::snprintf(last_test_key_.data(), last_test_key_.size(), "%c", static_cast<int>(character));
+        else if (character == u' ')
+            std::snprintf(last_test_key_.data(), last_test_key_.size(), "Espacio");
+        else if (character < u' ') return false;
+        else std::snprintf(last_test_key_.data(), last_test_key_.size(), "U+%04X", static_cast<unsigned>(character));
+        if (test_key_count_ < 9999) ++test_key_count_;
+        return true;
+    }
     if (screen_ == LockScreen::terminal) return shell_.type(character);
     if (screen_ == LockScreen::editor) return editor_.insert(character);
     if (screen_ == LockScreen::app_tool) return apps_.type(character);
@@ -92,8 +103,11 @@ bool LockFlow::save_settings() noexcept {
 }
 
 void LockFlow::power_off() noexcept {
-    if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info)
+    if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
+        screen_ == LockScreen::keyboard_test)
         apply_settings(settings_at_entry_);
+    last_test_key_.fill(0);
+    test_key_count_ = 0;
     input_.clear();
     shell_.reset();
     files_.close();
@@ -434,6 +448,31 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::menu;
         return true;
     }
+    if (screen_ == LockScreen::keyboard_test) {
+        if (key == LockKey::escape) {
+            last_test_key_.fill(0);
+            test_key_count_ = 0;
+            screen_ = LockScreen::settings;
+            return true;
+        }
+        const char *label = "Atajo";
+        switch (key) {
+        case LockKey::up: label = "Arriba"; break;
+        case LockKey::down: label = "Abajo"; break;
+        case LockKey::left: label = "Izquierda"; break;
+        case LockKey::right: label = "Derecha"; break;
+        case LockKey::enter: label = "OK"; break;
+        case LockKey::commands: label = "Fn+2 / F2"; break;
+        case LockKey::help: label = "Fn+1 / F1"; break;
+        case LockKey::clear: label = "Fn+3 / F3"; break;
+        case LockKey::backspace: label = "Retroceso"; break;
+        case LockKey::tab: label = "Tab"; break;
+        default: break;
+        }
+        std::snprintf(last_test_key_.data(), last_test_key_.size(), "%s", label);
+        if (test_key_count_ < 9999) ++test_key_count_;
+        return true;
+    }
     if (screen_ == LockScreen::system_info) {
         if (key != LockKey::escape) return false;
         screen_ = LockScreen::settings;
@@ -472,12 +511,21 @@ bool LockFlow::press(LockKey key) noexcept {
             } else if (row == SettingsRow::dim) {
                 if (display_timeout_ == DisplayTimeout::never || dim_before_off_ == (direction > 0)) return false;
                 dim_before_off_ = direction > 0;
+            } else if (row == SettingsRow::repeat) {
+                key_repeat_mode_ = static_cast<KeyRepeatMode>(
+                    (static_cast<int>(key_repeat_mode_) + direction + key_repeat_count) % key_repeat_count);
             } else return false;
             settings_saved_ = settings_failed_ = false;
             return true;
         }
         case LockKey::commands: return save_settings();
         case LockKey::enter:
+            if (row == SettingsRow::keyboard_test) {
+                test_key_count_ = 0;
+                last_test_key_.fill(0);
+                screen_ = LockScreen::keyboard_test;
+                return true;
+            }
             if (row == SettingsRow::information) {
                 screen_ = LockScreen::system_info;
                 return true;

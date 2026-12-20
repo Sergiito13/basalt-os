@@ -598,6 +598,45 @@ bool check_settings() {
     return true;
 }
 
+bool check_battery_saver() {
+    using namespace basalt;
+    const std::u16string_view password = u"test";
+    FakeSettings store;
+    auto old = SettingsStore::encode({});
+    old[4] = 9;
+    SettingsValues decoded{};
+    if (!SettingsStore::decode(old, decoded) || decoded.battery_saver) return false;
+    old[16] = 1;
+    if (SettingsStore::decode(old, decoded)) return false;
+    const auto login = [&](LockFlow &f) {
+        for (auto c : password) f.type(c);
+        return f.press(LockKey::enter) && f.screen() == LockScreen::menu;
+    };
+    LockFlow flow(verify, &password);
+    flow.load_settings(store);
+    if (!login(flow)) return false;
+    while (flow.selection() != 3) if (!flow.press(LockKey::down)) return false;
+    if (!flow.press(LockKey::enter) || flow.screen() != LockScreen::settings) return false;
+    while (flow.settings_selection() != static_cast<int>(SettingsRow::battery))
+        if (!flow.press(LockKey::down)) return false;
+    if (!flow.press(LockKey::enter) || flow.screen() != LockScreen::battery_settings ||
+        !flow.press(LockKey::right) || !flow.battery_saver() || flow.battery_saver_active() ||
+        !flow.press(LockKey::escape) || flow.battery_saver() || store.writes ||
+        !flow.press(LockKey::enter) || !flow.press(LockKey::right)) return false;
+    store.fail = true;
+    if (!flow.press(LockKey::commands) || flow.battery_saver_active() ||
+        flow.settings_status() != SettingsStatus::failed) return false;
+    store.fail = false;
+    if (!flow.press(LockKey::commands) || !flow.battery_saver_active() ||
+        flow.effective_brightness() != 35 || flow.brightness() != 100 ||
+        flow.effective_display_timeout() != DisplayTimeout::seconds30 ||
+        !flow.press(LockKey::left) || !flow.press(LockKey::escape) || !flow.battery_saver_active()) return false;
+    LockFlow restarted(verify, &password);
+    restarted.load_settings(store);
+    return restarted.battery_saver_active() && restarted.effective_brightness() == 35 &&
+           restarted.brightness() == 100;
+}
+
 bool check_flow() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -652,7 +691,7 @@ bool check_flow() {
 
 int main() {
     if (!check_flow() || !check_reset_settings() || !check_settings() || !check_terminal_settings() ||
-        !check_reading_font() || !check_unlock_destination() || !check_security_settings() || !check_quick_lock()) {
+        !check_reading_font() || !check_unlock_destination() || !check_security_settings() || !check_quick_lock() || !check_battery_saver()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

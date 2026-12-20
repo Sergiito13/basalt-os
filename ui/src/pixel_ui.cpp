@@ -38,6 +38,8 @@ struct Row {
     const UiTheme &theme = basalt_dark;
     Color highlight = basalt_dark.accent(0);
     bool custom_accent = false;
+    int battery_percent = -1;
+    bool battery_saver_active = false;
 
     void fill(int x, int top, int width, int height, Color color) const noexcept {
         if (y < top || y >= top + height) {
@@ -642,27 +644,44 @@ void key_hint(const Row& row, int x, const char* cap, const char* label,
 
 void launcher_status(const Row& row, bool demo, Color base, Color highlight) noexcept {
     const auto ink = demo ? base : row.theme.muted;
-    row.fill(180, 3, 1, 7, row.theme.text);
-    row.fill(193, 3, 1, 7, row.theme.text);
-    row.line(167, 6, 170, 3, ink);
-    row.line(170, 3, 174, 3, ink);
-    row.line(174, 3, 177, 6, ink);
-    row.line(169, 7, 171, 5, ink);
-    row.line(171, 5, 173, 5, ink);
-    row.line(173, 5, 175, 7, ink);
-    row.line(171, 8, 173, 8, ink);
-    row.fill(172, 9, 1, 1, ink);
-    row.line(187, 2, 187, 10, ink);
-    row.line(187, 2, 190, 5, ink);
-    row.line(190, 5, 185, 9, ink);
-    row.line(185, 3, 190, 7, ink);
-    row.line(190, 7, 187, 10, ink);
-    row.box(197, 3, 14, 7, ink);
-    row.fill(211, 5, 1, 3, ink);
-    if (demo) {
-        for (int bar = 0; bar < 5; ++bar) row.fill(199 + bar * 2, 5, 1, 3, highlight);
+    row.line(190, 6, 193, 3, ink);
+    row.line(193, 3, 197, 3, ink);
+    row.line(197, 3, 200, 6, ink);
+    row.line(192, 7, 194, 5, ink);
+    row.line(194, 5, 196, 5, ink);
+    row.line(196, 5, 198, 7, ink);
+    row.line(194, 8, 196, 8, ink);
+    row.fill(195, 9, 1, 1, ink);
+    row.line(206, 2, 206, 10, ink);
+    row.line(206, 2, 209, 5, ink);
+    row.line(209, 5, 204, 9, ink);
+    row.line(204, 3, 209, 7, ink);
+    row.line(209, 7, 206, 10, ink);
+    constexpr Color track = ink565(0x858585);
+    const Color level = row.battery_saver_active ? row.highlight : row.theme.text;
+    constexpr int left = 213, top = 2, width = 21, height = 9;
+    const int percent = row.battery_percent >= 0 && row.battery_percent <= 100
+        ? row.battery_percent : demo ? 92 : -1;
+    const int filled = percent < 0 ? 0 : (width * percent + 50) / 100;
+    if (row.y >= top && row.y < top + height) {
+        const int edge = std::min(row.y - top, top + height - 1 - row.y);
+        const int inset = edge == 0 ? 2 : edge == 1 ? 1 : 0;
+        row.fill(left+inset, row.y, width-2*inset, 1, track);
+        if (percent >= 0) {
+            row.fill(left+inset, row.y, std::max(0, std::min(filled-inset, width-2*inset)), 1, level);
+        } else if (row.battery_saver_active) {
+            // An accent outline signals the mode, not a fictional charge level.
+            if (edge == 0) row.fill(left+inset, row.y, width-2*inset, 1, level);
+            else {
+                row.fill(left+inset, row.y, 1, 1, level);
+                row.fill(left+width-1-inset, row.y, 1, 1, level);
+            }
+        }
     }
-    text(row, demo ? 217 : 229, 3, demo ? "92%" : "?", ink);
+    row.fill(left+width+1, 5, 1, 3, track);
+    char digits[4] = "?";
+    if (percent >= 0) std::snprintf(digits, sizeof digits, "%u", static_cast<unsigned>(percent));
+    text(row,left+width/2,3,digits,ink565(0x000000),1,true);
 }
 
 void launcher_header(const Row& row, bool demo, Color highlight, Color base) noexcept {
@@ -1556,7 +1575,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
         const char *names[] = {"Brillo", "Color de acento", "Sistema", "Restaurar aspecto",
                                "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas",
-                               "Orden de Apps", "Al desbloquear", "Terminal", "Seguridad"};
+                               "Orden de Apps", "Al desbloquear", "Bateria", "Terminal", "Seguridad"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
         std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
@@ -1572,7 +1591,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         const int order = std::clamp(static_cast<int>(state.app_order), 0, static_cast<int>(AppOrder::count) - 1);
         const char *values[] = {value, color, ">", "OK", timeout,
                                !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
-                               repeat, ">", orders[order], destinations[destination], ">", ">"};
+                               repeat, ">", orders[order], destinations[destination], ">", ">", ">"};
         static_assert(std::size(names) == settings_row_count && std::size(values) == settings_row_count);
         constexpr int visible = 6;
         const int first = std::max(0, selected - visible + 1);
@@ -1600,6 +1619,29 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", highlight, row.theme.text, 122);
     }
     key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", highlight, row.theme.text, 122);
+}
+
+void battery_settings_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "BATERIA", row.theme.text, 2);
+    outline(row, {8, 41, 232, 60}, row.highlight);
+    text(row, 15, 47, "Modo de ahorro", row.theme.text);
+    text(row, state.battery_saver_pending ? 180 : 145, 47,
+         state.battery_saver_pending ? "Manual" : "Desactivado", row.highlight);
+    text(row, 15, 72, "Brillo maximo", row.theme.muted);
+    text(row, state.battery_saver_pending ? 199 : 170, 72,
+         state.battery_saver_pending ? "35%" : "Normal", row.theme.text);
+    text(row, 15, 91, "Apagar pantalla", row.theme.muted);
+    text(row, state.battery_saver_pending ? 193 : 170, 91,
+         state.battery_saver_pending ? "30 s" : "Normal", row.theme.text);
+    const bool failed = state.settings_status == SettingsStatus::failed;
+    const char *notice = failed ? "No se pudo guardar" : state.settings_status == SettingsStatus::saved
+        ? "Ajustes guardados" : state.settings_status == SettingsStatus::dirty
+        ? "Cambios sin guardar" : "OK para cambiar";
+    description(row, 13, 108, notice, failed ? row.theme.danger : row.theme.muted);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
+    key_hint(row, 160, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text, 122);
 }
 
 void keyboard_test_screen(const Row &row, const UiState &state) noexcept {
@@ -1939,7 +1981,8 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         return;
     }
     const auto &theme = state.theme ? *state.theme : basalt_dark;
-    const Row row{y, out, theme, theme.accent(state.accent_index), state.accent_index != 0};
+    const Row row{y, out, theme, theme.accent(state.accent_index), state.accent_index != 0,
+                  state.battery_percent, state.battery_saver_active};
     switch (state.screen) {
     case Screen::terminal: {
         static constexpr Shell welcome{};
@@ -1957,6 +2000,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::powered_off: row.fill(0, 0, screen_width, screen_height, 0); break;
     case Screen::lock: lock_screen(row, state); break;
     case Screen::settings: settings_screen(row, state, false); break;
+    case Screen::battery_settings: battery_settings_screen(row, state); break;
     case Screen::system_info: settings_screen(row, state, true); break;
     case Screen::security_settings: security_screen(row, state, false); break;
     case Screen::change_key: security_screen(row, state, true); break;

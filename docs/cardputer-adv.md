@@ -152,3 +152,18 @@ the FAT rename sequence. Do not promise atomicity across power loss.
 Bench the adapter separately with interrupted writes, removed/reinserted cards,
 full media, existing destinations, media errors and reboot. Compare contents
 and directory integrity independently before considering enabling any writes.
+
+### Barra de estado y ahorro manual
+
+Los iconos de Wi‑Fi, Bluetooth y batería comparten la esquina derecha. En el
+simulador el nivel es de demostración. En la placa, cuando no hay un proveedor
+de porcentaje verificado, se muestra `?`: el voltaje de Diagnóstico no confirma
+ni el porcentaje ni que esté cargando. No se enciende ninguna radio solo para
+actualizar la barra.
+
+En **Ajustes → Batería**, **OK** o las flechas cambian el modo; **Fn+2** guarda y
+**Fn+`** vuelve sin aplicar el cambio pendiente. En modo manual el brillo no
+supera el 35% y la pantalla se apaga a los 30 s de inactividad. Un brillo
+preferido inferior sigue respetándose. No se altera el brillo guardado, se
+duerme la CPU ni se detiene Wi‑Fi. Al desactivar el ahorro vuelven los ajustes
+habituales. El color de ahorro toma el acento del sistema.

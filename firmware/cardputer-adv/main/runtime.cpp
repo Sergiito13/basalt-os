@@ -79,6 +79,8 @@ struct Controller {
 UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     UiState state{};
     state.settings_selection = flow.settings_selection();
+    state.battery_saver_active = flow.battery_saver_active();
+    state.battery_saver_pending = flow.battery_saver();
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
@@ -108,6 +110,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
     case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
+    case LockScreen::battery_settings: state.screen = Screen::battery_settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
     case LockScreen::lock: state.screen = Screen::lock; break;
     case LockScreen::menu: state.screen = Screen::menu; break;
@@ -234,7 +237,7 @@ void session(Access &gate) {
         if (media_changed) flow.viewer_media_changed();
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
-        idle.update(ms, flow.display_timeout(), flow.dim_before_off());
+        idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
         const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
             ESP_LOGW(tag, "Keyboard desynchronized");
@@ -253,7 +256,7 @@ void session(Access &gate) {
         state.app_clock_changed = app_clock_changed;
         if (state.screen == Screen::monitor)
             state.monitor_changed = flow.poll_monitor(xTaskGetTickCount() * portTICK_PERIOD_MS);
-        const int effective = idle.brightness(flow.brightness());
+        const int effective = idle.brightness(flow.effective_brightness());
         // Keep session polls alive, but do not transfer LCD pixels with the backlight off.
         const auto redraw = idle.off() ? Redraw::none :
             refresh.update(now * portTICK_PERIOD_MS, dirty || light == 0, state);

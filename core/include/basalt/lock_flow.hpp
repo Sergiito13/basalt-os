@@ -38,7 +38,7 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class LockScreen { lock, menu, settings, system_info, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -86,6 +86,20 @@ class LockFlow {
     bool poll_viewer() noexcept { return screen_ == LockScreen::viewer && viewer_.poll(); }
     void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
     int brightness() const noexcept { return system_.brightness; }
+    bool battery_saver() const noexcept { return battery_saver_; }
+    bool battery_saver_active() const noexcept {
+        return in_settings() ? settings_at_entry_.battery_saver : battery_saver_;
+    }
+    static constexpr int battery_saver_brightness = 35;
+    int effective_brightness() const noexcept {
+        return battery_saver_active() && brightness() > battery_saver_brightness
+            ? battery_saver_brightness : brightness();
+    }
+    DisplayTimeout effective_display_timeout() const noexcept {
+        if (!battery_saver_active()) return display_timeout_;
+        const auto limit = display_timeout_ms(display_timeout_);
+        return !limit || limit > 30000 ? DisplayTimeout::seconds30 : display_timeout_;
+    }
     DisplayTimeout display_timeout() const noexcept { return display_timeout_; }
     bool dim_before_off() const noexcept { return dim_before_off_; }
     KeyRepeatMode key_repeat_mode() const noexcept { return key_repeat_mode_; }
@@ -135,7 +149,7 @@ class LockFlow {
   private:
     void open_terminal() noexcept;
     void open_apps() noexcept;
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_, quick_lock_, app_order_, app_favorites_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_, quick_lock_, app_order_, app_favorites_, battery_saver_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
@@ -150,8 +164,10 @@ class LockFlow {
         app_favorites_ = values.app_favorites;
         auto_lock_ = values.auto_lock;
         quick_lock_ = values.quick_lock;
+        battery_saver_ = values.battery_saver;
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
+    bool battery_saver_ = false;
     bool dim_before_off_ = true;
     KeyRepeatMode key_repeat_mode_ = KeyRepeatMode::normal;
     std::array<char, 24> last_test_key_{};

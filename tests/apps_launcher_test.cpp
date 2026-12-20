@@ -278,7 +278,7 @@ bool exercise_order(const char *image) {
     CHECK(flow.apps().at(0).id == AppId::calculator && flow.apps().at(1).id == AppId::subnet);
 
     SettingsValues decoded{};
-    CHECK(store.record[4] == 9 && SettingsStore::decode(store.record, decoded) && decoded.quick_lock);
+    CHECK(store.record[4] == SettingsStore::version && SettingsStore::decode(store.record, decoded) && decoded.quick_lock);
     CHECK(decoded.app_favorites == (app_bit(AppId::calculator) | app_bit(AppId::subnet)));
     CHECK(decoded.brightness == old.brightness && decoded.keep_history == old.keep_history);
     auto damaged = store.record;

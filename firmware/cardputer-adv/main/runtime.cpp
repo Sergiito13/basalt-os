@@ -2,8 +2,8 @@
 #include "sdkconfig.h"
 #ifdef CONFIG_BASALT_MOCK_NETWORK
 #include "mock_network.hpp"
-#include "wifi_survey.hpp"
 #endif
+#include "wifi_survey.hpp"
 #include "local_store.hpp"
 #include <optional>
 #include "display.hpp"

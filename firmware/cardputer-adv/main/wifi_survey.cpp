@@ -132,7 +132,7 @@ private:
             bool owned;
             ~EventLoop() { if (owned) esp_event_loop_delete_default(); }
         } loop{event == ESP_OK};
-        auto init = WIFI_INIT_CONFIG_DEFAULT();
+        wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
         init.nvs_enable = 0;
         if (esp_wifi_init(&init) != ESP_OK) return false;
         struct Radio {

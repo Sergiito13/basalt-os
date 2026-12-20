@@ -22,7 +22,8 @@ bool strong_local_key(std::u16string_view value) noexcept {
 bool LockFlow::in_settings() const noexcept {
     return screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
-        screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key;
+        screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key ||
+        (screen_ == LockScreen::monitor && utility_return_ == LockScreen::system_info);
 }
 
 AutoLock LockFlow::effective_auto_lock() const noexcept {
@@ -43,7 +44,10 @@ bool LockFlow::poll_auto_lock() noexcept {
     if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off || now - last_input_ms_ < limit)
         return false;
     const bool settings = in_settings();
-    if (settings) apply_settings(settings_at_entry_);
+    if (settings) {
+        apply_settings(settings_at_entry_);
+        if (screen_ == LockScreen::monitor) monitor_.close();
+    }
     reset_key_change();
     shell_.cancel_ssh();
     input_.clear();
@@ -681,6 +685,12 @@ bool LockFlow::press(LockKey key) noexcept {
         return true;
     }
     if (screen_ == LockScreen::system_info) {
+        if (key == LockKey::enter) {
+            utility_return_ = LockScreen::system_info;
+            monitor_.open(monitor_source_);
+            screen_ = LockScreen::monitor;
+            return true;
+        }
         if (key != LockKey::escape) return false;
         screen_ = LockScreen::settings;
         return true;

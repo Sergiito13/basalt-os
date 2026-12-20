@@ -200,6 +200,12 @@ bool check_settings() {
     // Visiting Information must not discard the preview or save it.
     if (!flow.press(LockKey::down) || !flow.press(LockKey::enter) ||
         flow.screen() != LockScreen::system_info || flow.press(LockKey::commands) ||
+        !flow.press(LockKey::enter) || flow.screen() != LockScreen::monitor || !flow.monitor().active() ||
+        !flow.poll_monitor(0) || std::string_view(flow.monitor().value(1)) != "No disponible" ||
+        !flow.press(LockKey::right) || flow.monitor().page() != 1 ||
+        std::string_view(flow.monitor().value(1)) != "No disponible" ||
+        !flow.press(LockKey::escape) || flow.screen() != LockScreen::system_info ||
+        flow.monitor().active() || flow.poll_monitor(5000) ||
         !flow.press(LockKey::escape) || flow.settings_selection() != 2 ||
         flow.brightness() != 10 || flow.accent_index() != 1 || store.writes) return false;
     if (!flow.press(LockKey::escape) || flow.brightness() != 100 || flow.accent_index() != 0 ||

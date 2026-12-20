@@ -1490,6 +1490,8 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
             text(row, 111, y, values[i], row.theme.muted);
             if (i < 2) row.fill(12, y + 12, 216, 1, row.theme.border);
         }
+        description(row, 14, 105, "Memoria, microSD y bateria en vivo", row.theme.muted);
+        key_hint(row, 8, "OK", "Diagnostico", highlight, row.theme.text, 122);
     } else {
         const int accent_id = std::clamp(state.accent_index, 0, system_accent_count - 1);
         const int selected = std::clamp(state.settings_selection, 0, settings_row_count - 1);
@@ -1497,7 +1499,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         char color[22]{};
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
-        const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto",
+        const char *names[] = {"Brillo", "Color de acento", "Sistema", "Restaurar aspecto",
                                "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas", "Terminal", "Seguridad"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);

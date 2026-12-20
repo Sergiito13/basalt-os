@@ -92,3 +92,12 @@ como opción de Ajustes.
   justo antes de guardar con el mecanismo local existente; un error no
   cambia las preferencias ni desactiva el bloqueo. En Windows, F2 desde el
   menú principal abre Seguridad en vez de iniciar un cambio directo.
+
+## Sistema
+
+Desde **Ajustes → Sistema → OK Diagnóstico** se abre Caldera. Sus dos
+páginas muestran memoria disponible, versión, actividad, estado y espacio
+de la microSD, y las lecturas de batería que estén disponibles. No se
+estima el porcentaje si el dispositivo solo informa del voltaje. En Windows
+la RAM es del equipo anfitrión y la microSD es simulada. Volver regresa a
+Sistema sin cambiar el borrador de Ajustes.

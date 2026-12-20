@@ -112,6 +112,81 @@ bool check_security_settings() {
     return restarted.auto_lock() == AutoLock::minute1;
 }
 
+bool check_quick_lock() {
+    using namespace basalt;
+    using K = LockKey;
+    using S = LockScreen;
+    const std::u16string_view pin = u"Test-9";
+    FakeSettings settings;
+    SettingsValues base{};
+    base.unlock_destination = UnlockDestination::terminal;
+    settings.record = SettingsStore::encode(base);
+    settings.record[4] = 7; // v7 expects byte 15 to remain zero.
+    settings.present = true;
+    const auto enter = [](LockFlow &flow, std::u16string_view input) {
+        for (auto c : input) if (!flow.type(c)) return false;
+        return flow.press(K::enter);
+    };
+    const auto quick_row = [](LockFlow &flow) {
+        return flow.open_security_settings() && flow.press(K::up) && flow.security_selection() == 2;
+    };
+
+    LockFlow flow(verify, &pin);
+    flow.load_settings(settings);
+    if (!enter(flow, pin) || flow.quick_lock() || flow.press(K::quick_lock) ||
+        flow.screen() != S::terminal || !flow.press(K::escape) || !quick_row(flow) ||
+        !flow.press(K::right) || !flow.quick_lock() || flow.press(K::quick_lock) ||
+        !flow.press(K::escape) || !flow.press(K::escape) || flow.quick_lock() || settings.writes)
+        return false;
+    if (!quick_row(flow) || !flow.press(K::right)) return false;
+    settings.fail = true;
+    if (!flow.press(K::commands) || flow.settings_status() != SettingsStatus::failed ||
+        flow.press(K::quick_lock) || settings.record[4] != 7) return false;
+    settings.fail = false;
+    if (!flow.press(K::commands) || settings.record[4] != 8 || settings.record[15] != 1 ||
+        !flow.press(K::escape) || !flow.press(K::escape)) return false;
+
+    LockFlow restarted(verify, &pin);
+    restarted.load_settings(settings);
+    if (restarted.press(K::quick_lock) || !restarted.quick_lock() || !enter(restarted, pin) ||
+        restarted.screen() != S::terminal || !restarted.type(u'9') || !restarted.press(K::quick_lock) ||
+        restarted.screen() != S::lock || restarted.password_length() ||
+        restarted.press(K::quick_lock) || !restarted.press(K::enter) || !enter(restarted, u"wrong") ||
+        restarted.screen() != S::lock || !enter(restarted, pin) || restarted.screen() != S::terminal ||
+        std::string_view(restarted.shell().input()) != "9") return false;
+
+    // A quick lock returns to Apps, not the configured terminal landing screen.
+    if (!restarted.press(K::escape) || !restarted.press(K::down) || !restarted.press(K::down) ||
+        !restarted.press(K::enter) || restarted.screen() != S::apps ||
+        !restarted.press(K::quick_lock) || !enter(restarted, pin) || restarted.screen() != S::apps)
+        return false;
+    // Uncommitted disabling cannot disarm the shortcut; exit drops the draft.
+    if (!restarted.press(K::escape) || !quick_row(restarted) || !restarted.press(K::left) ||
+        restarted.quick_lock() || !restarted.press(K::quick_lock) || !enter(restarted, pin) ||
+        restarted.screen() != S::menu || !restarted.quick_lock()) return false;
+    // A quick lock cancels destructive confirmations and writes nothing.
+    const auto system = [](LockFlow &f) {
+        while (f.selection() != 3) if (!f.press(K::down)) return false;
+        if (!f.press(K::enter) || f.screen() != S::settings) return false;
+        while (f.settings_selection() != static_cast<int>(SettingsRow::information))
+            if (!f.press(K::down)) return false;
+        return f.press(K::enter) && f.screen() == S::system_info;
+    };
+    const int writes = settings.writes;
+    if (!system(restarted) || !restarted.press(K::commands) ||
+        restarted.reset_settings_notice() != ResetSettingsNotice::confirm ||
+        !restarted.press(K::quick_lock) ||
+        restarted.reset_settings_notice() != ResetSettingsNotice::none ||
+        !enter(restarted, pin) || !system(restarted) || settings.writes != writes ||
+        !restarted.press(K::commands) || !restarted.press(K::enter) ||
+        restarted.quick_lock() || restarted.press(K::quick_lock) ||
+        settings.record[15] != 0 || settings.writes != writes + 1) return false;
+    settings.record[15] = 2;
+    LockFlow damaged(verify, &pin);
+    damaged.load_settings(settings);
+    return !damaged.quick_lock() && enter(damaged, pin) && damaged.screen() == S::menu;
+}
+
 bool check_unlock_destination() {
     using namespace basalt;
     using K = LockKey;
@@ -175,7 +250,7 @@ bool check_unlock_destination() {
         !enter(apps, pin) || apps.screen() != S::terminal ||
         std::string_view(apps.shell().input()) != "x") return false;
 
-    if (store.writes != 2 || store.record[4] != 7) return false;
+    if (store.writes != 2 || store.record[4] != 8) return false;
     store.record[14] = 255;
     LockFlow damaged(verify, &pin);
     damaged.load_settings(store);
@@ -211,7 +286,7 @@ bool check_reading_font() {
     LockFlow reboot(verify, &pin);
     reboot.load_settings(store);
     if (reboot.reading_font() != ReadingFont::large || reboot.brightness() != 40 ||
-        reboot.accent_index() != 2 || store.record[4] != 7) return false;
+        reboot.accent_index() != 2 || store.record[4] != 8) return false;
     for (auto c : pin) if (!reboot.type(c)) return false;
     if (!reboot.press(K::enter) || !open_font(reboot) || !reboot.press(K::left) ||
         !reboot.press(K::commands)) return false;
@@ -576,7 +651,8 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_reset_settings() || !check_settings() || !check_terminal_settings() || !check_reading_font() || !check_unlock_destination() || !check_security_settings()) {
+    if (!check_flow() || !check_reset_settings() || !check_settings() || !check_terminal_settings() ||
+        !check_reading_font() || !check_unlock_destination() || !check_security_settings() || !check_quick_lock()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

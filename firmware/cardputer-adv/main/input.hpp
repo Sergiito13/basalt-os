@@ -17,10 +17,11 @@ class Keyboard {
     LockKey arrow{};
     KeyRepeat repeat_gate;
     bool waking = false;
+    bool idle_fn = false;
     bool down(int index) const { return (held >> index) & 1; }
 
   public:
-    void reset() { held = 0; repeat_gate.stop(); waking = false; }
+    void reset() { held = 0; repeat_gate.stop(); waking = idle_fn = false; }
 
     template<class Sink>
     bool repeat(std::uint32_t now, Sink &sink, KeyRepeatMode mode = KeyRepeatMode::normal) {
@@ -41,12 +42,31 @@ class Keyboard {
         if (!(raw & 128)) {
             if (held & mask) repeat_gate.stop();
             held &= ~mask;
+            if (i == 28 && idle_fn) {
+                idle_fn = false;
+                return idle && idle->activity(clock_ms);
+            }
             if (!held) waking = false;
             return false;
         }
         if (held & mask) return false;
         repeat_gate.stop();
         held |= mask;
+        constexpr auto fn = std::uint64_t{1} << 28;
+        const bool quick_chord = i == 9 && held == (mask | fn);
+        if (!waking && idle && idle->off()) {
+            // Hold the dark screen while Fn might be the start of a lock chord.
+            if (i == 28 && held == fn) {
+                idle_fn = true;
+                return false;
+            }
+            idle_fn = false;
+            if (quick_chord && sink.screen() != LockScreen::keyboard_test &&
+                sink.press(LockKey::quick_lock)) {
+                waking = true;
+                return true; // Lock without lighting the previous frame.
+            }
+        }
         const bool consumed = idle && idle->activity(clock_ms);
         waking |= consumed;
         if (waking) return consumed; // Swallow the entire wake chord until all keys are released.
@@ -88,6 +108,11 @@ class Keyboard {
             case 4: arrow = LockKey::output_older; break;
             case 5: arrow = LockKey::output_newer; break;
             case 6: return sink.press(editor ? LockKey::line_end : LockKey::output_latest);
+            case 9: {
+                const bool changed = quick_chord && sink.press(LockKey::quick_lock);
+                if (changed && sink.screen() == LockScreen::lock) waking = true;
+                return changed;
+            }
             case 13: return editing && sink.press(shift_edit ? LockKey::erase_word_right : LockKey::erase_word_left);
             case 18: return editing && sink.press(LockKey::history_search);
             case 39: arrow = shift_edit ? (editor ? LockKey::select_up : LockKey::line_home) : LockKey::up; break;

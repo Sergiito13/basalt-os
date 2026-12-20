@@ -48,6 +48,8 @@ como opción de Ajustes.
 - Apagar la pantalla no suspende ni bloquea el equipo. El teclado sigue activo;
   la primera pulsación despierta la pantalla sin escribir ni ejecutar nada.
   En el Cardputer se descarta la combinación completa hasta soltar las teclas.
+  Si el bloqueo rápido está habilitado, su atajo bloquea también con la
+  pantalla apagada y la mantiene apagada.
 - **Fn+2 Guardar** (F2 en Windows) conserva los dos valores. Salir sin guardar
   restaura lo anterior. Los registros v1 mantienen el brillo y el color tras
   actualizar, con apagado automático desactivado.
@@ -71,7 +73,7 @@ como opción de Ajustes.
 En **Ajustes → Al desbloquear**, elige **Menú principal** (por defecto),
 **Terminal** o **Apps** con izquierda/derecha. Guarda con Fn+2 (F2 en Windows);
 salir sin guardar conserva la opción anterior. Seguirás introduciendo el PIN.
-Si vuelves de un bloqueo automático por inactividad, retomas la pantalla
+Si vuelves de un bloqueo rápido o automático por inactividad, retomas la pantalla
 anterior para no perder lo que estabas haciendo.
 
 La entrada directa a Terminal respeta **Carpeta inicial**. En Terminal o Apps,
@@ -105,6 +107,12 @@ pulsa Volver para acceder al menú principal y a Ajustes.
   pulsación. Funciona incluso con la pantalla apagada. Pide la clave y restaura
   el trabajo que seguía abierto en RAM; cancela SSH y descarta borradores de
   Ajustes y del cambio de clave. No modifica la configuración de pantalla.
+- **Bloqueo rápido:** desactivado por defecto. Actívalo y guarda con Fn+2
+  (F2 en Windows). **Fn+9** en Cardputer ADV (**F9** en Windows) bloquea
+  desde el menú, Terminal, Editor y Apps; tras la misma clave retomas
+  el trabajo local sin guardar. Igual que el bloqueo automático, cierra
+  SSH y descarta borradores de Ajustes y del cambio de clave. En Prueba
+  de teclas, el atajo se muestra sin bloquear.
 - **Cambiar clave:** introduce la actual, escribe la nueva y repítela.
   Las tres entradas se muestran enmascaradas. La clave actual se verifica
   justo antes de guardar con el mecanismo local existente; un error no

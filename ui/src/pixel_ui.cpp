@@ -1678,12 +1678,13 @@ void security_screen(const Row &row, const UiState &state, bool changing) noexce
         return;
     }
     const char *labels[] = {"< Nunca >", "< 1 min >", "< 5 min >", "< 15 min >"};
-    const auto selected = std::clamp(state.security_selection, 0, 1);
+    const auto selected = std::clamp(state.security_selection, 0, 2);
     const auto timeout = std::clamp(static_cast<int>(state.auto_lock), 0, 3);
-    const char *names[] = {"Bloqueo automatico", "Cambiar clave"};
-    const char *values[] = {labels[timeout], state.can_change_key ? ">" : "No disponible"};
-    for (int i = 0; i < 2; ++i) {
-        const int y = 44 + i * 20;
+    const char *names[] = {"Bloqueo automático", "Cambiar clave", "Bloqueo rápido"};
+    const char *values[] = {labels[timeout], state.can_change_key ? ">" : "No disponible",
+                            state.quick_lock ? "< Sí >" : "< No >"};
+    for (int i = 0; i < 3; ++i) {
+        const int y = 41 + i * 16;
         if (i == selected) outline(row, {8, y, 232, y + 15}, row.highlight);
         text(row, 14, y + 4, names[i], row.theme.text);
         text(row, 145, y + 4, values[i], i == selected ? row.highlight : row.theme.muted);
@@ -1693,7 +1694,9 @@ void security_screen(const Row &row, const UiState &state, bool changing) noexce
          status == SettingsStatus::failed ? "No se pudo guardar" :
          status == SettingsStatus::saved ? "Ajustes guardados" :
          status == SettingsStatus::dirty ? "Cambios sin guardar" : "Independiente de apagar pantalla";
-    description(row, 13, 103, message, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
+    if (selected == 2) description(row, 13, 93,
+        state.physical_keyboard ? "Atajo: Fn+9" : "Atajo: F9", row.theme.text);
+    description(row, 13, 105, message, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", row.highlight, row.theme.text, 122);
     key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
     key_hint(row, 175, back, "Volver", row.highlight, row.theme.text, 122);

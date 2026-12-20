@@ -91,7 +91,7 @@ int main() {
     const struct { int key; LockKey action; } editor_chords[] = {
         {1, LockKey::help}, {2, LockKey::commands}, {3, LockKey::clear},
         {4, LockKey::output_older}, {5, LockKey::output_newer}, {6, LockKey::line_end},
-        {7, LockKey::line_home}, {13, LockKey::editor_delete}, {20, LockKey::editor_redo},
+        {7, LockKey::line_home}, {9, LockKey::quick_lock}, {13, LockKey::editor_delete}, {20, LockKey::editor_redo},
         {33, LockKey::editor_find}, {34, LockKey::editor_go}, {35, LockKey::editor_replace},
         {45, LockKey::editor_undo}, {46, LockKey::editor_cut}, {47, LockKey::editor_copy},
         {48, LockKey::editor_paste}, {50, LockKey::editor_next}, {55, LockKey::editor_mark}};
@@ -103,6 +103,20 @@ int main() {
         keyboard.apply(131, sink);
         CHECK(keyboard.apply(128 + raw_for(chord.key), sink) && sink.key == chord.action);
     }
+    const auto nine = raw_for(9);
+    keyboard.reset();
+    CHECK(keyboard.apply(128 + nine, sink) && sink.character == '9');
+    keyboard.reset();
+    keyboard.apply(131, sink);
+    CHECK(keyboard.apply(128 + nine, sink) && sink.key == LockKey::quick_lock);
+    CHECK(!keyboard.apply(128 + nine, sink) && !keyboard.repeat(400, sink));
+    keyboard.apply(nine, sink); // Release 9 before Fn.
+    keyboard.apply(3, sink);
+    CHECK(keyboard.apply(128 + nine, sink) && sink.character == '9');
+    keyboard.reset();
+    keyboard.apply(131, sink);
+    keyboard.apply(135, sink); // Extra Shift must not trigger the shortcut.
+    CHECK(!keyboard.apply(128 + nine, sink));
     const struct { int key; char16_t lower, upper; } accents[] = {
         {30, 0x00e1, 0x00c1}, {17, 0x00e9, 0x00c9}, {22, 0x00ed, 0x00cd},
         {23, 0x00f3, 0x00d3}, {21, 0x00fa, 0x00da}, {36, 0x00f1, 0x00d1},
@@ -262,6 +276,18 @@ int main() {
     for (unsigned raw : {3, 11, 57}) CHECK(!wake.apply(raw, wake_sink, 600700, &idle_screen, 600700));
     CHECK(wake.apply(134, wake_sink, 601000, &idle_screen, 601000) && wake_sink.character == u'q');
     CHECK(wake_sink.calls == 1);
+
+    // A quick-lock chord can be recognized in darkness without revealing old pixels.
+    wake.reset();
+    wake_sink = Sink{};
+    CHECK(idle_screen.update(631000, DisplayTimeout::seconds30, false) && idle_screen.off());
+    CHECK(!wake.apply(131, wake_sink, 631001, &idle_screen, 631001) && idle_screen.off());
+    CHECK(wake.apply(128 + nine, wake_sink, 631002, &idle_screen, 631002));
+    CHECK(wake_sink.calls == 1 && wake_sink.key == LockKey::quick_lock && idle_screen.off());
+    CHECK(!wake.apply(nine, wake_sink, 631010, &idle_screen, 631010));
+    CHECK(!wake.apply(3, wake_sink, 631011, &idle_screen, 631011) && idle_screen.off());
+    CHECK(!wake.apply(131, wake_sink, 631012, &idle_screen, 631012));
+    CHECK(wake.apply(3, wake_sink, 631013, &idle_screen, 631013) && !idle_screen.off());
 
     UiState state;
     Refresh frame;

@@ -43,7 +43,7 @@ enum class LockKey { backspace, enter, escape, left, right, up, down, help, comm
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
                      editor_cut, editor_paste, editor_undo, editor_redo, editor_find,
-                     editor_replace, editor_next, editor_go, editor_delete };
+                     editor_replace, editor_next, editor_go, editor_delete, quick_lock };
 
 class LockFlow {
   public:
@@ -97,6 +97,7 @@ class LockFlow {
     bool keep_history() const noexcept { return keep_history_; }
     HistoryNotice history_notice() const noexcept { return history_notice_; }
     AutoLock auto_lock() const noexcept { return auto_lock_; }
+    bool quick_lock() const noexcept { return quick_lock_; }
     bool poll_auto_lock() noexcept;
     int security_selection() const noexcept { return security_selection_; }
     bool can_change_key() const noexcept { return change_key_ != nullptr; }
@@ -133,7 +134,7 @@ class LockFlow {
   private:
     void open_terminal() noexcept;
     void open_apps() noexcept;
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_, quick_lock_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
@@ -145,6 +146,7 @@ class LockFlow {
         reading_font_ = values.reading_font;
         unlock_destination_ = values.unlock_destination;
         auto_lock_ = values.auto_lock;
+        quick_lock_ = values.quick_lock;
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
     bool dim_before_off_ = true;
@@ -160,12 +162,14 @@ class LockFlow {
     HistoryNotice history_notice_ = HistoryNotice::none;
     bool note_activity() noexcept;
     bool in_settings() const noexcept;
+    bool lock_and_resume() noexcept;
     AutoLock effective_auto_lock() const noexcept;
     LockInput &key_change_input() noexcept;
     void reset_key_change() noexcept;
+    bool quick_lock_ = false;
     AutoLock auto_lock_ = AutoLock::never;
     std::uint64_t last_input_ms_ = 0;
-    bool input_clock_started_ = false, auto_locked_ = false;
+    bool input_clock_started_ = false, resume_after_unlock_ = false;
     LockScreen unlock_return_ = LockScreen::menu;
     int security_selection_ = 0;
     SecurityNotice security_notice_ = SecurityNotice::none;

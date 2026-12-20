@@ -53,6 +53,7 @@ enum class SettingsRow { brightness, accent, information, restore, timeout, dim,
 inline constexpr int settings_row_count = static_cast<int>(SettingsRow::count);
 
 enum class SettingsStatus { current, dirty, saved, failed };
+enum class ResetSettingsNotice : std::uint8_t { none, confirm, restored, failed };
 
 class SettingsStore {
   public:

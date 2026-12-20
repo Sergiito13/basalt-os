@@ -28,6 +28,31 @@ bool bounded_change(UiState before, UiState after, lock_layout::Bounds bounds,
     return changed && (!extra.right || secondary);
 }
 
+
+bool check_reset_settings_layout() {
+    UiState system{};
+    system.screen = Screen::system_info;
+    auto confirm = system;
+    auto restored = system;
+    auto failed = system;
+    confirm.reset_settings_notice = ResetSettingsNotice::confirm;
+    restored.reset_settings_notice = ResetSettingsNotice::restored;
+    failed.reset_settings_notice = ResetSettingsNotice::failed;
+    for (bool physical : {false, true}) {
+        system.physical_keyboard = confirm.physical_keyboard =
+            restored.physical_keyboard = failed.physical_keyboard = physical;
+        for (int accent = 0; accent < system_accent_count; ++accent) {
+            system.accent_index = confirm.accent_index = restored.accent_index = failed.accent_index = accent;
+            if (!bounded_change(system, confirm, {0, 46, screen_width, 111},
+                                                     {0, 122, screen_width, 132}) ||
+                !bounded_change(system, restored, {14, 105, 227, 110}) ||
+                !bounded_change(restored, failed, {14, 105, 227, 110}))
+                return false;
+        }
+    }
+    return true;
+}
+
 bool check_terminal_reading_font() {
     Shell terminal;
     UiState compact{};
@@ -387,7 +412,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

@@ -77,6 +77,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.last_test_key = flow.last_test_key();
     state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
+    state.reset_settings_notice = flow.reset_settings_notice();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
     case LockScreen::security_settings: state.screen = Screen::security_settings; break;

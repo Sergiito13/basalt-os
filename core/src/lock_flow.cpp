@@ -191,17 +191,22 @@ SettingsStatus LockFlow::settings_status() const noexcept {
     return settings_saved_ ? SettingsStatus::saved : SettingsStatus::current;
 }
 
-bool LockFlow::save_settings() noexcept {
-    const auto pending = settings_values();
+bool LockFlow::persist_settings(SettingsValues pending) noexcept {
     if (!settings_store_ || !pending.valid() ||
         ((!settings_on_disk_known_ || !(pending == settings_on_disk_)) &&
          !settings_store_->write(SettingsStore::encode(pending)))) {
         settings_failed_ = true;
-        return true;
+        return false;
     }
     settings_on_disk_ = settings_at_entry_ = pending;
     settings_on_disk_known_ = settings_saved_ = true;
     settings_failed_ = false;
+    return true;
+}
+
+bool LockFlow::save_settings() noexcept {
+    // Even on I/O failure, the key was handled and the notice must be drawn.
+    persist_settings(settings_values());
     return true;
 }
 
@@ -719,6 +724,25 @@ bool LockFlow::press(LockKey key) noexcept {
         return true;
     }
     if (screen_ == LockScreen::system_info) {
+        if (reset_settings_notice_ == ResetSettingsNotice::confirm) {
+            if (key == LockKey::escape) {
+                reset_settings_notice_ = ResetSettingsNotice::none;
+                return true;
+            }
+            if (key != LockKey::enter) return false;
+            const SettingsValues defaults{};
+            if (!persist_settings(defaults)) {
+                reset_settings_notice_ = ResetSettingsNotice::failed;
+                return true;
+            }
+            apply_settings(defaults);
+            reset_settings_notice_ = ResetSettingsNotice::restored;
+            return true;
+        }
+        if (key == LockKey::commands) {
+            reset_settings_notice_ = ResetSettingsNotice::confirm;
+            return true;
+        }
         if (key == LockKey::enter) {
             utility_return_ = LockScreen::system_info;
             monitor_.open(monitor_source_);
@@ -793,11 +817,18 @@ bool LockFlow::press(LockKey key) noexcept {
                 return true;
             }
             if (row == SettingsRow::information) {
+                reset_settings_notice_ = ResetSettingsNotice::none;
                 screen_ = LockScreen::system_info;
                 return true;
             }
-            if (row == SettingsRow::restore && !(settings_values() == SettingsValues{})) {
-                apply_settings(SettingsValues{});
+            if (row == SettingsRow::restore) {
+                // The old appearance shortcut is a preview, not a system reset.
+                auto values = settings_values();
+                const SettingsValues defaults{};
+                if (values.brightness == defaults.brightness && values.accent == defaults.accent) return false;
+                values.brightness = defaults.brightness;
+                values.accent = defaults.accent;
+                apply_settings(values);
                 settings_saved_ = settings_failed_ = false;
                 return true;
             }

@@ -373,6 +373,7 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness ||
             painted_state_->accent_index != state.accent_index ||
+            (state.screen == Screen::system_info && painted_state_->reset_settings_notice != state.reset_settings_notice) ||
             (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
                 painted_state_->settings_status != state.settings_status ||
                 painted_state_->settings_brightness != state.settings_brightness ||

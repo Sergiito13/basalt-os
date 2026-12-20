@@ -123,6 +123,9 @@ private:
     bool scan() noexcept {
         // Credentials are never loaded or written. No connect API, IP stack or
         // transmit/probe path is used by this provider.
+        // Do not reconfigure a radio already owned by another feature.
+        wifi_mode_t existing{};
+        if (esp_wifi_get_mode(&existing) == ESP_OK) return false;
         const auto event = esp_event_loop_create_default();
         if (event != ESP_OK && event != ESP_ERR_INVALID_STATE) return false;
         struct EventLoop {

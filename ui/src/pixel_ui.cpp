@@ -1564,14 +1564,15 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
         int peak = 1;
         for (int ch = 1; ch <= 13; ++ch) peak = std::max(peak, wifi->overlap(ch));
         row.fill(13, 73, 213, 1, edge);
+        static constexpr const char *numbers[] = {"1", "2", "3", "4", "5", "6", "7",
+                                                   "8", "9", "10", "11", "12", "13"};
         for (int ch = 1; ch <= 13; ++ch) {
             const int x = 17 + (ch - 1) * 16;
             const auto ink = ch == wifi->channel() ? accent : aqua;
             const int height = wifi->overlap(ch) * 23 / peak;
             if (height) row.fill(x - 3, 73 - height, 7, height, ink);
-            char number[4]{};
-            std::snprintf(number, sizeof number, "%d", ch);
-            text(row, x - (ch < 10 ? 2 : 5), 75, number, ch == wifi->channel() ? accent : muted);
+            text(row, x - (ch < 10 ? 2 : 5), 75, numbers[ch - 1],
+                 ch == wifi->channel() ? accent : muted);
         }
         char channel[24]{}, busy[12]{};
         std::snprintf(channel, sizeof channel, "Ocupacion: canal %d", wifi->channel());

@@ -175,3 +175,7 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_apps_launcher_test PRIVATE basalt_pixel_ui)
     add_test(NAME apps.launcher COMMAND basalt_apps_launcher_test)
 endif()
+
+add_executable(basalt_ipv4_subnet_test ipv4_subnet_test.cpp)
+target_link_libraries(basalt_ipv4_subnet_test PRIVATE basalt_core)
+add_test(NAME apps.ipv4_subnet COMMAND basalt_ipv4_subnet_test)

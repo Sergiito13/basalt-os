@@ -80,7 +80,6 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     case LockScreen::menu: state.screen = Screen::menu; break;
     case LockScreen::apps: state.screen = Screen::apps; break;
     case LockScreen::app_tool: state.screen = Screen::app_tool; break;
-    case LockScreen::app_install: state.screen = Screen::app_install; break;
     case LockScreen::unavailable: state.screen = Screen::unavailable; break;
     case LockScreen::terminal: state.screen = Screen::terminal; break;
     case LockScreen::files: state.screen = Screen::files; break;

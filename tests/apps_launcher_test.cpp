@@ -79,11 +79,8 @@ bool exercise(const char *image) {
 
     device::Keyboard keyboard;
     keyboard.apply(raw_for(28, true), flow);
-    CHECK(keyboard.apply(raw_for(2, true), flow) && flow.screen() == LockScreen::app_install);
-    CHECK(!flow.press(LockKey::enter));
+    CHECK(!keyboard.apply(raw_for(2, true), flow) && flow.screen() == LockScreen::apps);
     keyboard.apply(raw_for(2, false), flow);
-    CHECK(keyboard.apply(raw_for(0, true), flow) && flow.screen() == LockScreen::apps);
-    keyboard.apply(raw_for(0, false), flow);
     keyboard.apply(raw_for(28, false), flow);
     CHECK(flow.apps().selection() == 1);
 
@@ -128,8 +125,9 @@ bool exercise(const char *image) {
     CHECK(flow.press(LockKey::escape) && flow.press(LockKey::right));
     CHECK(flow.press(LockKey::enter) && flow.screen() == LockScreen::monitor);
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::apps);
-    CHECK(flow.press(LockKey::down) && flow.apps().selection() == 4 && flow.apps().first_row() == 1);
-    CHECK(!flow.press(LockKey::right) && !flow.press(LockKey::down));
+    CHECK(flow.press(LockKey::down) && flow.apps().selection() == 5 && flow.apps().first_row() == 1);
+    CHECK(!flow.press(LockKey::down));
+    CHECK(flow.press(LockKey::left) && flow.apps().selection() == 4);
     CHECK(render(state, 35)[232] != accent && render(state, 105)[232] == accent);
     if (image) {
         const std::string path = std::string(image) + ".scroll.bmp";
@@ -137,6 +135,47 @@ bool exercise(const char *image) {
     }
     CHECK(flow.press(LockKey::enter) && flow.screen() == LockScreen::net_diag);
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::apps && flow.apps().selection() == 4);
+    CHECK(flow.press(LockKey::right) && flow.apps().selection() == 5 && flow.apps().first_row() == 1);
+    CHECK(flow.apps().selected() == AppId::subnet && render(state, 75)[120] == accent);
+    if (image) {
+        const auto path = std::string(image) + ".subnet-card.bmp";
+        CHECK(write_bitmap(path.c_str(), state));
+    }
+    const auto tap = [&](int position) {
+        const bool changed = keyboard.apply(raw_for(position, true), flow);
+        keyboard.apply(raw_for(position, false), flow);
+        return changed;
+    };
+    CHECK(tap(41) && flow.screen() == LockScreen::app_tool);
+    CHECK(flow.apps().input()[0] == 0 && !flow.apps().subnet() && !flow.apps().result_error());
+    auto tool = state;
+    tool.screen = Screen::app_tool;
+    const auto initial = render(tool, 96);
+    CHECK(!tap(41) && !flow.apps().result_error());
+    CHECK(render(tool, 67 + 2) != render(tool, 65)); // small example is drawn
+    if (image) {
+        const auto path = std::string(image) + ".subnet-empty.bmp";
+        CHECK(write_bitmap(path.c_str(), tool));
+    }
+    for (const char digit : std::string_view("192.168.10.37/27")) {
+        const int pos = digit == '.' ? 53 : digit == '/' ? 54 : digit == '0' ? 10 : digit - '0';
+        CHECK(tap(pos));
+    }
+    CHECK(std::string_view(flow.apps().input()) == "192.168.10.37/27");
+    CHECK(tap(41) && flow.apps().subnet() && flow.apps().subnet()->address_count == 30);
+    CHECK(render(tool, 96) != initial);
+    if (image) {
+        const auto path = std::string(image) + ".subnet-result.bmp";
+        CHECK(write_bitmap(path.c_str(), tool));
+    }
+    CHECK(tap(7) && !flow.apps().subnet()); // typing invalidates the displayed result immediately
+    CHECK(tap(41) && flow.apps().result_error() && !flow.apps().subnet());
+    keyboard.apply(raw_for(28, true), flow);
+    CHECK(tap(2) && flow.apps().input()[0] == 0 && !flow.apps().result_error());
+    CHECK(tap(0) && flow.screen() == LockScreen::apps && flow.apps().selection() == 5);
+    keyboard.apply(raw_for(28, false), flow);
+    CHECK(tap(41) && !flow.apps().subnet() && flow.apps().input()[0] == 0);
+    CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::apps);
     CHECK(flow.press(LockKey::escape) && flow.screen() == LockScreen::menu && flow.selection() == 2);
     CHECK(flow.press(LockKey::enter) && flow.apps().selection() == 0 && flow.apps().first_row() == 0);
     flow.power_off();

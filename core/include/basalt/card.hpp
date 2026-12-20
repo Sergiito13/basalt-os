@@ -51,6 +51,7 @@ class Card {
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
     Error append_note(std::string_view text) const noexcept;
+    bool mounted() const noexcept { return available(); }
     bool writable_editor() const noexcept { return provider_ && provider_->writable_editor(); }
     Error replace_text(const Path &, std::string_view) const noexcept;
     Error empty_directory(const Path &cwd, std::string_view input, Path &result) const noexcept;

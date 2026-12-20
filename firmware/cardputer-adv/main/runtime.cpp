@@ -1,3 +1,4 @@
+#include "settings_nvs.hpp"
 #include "input.hpp"
 #include "sdkconfig.h"
 #ifdef CONFIG_BASALT_MOCK_NETWORK
@@ -76,7 +77,12 @@ struct Controller {
 
 UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     UiState state{};
+    state.settings_selection = flow.settings_selection();
+    state.settings_status = flow.settings_status();
+    state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::settings: state.screen = Screen::settings; break;
+    case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
     case LockScreen::lock: state.screen = Screen::lock; break;
     case LockScreen::menu: state.screen = Screen::menu; break;
     case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; break;
@@ -108,6 +114,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.editor = &flow.editor();
     state.viewer = &flow.viewer();
     state.appearance = &flow.appearance();
+    if (state.screen == Screen::settings) state.settings_brightness = flow.brightness();
     state.monitor = &flow.monitor();
     state.apps = &flow.apps();
     state.wifi = flow.wifi();
@@ -128,6 +135,8 @@ void session(Access &gate) {
     network = &example;
 #endif
     auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network);
+    static NvsSettingsStore settings;
+    flow.load_settings(settings);
     static WifiInspector inspector;
     flow.set_wifi_inspector(inspector, board_wifi_survey());
 #ifdef CONFIG_BASALT_BATTERY_MV
@@ -207,6 +216,7 @@ void session(Access &gate) {
         waiting = gate.waiting();
         auto state = snapshot(flow, refresh.cursor, gate.notice());
         state.welcome_sd_mounted = sd.mounted();
+        state.settings_sd_available = state.welcome_sd_mounted;
         state.app_clock_changed = app_clock_changed;
         if (state.screen == Screen::monitor)
             state.monitor_changed = flow.poll_monitor(xTaskGetTickCount() * portTICK_PERIOD_MS);

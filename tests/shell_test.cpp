@@ -80,6 +80,33 @@ int main() {
     }
     for (int eye : {8, 14}) CHECK(glyph(peren, 33, eye, 23) == Mask({14,17,17,17,17,17,14}));
     CHECK(glyph(peren, 33, 25, 87) == glyph(state, 6, 14, 43));
+    constexpr std::array<std::uint16_t, 5> volcanic_inks{
+        welcome_ink, rgb565(199, 108, 41), rgb565(255, 175, 85),
+        rgb565(186, 85, 28), rgb565(96, 66, 34),
+    };
+    for (int i = 1; i < system_accent_count; ++i) {
+        auto themed = mounted;
+        themed.accent_index = i;
+        const auto accent = basalt_dark.accent(i);
+        CHECK(row(themed, 25)[219] == accent); // O of the orange OS suffix.
+        CHECK(row(themed, 43)[6 + 13 * 6 + 4] == accent); // Teide outline.
+        CHECK(row(themed, top)[44] == accent && row(themed, 122)[10] == accent);
+        unsigned changed = 0;
+        for (int y = 0; y <= 105; ++y) {
+            const auto base = row(mounted, y), accented = row(themed, y);
+            for (int x = 0; x < screen_width; ++x) {
+                const bool volcanic = std::find(volcanic_inks.begin(), volcanic_inks.end(),
+                                                base[x]) != volcanic_inks.end();
+                // Clouds, stars, BASALT, system information and backdrop remain identical.
+                CHECK((base[x] != accented[x]) == volcanic);
+                if (volcanic) {
+                    CHECK(accented[x] != 0);
+                    ++changed;
+                }
+            }
+        }
+        CHECK(changed > 250);
+    }
     const Shell welcome = shell;
     auto before = state;
     before.terminal = &welcome;
@@ -303,7 +330,7 @@ int main() {
     CHECK(run(u"exit") && flow.screen() == LockScreen::menu && flow.selection() == menu.selection);
     for (int i = 1; i < 8; ++i) {
         CHECK(flow.press(LockKey::down) && flow.press(LockKey::enter));
-        CHECK(flow.screen() == (i == 1 ? LockScreen::files : i == 2 ? LockScreen::apps : LockScreen::unavailable));
+        CHECK(flow.screen() == (i == 1 ? LockScreen::files : i == 2 ? LockScreen::apps : i == 3 ? LockScreen::settings : LockScreen::unavailable));
         CHECK(flow.press(LockKey::escape));
         CHECK(flow.selection() == i);
     }

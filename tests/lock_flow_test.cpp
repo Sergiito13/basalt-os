@@ -8,6 +8,97 @@ bool verify(const void *context, std::u16string_view input) noexcept {
     return input == *static_cast<const std::u16string_view *>(context);
 }
 
+class FakeSettings final : public basalt::SettingsStore {
+  public:
+    Record record{};
+    bool present = false, fail = false;
+    int writes = 0;
+    bool read(Record &out) noexcept override {
+        if (!present) return false;
+        out = record;
+        return true;
+    }
+    bool write(const Record &next) noexcept override {
+        ++writes;
+        if (fail) return false;
+        record = next;
+        present = true;
+        return true;
+    }
+};
+
+bool check_settings() {
+    using namespace basalt;
+    const std::u16string_view password = u"test";
+    FakeSettings store;
+    const auto login = [&](LockFlow &f) {
+        for (auto c : password) f.type(c);
+        return f.press(LockKey::enter) && f.screen() == LockScreen::menu;
+    };
+    const auto open = [&](LockFlow &f) {
+        for (int i = 0; i < 8 && f.selection() != 3; ++i) f.press(LockKey::down);
+        return f.selection() == 3 && f.press(LockKey::enter) && f.screen() == LockScreen::settings;
+    };
+    LockFlow flow(verify, &password, Card{false});
+    flow.load_settings(store);
+    if (!login(flow) || !open(flow) || flow.files().available() ||
+        flow.settings_selection() != 0 || flow.type(u'x') || flow.press(LockKey::right)) return false;
+    for (int i = 0; i < 9; ++i)
+        if (!flow.press(LockKey::left) || flow.brightness() != 90 - i * 10) return false;
+    if (flow.press(LockKey::left) || !flow.press(LockKey::down) || !flow.press(LockKey::left) ||
+        flow.accent_index() != 3 || !flow.press(LockKey::right) || flow.accent_index() != 0 ||
+        !flow.press(LockKey::right) || flow.accent_index() != 1 ||
+        flow.appearance().theme != Theme::basalto || flow.settings_status() != SettingsStatus::dirty) return false;
+
+    // Visiting Information must not discard the preview or save it.
+    if (!flow.press(LockKey::down) || !flow.press(LockKey::enter) ||
+        flow.screen() != LockScreen::system_info || flow.press(LockKey::commands) ||
+        !flow.press(LockKey::escape) || flow.settings_selection() != 2 ||
+        flow.brightness() != 10 || flow.accent_index() != 1 || store.writes) return false;
+    if (!flow.press(LockKey::escape) || flow.brightness() != 100 || flow.accent_index() != 0 ||
+        store.writes || !open(flow)) return false;
+
+    // Save as a single transaction. Repeating Save does not rewrite it.
+    if (!flow.press(LockKey::left) || !flow.press(LockKey::down) || !flow.press(LockKey::left) ||
+        !flow.press(LockKey::commands) || flow.settings_status() != SettingsStatus::saved ||
+        !flow.press(LockKey::commands) || store.writes != 1) return false;
+    if (!flow.press(LockKey::left) || flow.accent_index() != 2 ||
+        !flow.press(LockKey::escape) || flow.accent_index() != 3 || flow.brightness() != 90) return false;
+
+    LockFlow rebooted(verify, &password, Card{false});
+    rebooted.load_settings(store);
+    if (rebooted.screen() != LockScreen::lock || rebooted.accent_index() != 3 ||
+        rebooted.brightness() != 90 || !login(rebooted) || !open(rebooted)) return false;
+
+    // An I/O failure leaves the unsaved preview visible, then Esc rolls it back.
+    store.fail = true;
+    if (!rebooted.press(LockKey::up) || rebooted.settings_selection() != 3 ||
+        !rebooted.press(LockKey::enter) || rebooted.brightness() != 100 ||
+        rebooted.accent_index() != 0 || !rebooted.press(LockKey::commands) ||
+        rebooted.settings_status() != SettingsStatus::failed ||
+        !rebooted.press(LockKey::escape) || rebooted.brightness() != 90 ||
+        rebooted.accent_index() != 3 || store.writes != 2) return false;
+    LockFlow recovered(verify, &password);
+    recovered.load_settings(store);
+    if (recovered.brightness() != 90 || recovered.accent_index() != 3) return false;
+
+    store.fail = false;
+    if (!open(rebooted) || !rebooted.press(LockKey::up) ||
+        !rebooted.press(LockKey::enter) || !rebooted.press(LockKey::commands)) return false;
+    recovered.load_settings(store);
+    if (recovered.brightness() != 100 || recovered.accent_index() != 0 || store.writes != 3) return false;
+
+    for (int invalid : {4, 5, 6, 8}) {
+        store.record = SettingsStore::encode({40, 2});
+        store.record[invalid] = 255;
+        LockFlow corrupt(verify, &password);
+        corrupt.load_settings(store);
+        if (corrupt.brightness() != 100 || corrupt.accent_index() != 0 ||
+            !login(corrupt) || store.writes != 3) return false;
+    }
+    return true;
+}
+
 bool check_flow() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -61,7 +152,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow()) {
+    if (!check_flow() || !check_settings()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

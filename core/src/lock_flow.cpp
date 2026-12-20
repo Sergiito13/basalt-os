@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "basalt/lock_flow.hpp"
 #include "basalt/system_identity.hpp"
 
@@ -60,7 +61,39 @@ bool LockFlow::type(char16_t character) noexcept {
     return true;
 }
 
+void LockFlow::load_settings(SettingsStore &store) noexcept {
+    settings_store_ = &store;
+    SettingsStore::Record record{};
+    SettingsValues values{};
+    settings_on_disk_known_ = store.read(record) && SettingsStore::decode(record, values);
+    if (settings_on_disk_known_) settings_on_disk_ = values;
+    // Incomplete, unknown or invalid records never prevent the lock screen.
+    apply_settings(settings_on_disk_known_ ? values : SettingsValues{});
+}
+
+SettingsStatus LockFlow::settings_status() const noexcept {
+    if (settings_failed_) return SettingsStatus::failed;
+    if (!(settings_values() == settings_at_entry_)) return SettingsStatus::dirty;
+    return settings_saved_ ? SettingsStatus::saved : SettingsStatus::current;
+}
+
+bool LockFlow::save_settings() noexcept {
+    const auto pending = settings_values();
+    if (!settings_store_ || !pending.valid() ||
+        ((!settings_on_disk_known_ || !(pending == settings_on_disk_)) &&
+         !settings_store_->write(SettingsStore::encode(pending)))) {
+        settings_failed_ = true;
+        return true;
+    }
+    settings_on_disk_ = settings_at_entry_ = pending;
+    settings_on_disk_known_ = settings_saved_ = true;
+    settings_failed_ = false;
+    return true;
+}
+
 void LockFlow::power_off() noexcept {
+    if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info)
+        apply_settings(settings_at_entry_);
     input_.clear();
     shell_.reset();
     files_.close();
@@ -401,6 +434,54 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::menu;
         return true;
     }
+    if (screen_ == LockScreen::system_info) {
+        if (key != LockKey::escape) return false;
+        screen_ = LockScreen::settings;
+        return true;
+    }
+    if (screen_ == LockScreen::settings) {
+        switch (key) {
+        case LockKey::escape:
+            apply_settings(settings_at_entry_);
+            screen_ = LockScreen::menu;
+            return true;
+        case LockKey::up:
+        case LockKey::down:
+            settings_selection_ = (settings_selection_ + (key == LockKey::down ? 1 : 3)) % 4;
+            return true;
+        case LockKey::left:
+        case LockKey::right: {
+            const int direction = key == LockKey::right ? 1 : -1;
+            if (settings_selection_ == 0) {
+                const int next = std::clamp(system_.brightness + direction * 10, 10, 100);
+                if (next == system_.brightness) return false;
+                system_.brightness = next;
+                settings_saved_ = settings_failed_ = false;
+                return true;
+            }
+            if (settings_selection_ == 1) {
+                accent_index_ = (accent_index_ + direction + system_accent_count) % system_accent_count;
+                settings_saved_ = settings_failed_ = false;
+                return true;
+            }
+            return false;
+        }
+        case LockKey::commands: return save_settings();
+        case LockKey::enter:
+            if (settings_selection_ == 2) {
+                screen_ = LockScreen::system_info;
+                return true;
+            }
+            if (settings_selection_ == 3 && (system_.brightness != 100 || accent_index_ != 0)) {
+                system_.brightness = 100;
+                accent_index_ = 0;
+                settings_saved_ = settings_failed_ = false;
+                return true;
+            }
+            return false;
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::unavailable) {
         if (key != LockKey::escape) {
             return false;
@@ -421,6 +502,11 @@ bool LockFlow::press(LockKey key) noexcept {
         } else if (selection_ == 2) {
             apps_.reset();
             screen_ = LockScreen::apps;
+        } else if (selection_ == 3) {
+            settings_selection_ = 0;
+            settings_at_entry_ = settings_values();
+            settings_saved_ = settings_failed_ = false;
+            screen_ = LockScreen::settings;
         } else {
             screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
         }

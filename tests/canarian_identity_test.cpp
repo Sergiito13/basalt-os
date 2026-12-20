@@ -107,7 +107,7 @@ int main() {
         CHECK(run(u"tajinaste arte peren") &&
               contains(preview::ui_state(flow),33,167,20,76,art));
         CHECK(run(u"tajinaste arte teide") &&
-              contains(preview::ui_state(flow),0,146,40,58,art));
+              contains(preview::ui_state(flow),0,146,40,58,welcome_ink));
     }
     CHECK(run(u"tajinaste aliseo") && run(u"tajinaste color texto ceniza") &&
           run(u"tajinaste color error teide") && run(u"tajinaste arte peren"));

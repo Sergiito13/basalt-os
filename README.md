@@ -187,3 +187,7 @@ una métrica sin fuente fiable se muestra como «No disponible».
 Basalto sigue de fábrica. Usa `alias nombre comando` para atajos de
 lectura o `set nombre valor` y `echo $nombre` para texto literal.
 [Controles y persistencia](docs/shell-v2-roadmap.md#fase-7-identidad-canaria-y-personalización).
+
+## Ajustes
+
+Consulta los [controles de Ajustes](docs/settings.md): brillo, acento e información del equipo.

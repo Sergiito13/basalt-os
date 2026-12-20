@@ -90,6 +90,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.can_change_key = flow.can_change_key();
     state.terminal_start = flow.terminal_start();
     state.reading_font = flow.reading_font();
+    state.unlock_destination = flow.unlock_destination();
     state.history_notice = flow.history_notice();
     state.terminal_settings_selection = flow.terminal_settings_selection();
     state.keep_history = flow.keep_history();

@@ -66,6 +66,26 @@ bool check_terminal_reading_font() {
     return true;
 }
 
+bool check_unlock_destination_layout() {
+    UiState menu{};
+    menu.screen = Screen::settings;
+    menu.settings_selection = static_cast<int>(SettingsRow::unlock_destination);
+    const lock_layout::Bounds value{118, 98, 231, 105};
+    for (bool physical : {false, true}) {
+        menu.physical_keyboard = physical;
+        for (int accent = 0; accent < system_accent_count; ++accent) {
+            menu.accent_index = accent;
+            auto terminal = menu;
+            terminal.unlock_destination = UnlockDestination::terminal;
+            auto apps = menu;
+            apps.unlock_destination = UnlockDestination::apps;
+            if (!bounded_change(menu, terminal, value) || !bounded_change(terminal, apps, value))
+                return false;
+        }
+    }
+    return true;
+}
+
 bool check_settings_palette() {
     UiState menu{};
     menu.screen = Screen::menu;
@@ -367,7 +387,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

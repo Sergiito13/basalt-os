@@ -65,6 +65,17 @@ como opción de Ajustes.
   desde la pantalla de prueba. Los registros v1 y v2 conservan sus ajustes y
   usan repetición Normal al actualizar.
 
+## Al desbloquear
+
+En **Ajustes → Al desbloquear**, elige **Menú principal** (por defecto),
+**Terminal** o **Apps** con izquierda/derecha. Guarda con Fn+2 (F2 en Windows);
+salir sin guardar conserva la opción anterior. Seguirás introduciendo el PIN.
+Si vuelves de un bloqueo automático por inactividad, retomas la pantalla
+anterior para no perder lo que estabas haciendo.
+
+La entrada directa a Terminal respeta **Carpeta inicial**. En Terminal o Apps,
+pulsa Volver para acceder al menú principal y a Ajustes.
+
 ## Terminal
 
 - **Carpeta inicial**: Inicio (`/`), microSD (`/sd`) o Última. Si la ruta no

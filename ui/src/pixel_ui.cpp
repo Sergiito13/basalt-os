@@ -1509,7 +1509,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
                 std::snprintf(rssi, sizeof rssi, "%d dBm", ap.rssi);
                 std::snprintf(info, sizeof info, "%s  C%d", ap.security, ap.channel);
                 text(row, 15, y + 3, label, white);
-                description(row, 15, y + 13, info, muted);
+                text(row, 15, y + 12, info, muted);
                 text(row, 174, y + 7, rssi, selected ? aqua : white);
             }
             if (scan.count > WifiInspector::visible) {
@@ -1540,8 +1540,8 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
             const int y = position(value);
             char scale[8]{};
             std::snprintf(scale, sizeof scale, "%d", value);
-            description(row, 13, y - 3, scale, muted);
-            row.fill(36, y, 190, 1, edge);
+            text(row, 11, y - 3, scale, muted);
+            row.fill(38, y, 188, 1, edge);
         }
         for (int i = 0; i < wifi->reading_count(); ++i) {
             const int reading = wifi->reading(i);
@@ -1571,7 +1571,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
             if (height) row.fill(x - 3, 73 - height, 7, height, ink);
             char number[4]{};
             std::snprintf(number, sizeof number, "%d", ch);
-            description(row, x - (ch < 10 ? 1 : 3), 76, number, ch == wifi->channel() ? accent : muted);
+            text(row, x - (ch < 10 ? 2 : 5), 75, number, ch == wifi->channel() ? accent : muted);
         }
         char channel[24]{}, busy[12]{};
         std::snprintf(channel, sizeof channel, "Ocupacion: canal %d", wifi->channel());
@@ -1581,7 +1581,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
         outline(row, {8, 89, 232, 113}, edge);
         text(row, 14, 93, channel, white);
         description(row, 14, 104, percent >= 0 ? "Dato del router" : "Sin dato del router", muted);
-        text(row, percent >= 0 ? 191 : 157, 94, percent >= 0 ? busy : "No disponible", accent);
+        text(row, percent >= 0 ? 191 : 147, 94, percent >= 0 ? busy : "No disponible", accent);
         constexpr int x = 10, top = 122;
         const int prefix = state.physical_keyboard ? 12 : 0;
         outline(row, {x, top, x + prefix + 24, top + 9}, accent);

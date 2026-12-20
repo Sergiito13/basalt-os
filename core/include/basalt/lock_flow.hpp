@@ -36,7 +36,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, settings, system_info, keyboard_test, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class LockScreen { lock, menu, settings, system_info, keyboard_test, terminal_settings, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -88,6 +88,10 @@ class LockFlow {
     KeyRepeatMode key_repeat_mode() const noexcept { return key_repeat_mode_; }
     const char *last_test_key() const noexcept { return last_test_key_.data(); }
     unsigned test_key_count() const noexcept { return test_key_count_; }
+    int terminal_settings_selection() const noexcept { return terminal_settings_selection_; }
+    TerminalStart terminal_start() const noexcept { return terminal_start_; }
+    bool keep_history() const noexcept { return keep_history_; }
+    HistoryNotice history_notice() const noexcept { return history_notice_; }
     int settings_selection() const noexcept { return settings_selection_; }
     int accent_index() const noexcept { return accent_index_; }
     void load_settings(SettingsStore &store) noexcept;
@@ -112,19 +116,26 @@ class LockFlow {
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
         display_timeout_ = values.display_timeout;
         dim_before_off_ = values.dim_before_off;
         key_repeat_mode_ = values.key_repeat;
+        terminal_start_ = values.terminal_start;
+        keep_history_ = values.keep_history;
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
     bool dim_before_off_ = true;
     KeyRepeatMode key_repeat_mode_ = KeyRepeatMode::normal;
     std::array<char, 24> last_test_key_{};
     unsigned test_key_count_ = 0;
+    TerminalStart terminal_start_ = TerminalStart::home;
+    bool keep_history_ = false;
+    Card::Path last_terminal_dir_{'/'};
+    int terminal_settings_selection_ = 0;
+    HistoryNotice history_notice_ = HistoryNotice::none;
     bool save_settings() noexcept;
     SettingsStore *settings_store_ = nullptr;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};

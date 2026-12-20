@@ -64,3 +64,19 @@ como opción de Ajustes.
 - La preferencia se guarda con Fn+2 (F2 en Windows) desde Ajustes, nunca
   desde la pantalla de prueba. Los registros v1 y v2 conservan sus ajustes y
   usan repetición Normal al actualizar.
+
+## Terminal
+
+- **Carpeta inicial**: Inicio (`/`), microSD (`/sd`) o Última. Si la ruta no
+  existe, se abre Inicio. La ruta de Última vive solo en RAM y se olvida al
+  bloquear, apagar o reiniciar.
+- **Guardar historial** está desactivado por defecto. Si se activa y guarda,
+  se conservan hasta 16 identificadores de comandos de una lista cerrada
+  (p. ej. `pwd`, `ls`, `status`), sin rutas, argumentos ni texto libre.
+  Los registros usan memoria local separada del archivo de ajustes y la clave.
+- **Borrar guardado** requiere OK dos veces y se aplica en ese momento; no
+  depende de Guardar. Salir cancela la confirmación. Desactivar la opción deja
+  de cargar y guardar al abrir la siguiente terminal; para borrar lo anterior,
+  se usa la acción explícita.
+- Los registros de preferencias v1 a v3 conservan sus valores y abren Inicio
+  con historial persistente desactivado al actualizar.

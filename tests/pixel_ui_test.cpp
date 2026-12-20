@@ -82,7 +82,7 @@ bool check_theme_across_screens() {
         return false;
     };
     constexpr Screen screens[] = {
-        Screen::lock, Screen::menu, Screen::settings, Screen::system_info, Screen::keyboard_test, Screen::unavailable,
+        Screen::lock, Screen::menu, Screen::settings, Screen::system_info, Screen::keyboard_test, Screen::terminal_settings, Screen::unavailable,
         Screen::terminal, Screen::files, Screen::editor, Screen::viewer, Screen::monitor,
         Screen::net_diag, Screen::apps, Screen::app_tool, Screen::wifi_inspector,
     };

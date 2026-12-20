@@ -61,11 +61,17 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
+    state.terminal_start = flow.terminal_start();
+    state.history_notice = flow.history_notice();
+    state.terminal_settings_selection = flow.terminal_settings_selection();
+    state.keep_history = flow.keep_history();
+    state.history_store_available = flow.shell().has_history_store();
     state.last_test_key = flow.last_test_key();
     state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
     case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
@@ -116,7 +122,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.brightness = flow.brightness();
     state.settings_brightness = state.brightness;
     state.settings_sd_available = state.screen == Screen::system_info && flow.files().available();
-    if (state.screen == Screen::settings || state.screen == Screen::system_info || state.screen == Screen::keyboard_test)
+    if (state.screen == Screen::settings || state.screen == Screen::system_info || state.screen == Screen::keyboard_test || state.screen == Screen::terminal_settings)
         state.menu_demo_status = true;
     state.selection = flow.selection();
     state.password_length = flow.password_length();

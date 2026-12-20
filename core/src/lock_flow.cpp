@@ -104,8 +104,9 @@ bool LockFlow::save_settings() noexcept {
 
 void LockFlow::power_off() noexcept {
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
-        screen_ == LockScreen::keyboard_test)
+        screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings)
         apply_settings(settings_at_entry_);
+    last_terminal_dir_ = {'/'};
     last_test_key_.fill(0);
     test_key_count_ = 0;
     input_.clear();
@@ -376,6 +377,7 @@ bool LockFlow::press(LockKey key) noexcept {
             const auto result = shell_.submit();
             if (result == Shell::Result::power_off) { power_off(); return true; }
             if (result == Shell::Result::lock) {
+                last_terminal_dir_ = {'/'};
                 shell_.reset();
                 input_.clear();
                 invalid_ = false;
@@ -444,9 +446,54 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         default: return false;
         }
+        if (terminal_start_ == TerminalStart::last)
+            std::snprintf(last_terminal_dir_.data(), last_terminal_dir_.size(), "%s", shell_.cwd());
         shell_.reset();
         screen_ = LockScreen::menu;
         return true;
+    }
+    if (screen_ == LockScreen::terminal_settings) {
+        if (history_notice_ == HistoryNotice::confirm) {
+            if (key == LockKey::escape) {
+                history_notice_ = HistoryNotice::none;
+                return true;
+            }
+            if (key != LockKey::enter) return false;
+            history_notice_ = shell_.clear_saved_history() ? HistoryNotice::erased : HistoryNotice::error;
+            return true;
+        }
+        switch (key) {
+        case LockKey::escape:
+            history_notice_ = HistoryNotice::none;
+            screen_ = LockScreen::settings;
+            return true;
+        case LockKey::commands:
+            history_notice_ = HistoryNotice::none;
+            return save_settings();
+        case LockKey::down:
+        case LockKey::up:
+            terminal_settings_selection_ = (terminal_settings_selection_ + (key == LockKey::down ? 1 : 2)) % 3;
+            history_notice_ = HistoryNotice::none;
+            return true;
+        case LockKey::left:
+        case LockKey::right:
+            if (terminal_settings_selection_ == 0) {
+                const int next = (static_cast<int>(terminal_start_) + (key == LockKey::right ? 1 : 2)) % 3;
+                terminal_start_ = static_cast<TerminalStart>(next);
+            } else if (terminal_settings_selection_ == 1 && shell_.has_history_store()) {
+                const bool next = key == LockKey::right;
+                if (keep_history_ == next) return false;
+                keep_history_ = next;
+            } else return false;
+            settings_saved_ = settings_failed_ = false;
+            history_notice_ = HistoryNotice::none;
+            return true;
+        case LockKey::enter:
+            if (terminal_settings_selection_ != 2 || !shell_.has_history_store()) return false;
+            history_notice_ = HistoryNotice::confirm;
+            return true;
+        default: return false;
+        }
     }
     if (screen_ == LockScreen::keyboard_test) {
         if (key == LockKey::escape) {
@@ -520,6 +567,11 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         case LockKey::commands: return save_settings();
         case LockKey::enter:
+            if (row == SettingsRow::terminal) {
+                terminal_settings_selection_ = 0;
+                screen_ = LockScreen::terminal_settings;
+                return true;
+            }
             if (row == SettingsRow::keyboard_test) {
                 test_key_count_ = 0;
                 last_test_key_.fill(0);
@@ -549,6 +601,7 @@ bool LockFlow::press(LockKey key) noexcept {
     const int previous = selection_;
     switch (key) {
     case LockKey::escape:
+        last_terminal_dir_ = {'/'};
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
@@ -564,8 +617,19 @@ bool LockFlow::press(LockKey key) noexcept {
             settings_at_entry_ = settings_values();
             settings_saved_ = settings_failed_ = false;
             screen_ = LockScreen::settings;
+        } else if (selection_ == 0) {
+            if (terminal_start_ == TerminalStart::sd)
+                shell_.set_start_directory("/sd");
+            else if (terminal_start_ == TerminalStart::last)
+                shell_.set_start_directory(last_terminal_dir_.data());
+            if (keep_history_) {
+                const auto restored = shell_.restore_saved_history();
+                history_notice_ = (restored == HistoryStore::Read::io || restored == HistoryStore::Read::invalid)
+                    ? HistoryNotice::load_error : HistoryNotice::none;
+            }
+            screen_ = LockScreen::terminal;
         } else {
-            screen_ = selection_ == 0 ? LockScreen::terminal : LockScreen::unavailable;
+            screen_ = LockScreen::unavailable;
         }
         return true;
     case LockKey::left:

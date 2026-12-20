@@ -27,6 +27,95 @@ class FakeSettings final : public basalt::SettingsStore {
     }
 };
 
+class FakeHistory final : public basalt::HistoryStore {
+  public:
+    Record record{};
+    bool present = false, fail = false;
+    int writes = 0, erases = 0;
+    Read read(Record &result) noexcept override {
+        if (fail) return Read::io;
+        if (!present) return Read::missing;
+        result = record;
+        return Read::ready;
+    }
+    bool write(const Record &next) noexcept override {
+        if (fail) return false;
+        record = next;
+        present = true;
+        ++writes;
+        return true;
+    }
+    bool erase() noexcept override {
+        if (fail) return false;
+        record = {};
+        present = false;
+        ++erases;
+        return true;
+    }
+};
+
+bool check_terminal_settings() {
+    using namespace basalt;
+    const std::u16string_view password = u"test";
+    FakeSettings settings;
+    FakeHistory history;
+    const auto run = [](LockFlow &f, std::u16string_view input) {
+        for (auto c : input) if (!f.type(c)) return false;
+        return f.press(LockKey::enter);
+    };
+    const auto open_settings = [](LockFlow &f) {
+        for (int i = 0; i < 8 && f.selection() != 3; ++i) f.press(LockKey::down);
+        return f.selection() == 3 && f.press(LockKey::enter) && f.press(LockKey::up) &&
+               f.press(LockKey::enter) && f.screen() == LockScreen::terminal_settings;
+    };
+    const auto open_terminal = [](LockFlow &f) {
+        for (int i = 0; i < 8 && f.selection(); ++i) f.press(LockKey::up);
+        return f.selection() == 0 && f.press(LockKey::enter) && f.screen() == LockScreen::terminal;
+    };
+    LockFlow flow(verify, &password, Card{}, false, nullptr, nullptr, &history);
+    flow.load_settings(settings);
+    if (!run(flow, password) || !open_settings(flow) || !flow.press(LockKey::right) ||
+        flow.terminal_start() != TerminalStart::sd || !flow.press(LockKey::down) ||
+        !flow.press(LockKey::right) || !flow.keep_history() ||
+        !flow.press(LockKey::escape) || !flow.press(LockKey::escape) ||
+        flow.terminal_start() != TerminalStart::home || flow.keep_history() || settings.writes ||
+        !open_terminal(flow) || std::string_view(flow.shell().cwd()) != "/" ||
+        !run(flow, u"pwd") || history.writes || !run(flow, u"exit")) return false;
+
+    if (!open_settings(flow) || !flow.press(LockKey::right) || !flow.press(LockKey::down) ||
+        !flow.press(LockKey::right) || !flow.press(LockKey::commands) || settings.writes != 1 ||
+        !flow.press(LockKey::escape) || !flow.press(LockKey::escape) ||
+        !open_terminal(flow) || std::string_view(flow.shell().cwd()) != "/sd" ||
+        !run(flow, u"pwd") || history.writes != 1 ||
+        !run(flow, u"ls /sd/docs") || !run(flow, u"echo private") || history.writes != 1 ||
+        !run(flow, u"exit")) return false;
+
+    LockFlow rebooted(verify, &password, Card{false}, false, nullptr, nullptr, &history);
+    rebooted.load_settings(settings);
+    if (!run(rebooted, password) || !open_terminal(rebooted) ||
+        std::string_view(rebooted.shell().cwd()) != "/" ||
+        rebooted.shell().output() != ShellOutput::welcome || !rebooted.press(LockKey::up) ||
+        std::string_view(rebooted.shell().input()) != "pwd" ||
+        !rebooted.press(LockKey::escape) || !open_settings(rebooted) ||
+        !rebooted.press(LockKey::up) || !rebooted.press(LockKey::enter) ||
+        rebooted.history_notice() != HistoryNotice::confirm || !rebooted.press(LockKey::escape) ||
+        history.erases || !rebooted.press(LockKey::enter)) return false;
+    history.fail = true;
+    if (!rebooted.press(LockKey::enter) || rebooted.history_notice() != HistoryNotice::error ||
+        !history.present || history.erases) return false;
+    history.fail = false;
+    if (!rebooted.press(LockKey::enter) || !rebooted.press(LockKey::enter) ||
+        rebooted.history_notice() != HistoryNotice::erased || history.present || history.erases != 1) return false;
+
+    if (!open_settings(flow) || !flow.press(LockKey::right) || flow.terminal_start() != TerminalStart::last ||
+        !flow.press(LockKey::commands) || !flow.press(LockKey::escape) || !flow.press(LockKey::escape) ||
+        !open_terminal(flow) || !run(flow, u"cd /sd/docs") || !run(flow, u"exit") ||
+        !open_terminal(flow) || std::string_view(flow.shell().cwd()) != "/sd/docs" ||
+        !run(flow, u"lock") || !run(flow, password) || !open_terminal(flow) ||
+        std::string_view(flow.shell().cwd()) != "/") return false;
+    return true;
+}
+
 bool check_settings() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -116,7 +205,7 @@ bool check_settings() {
     SettingsValues migrated{};
     if (!SettingsStore::decode(v2, migrated) || migrated.display_timeout != DisplayTimeout::seconds30 ||
         migrated.key_repeat != KeyRepeatMode::normal) return false;
-    if (!login(saved_idle) || !open(saved_idle) || !saved_idle.press(LockKey::up) ||
+    if (!login(saved_idle) || !open(saved_idle) || !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::up) ||
         !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::right) ||
         saved_idle.key_repeat_mode() != KeyRepeatMode::fast ||
         !saved_idle.press(LockKey::down) || !saved_idle.press(LockKey::enter) ||
@@ -131,7 +220,7 @@ bool check_settings() {
     saved_keyboard.load_settings(store);
     if (saved_keyboard.key_repeat_mode() != KeyRepeatMode::fast ||
         saved_keyboard.display_timeout() != DisplayTimeout::seconds30) return false;
-    for (int invalid : {4, 5, 6, 7, 8, 9, 10}) {
+    for (int invalid : {4, 5, 6, 7, 8, 9, 10, 11, 12}) {
         store.record = SettingsStore::encode({40, 2});
         store.record[invalid] = 255;
         LockFlow corrupt(verify, &password);
@@ -195,7 +284,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_settings()) {
+    if (!check_flow() || !check_settings() || !check_terminal_settings()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

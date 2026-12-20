@@ -1,4 +1,5 @@
 #include "settings_nvs.hpp"
+#include "history_nvs.hpp"
 #include "input.hpp"
 #include "sdkconfig.h"
 #ifdef CONFIG_BASALT_MOCK_NETWORK
@@ -81,11 +82,17 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
+    state.terminal_start = flow.terminal_start();
+    state.history_notice = flow.history_notice();
+    state.terminal_settings_selection = flow.terminal_settings_selection();
+    state.keep_history = flow.keep_history();
+    state.history_store_available = flow.shell().has_history_store();
     state.last_test_key = flow.last_test_key();
     state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
     case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
@@ -140,7 +147,8 @@ void session(Access &gate) {
     static MockNetwork example;
     network = &example;
 #endif
-    auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network);
+    static NvsHistoryStore history;
+    auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network, nullptr, &history);
     static NvsSettingsStore settings;
     flow.load_settings(settings);
     static WifiInspector inspector;

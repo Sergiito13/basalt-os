@@ -1497,7 +1497,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
         const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto",
-                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas"};
+                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas", "Terminal"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
         std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
@@ -1506,7 +1506,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(repeat, sizeof repeat, "< %s >", key_repeat_labels[repeat_index]);
         const char *values[] = {value, color, ">", "OK", timeout,
                                !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
-                               repeat, ">"};
+                               repeat, ">", ">"};
         constexpr int visible = 6;
         const int first = std::max(0, selected - visible + 1);
         for (int i = first; i < first + visible; ++i) {
@@ -1524,7 +1524,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
                              status == SettingsStatus::saved ? "Ajustes guardados" :
                              status == SettingsStatus::dirty ? "Cambios sin guardar" :
                              selected == 5 && !timeout_index ? "Elige un tiempo de apagado" :
-                             selected == 2 || selected == 3 || selected == 7 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
+                             selected == 2 || selected == 3 || selected >= 7 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
         description(row, 13, 108, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", highlight, row.theme.text, 122);
         key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", highlight, row.theme.text, 122);
@@ -1542,6 +1542,47 @@ void keyboard_test_screen(const Row &row, const UiState &state) noexcept {
     std::snprintf(count, sizeof count, "Pulsaciones: %u", state.test_key_count);
     text(row, 120, 91, count, row.theme.muted, 1, true);
     apps_footer(row, state, nullptr, nullptr);
+}
+
+void terminal_settings_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "Terminal", row.theme.text, 2);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
+    if (state.history_notice == HistoryNotice::confirm) {
+        text(row, 120, 55, "Borrar historial guardado?", row.theme.text, 1, true);
+        text(row, 120, 75, "No borra archivos ni ajustes.", row.theme.muted, 1, true);
+        key_hint(row, 8, "OK", "Borrar", row.highlight, row.theme.text, 122);
+        key_hint(row, 149, back, "Cancelar", row.highlight, row.theme.text, 122);
+        return;
+    }
+    const char *names[] = {"Carpeta inicial", "Guardar historial", "Borrar guardado"};
+    const char *starts[] = {"< Inicio >", "< microSD >", "< Ultima >"};
+    const int idx = std::clamp(static_cast<int>(state.terminal_start), 0, 2);
+    const char *values[] = {starts[idx], !state.history_store_available ? "No disponible" :
+                            state.keep_history ? "< Si >" : "< No >", state.history_store_available ? "OK" : "--"};
+    for (int i = 0; i < 3; ++i) {
+        const int y = 41 + i * 18;
+        if (state.terminal_settings_selection == i) outline(row, {8, y, 232, y + 15}, row.highlight);
+        text(row, 14, y + 4, names[i], row.theme.text);
+        text(row, 143, y + 4, values[i], row.theme.muted);
+    }
+    const auto notice = state.history_notice;
+    const auto status = state.settings_status;
+    const char *message = notice == HistoryNotice::erased ? "Historial borrado" :
+                          notice == HistoryNotice::error ? "No se pudo borrar" :
+                          status == SettingsStatus::failed ? "No se pudo guardar" :
+                          status == SettingsStatus::saved ? "Ajustes guardados" :
+                          status == SettingsStatus::dirty ? "Cambios sin guardar" :
+                          notice == HistoryNotice::load_error ? "No se pudo leer el historial" :
+                          state.terminal_settings_selection == 0 ? "Ultima: solo en esta sesion" :
+                          state.terminal_settings_selection == 1 ? "Solo comandos sin argumentos" : "OK para borrar";
+    const bool failed = notice == HistoryNotice::error || notice == HistoryNotice::load_error ||
+                        status == SettingsStatus::failed;
+    description(row, 13, 106, message, failed ? row.theme.danger : row.theme.muted);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", row.highlight, row.theme.text, 122);
+    key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
+    key_hint(row, 175, back, "Volver", row.highlight, row.theme.text, 122);
 }
 
 void format_ipv4(char (&out)[16], std::uint32_t address) noexcept {
@@ -1794,6 +1835,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::lock: lock_screen(row, state); break;
     case Screen::settings: settings_screen(row, state, false); break;
     case Screen::system_info: settings_screen(row, state, true); break;
+    case Screen::terminal_settings: terminal_settings_screen(row, state); break;
     case Screen::keyboard_test: keyboard_test_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
     case Screen::unavailable:

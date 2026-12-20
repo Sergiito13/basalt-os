@@ -6,24 +6,30 @@
 
 namespace basalt {
 
+enum class TerminalStart : std::uint8_t { home, sd, last, count };
+enum class HistoryNotice : std::uint8_t { none, confirm, erased, error, load_error };
+
 struct SettingsValues {
     int brightness = 100;
     int accent = 0;
     DisplayTimeout display_timeout = DisplayTimeout::never;
     bool dim_before_off = true;
     KeyRepeatMode key_repeat = KeyRepeatMode::normal;
+    TerminalStart terminal_start = TerminalStart::home;
+    bool keep_history = false;
     constexpr bool valid() const noexcept {
         return brightness >= 10 && brightness <= 100 && accent >= 0 && accent < system_accent_count &&
                static_cast<int>(display_timeout) < display_timeout_count &&
-               static_cast<int>(key_repeat) < key_repeat_count;
+               static_cast<int>(key_repeat) < key_repeat_count && terminal_start < TerminalStart::count;
     }
     constexpr bool operator==(SettingsValues other) const noexcept {
         return brightness == other.brightness && accent == other.accent &&
-               display_timeout == other.display_timeout && dim_before_off == other.dim_before_off && key_repeat == other.key_repeat;
+               display_timeout == other.display_timeout && dim_before_off == other.dim_before_off && key_repeat == other.key_repeat && terminal_start == other.terminal_start &&
+               keep_history == other.keep_history;
     }
 };
 
-enum class SettingsRow { brightness, accent, information, restore, timeout, dim, repeat, keyboard_test, count };
+enum class SettingsRow { brightness, accent, information, restore, timeout, dim, repeat, keyboard_test, terminal, count };
 inline constexpr int settings_row_count = static_cast<int>(SettingsRow::count);
 
 enum class SettingsStatus { current, dirty, saved, failed };
@@ -37,12 +43,13 @@ class SettingsStore {
     virtual bool write(const Record &) noexcept = 0;
 
     static constexpr Record encode(SettingsValues values) noexcept {
-        return {'B', 'S', 'E', 'T', 3, static_cast<std::uint8_t>(values.brightness),
+        return {'B', 'S', 'E', 'T', 4, static_cast<std::uint8_t>(values.brightness),
                 static_cast<std::uint8_t>(values.accent), static_cast<std::uint8_t>(values.display_timeout),
-                static_cast<std::uint8_t>(values.dim_before_off), static_cast<std::uint8_t>(values.key_repeat)};
+                static_cast<std::uint8_t>(values.dim_before_off), static_cast<std::uint8_t>(values.key_repeat),
+                static_cast<std::uint8_t>(values.terminal_start), static_cast<std::uint8_t>(values.keep_history)};
     }
     static constexpr bool decode(const Record &record, SettingsValues &out) noexcept {
-        if (record[4] < 1 || record[4] > 3) return false;
+        if (record[4] < 1 || record[4] > 4) return false;
         SettingsValues values{record[5], record[6]};
         if (record[4] >= 2) {
             if (record[8] > 1) return false;
@@ -50,6 +57,11 @@ class SettingsStore {
             values.dim_before_off = record[8] != 0;
         }
         if (record[4] >= 3) values.key_repeat = static_cast<KeyRepeatMode>(record[9]);
+        if (record[4] >= 4) {
+            if (record[11] > 1) return false;
+            values.terminal_start = static_cast<TerminalStart>(record[10]);
+            values.keep_history = record[11] != 0;
+        }
         if (!values.valid()) return false;
         auto expected = encode(values);
         expected[4] = record[4];

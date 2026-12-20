@@ -80,3 +80,15 @@ como opción de Ajustes.
   se usa la acción explícita.
 - Los registros de preferencias v1 a v3 conservan sus valores y abren Inicio
   con historial persistente desactivado al actualizar.
+
+## Seguridad
+
+- **Bloqueo automático:** Nunca (inicial), 1, 5 o 15 min desde la última
+  pulsación. Funciona incluso con la pantalla apagada. Pide la clave y restaura
+  el trabajo que seguía abierto en RAM; cancela SSH y descarta borradores de
+  Ajustes y del cambio de clave. No modifica la configuración de pantalla.
+- **Cambiar clave:** introduce la actual, escribe la nueva y repítela.
+  Las tres entradas se muestran enmascaradas. La clave actual se verifica
+  justo antes de guardar con el mecanismo local existente; un error no
+  cambia las preferencias ni desactiva el bloqueo. En Windows, F2 desde el
+  menú principal abre Seguridad en vez de iniciar un cambio directo.

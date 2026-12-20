@@ -15,7 +15,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, keyboard_test, terminal_settings, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class Screen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -151,6 +151,11 @@ struct UiState {
     int settings_selection = 0;
     DisplayTimeout display_timeout = DisplayTimeout::never;
     bool dim_before_off = true;
+    AutoLock auto_lock = AutoLock::never;
+    KeyChangeStage key_change_stage = KeyChangeStage::current;
+    SecurityNotice security_notice = SecurityNotice::none;
+    int security_selection = 0, key_change_length = 0;
+    bool can_change_key = false;
     TerminalStart terminal_start = TerminalStart::home;
     HistoryNotice history_notice = HistoryNotice::none;
     int terminal_settings_selection = 0;

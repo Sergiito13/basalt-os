@@ -82,6 +82,12 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
+    state.auto_lock = flow.auto_lock();
+    state.key_change_stage = flow.key_change_stage();
+    state.security_notice = flow.security_notice();
+    state.security_selection = flow.security_selection();
+    state.key_change_length = flow.key_change_length();
+    state.can_change_key = flow.can_change_key();
     state.terminal_start = flow.terminal_start();
     state.history_notice = flow.history_notice();
     state.terminal_settings_selection = flow.terminal_settings_selection();
@@ -92,6 +98,8 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::security_settings: state.screen = Screen::security_settings; break;
+    case LockScreen::change_key: state.screen = Screen::change_key; break;
     case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
     case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
@@ -151,6 +159,7 @@ void session(Access &gate) {
     auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network, nullptr, &history);
     static NvsSettingsStore settings;
     flow.load_settings(settings);
+    flow.set_change_key(Access::change, &gate);
     static WifiInspector inspector;
     flow.set_wifi_inspector(inspector, board_wifi_survey());
 #ifdef CONFIG_BASALT_BATTERY_MV
@@ -213,6 +222,7 @@ void session(Access &gate) {
         }, &context);
     for (;;) {
         const auto now = xTaskGetTickCount();
+        dirty |= flow.poll_auto_lock();
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;
         const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS);

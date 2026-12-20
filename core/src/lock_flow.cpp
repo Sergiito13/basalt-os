@@ -5,6 +5,94 @@
 
 namespace basalt {
 
+bool strong_local_key(std::u16string_view value) noexcept {
+    if (value.size() < 12 || value.size() > LockInput::capacity) return false;
+    bool letter = false, other = false;
+    unsigned distinct = 0;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const auto c = value[i];
+        if (c < 33 || c > 126) return false;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letter = true;
+        else other = true;
+        distinct += value.find(c) == i;
+    }
+    return letter && other && distinct >= 6;
+}
+
+bool LockFlow::in_settings() const noexcept {
+    return screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
+        screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
+        screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key;
+}
+
+AutoLock LockFlow::effective_auto_lock() const noexcept {
+    return in_settings() ? settings_at_entry_.auto_lock : auto_lock_;
+}
+
+bool LockFlow::poll_auto_lock() noexcept {
+    const auto limit = auto_lock_ms(effective_auto_lock());
+    if (!system_.monotonic_ms || !limit) {
+        input_clock_started_ = false;
+        return false;
+    }
+    const auto now = system_.monotonic_ms();
+    if (!input_clock_started_ || now < last_input_ms_) {
+        last_input_ms_ = now;
+        input_clock_started_ = true;
+    }
+    if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off || now - last_input_ms_ < limit)
+        return false;
+    const bool settings = in_settings();
+    if (settings) apply_settings(settings_at_entry_);
+    reset_key_change();
+    shell_.cancel_ssh();
+    input_.clear();
+    last_terminal_dir_ = {'/'};
+    invalid_ = false;
+    auto_locked_ = true;
+    unlock_return_ = settings ? LockScreen::menu : screen_;
+    screen_ = LockScreen::lock;
+    return true;
+}
+
+bool LockFlow::note_activity() noexcept {
+    if (poll_auto_lock()) return true;
+    if (system_.monotonic_ms && auto_lock_ms(effective_auto_lock())) {
+        last_input_ms_ = system_.monotonic_ms();
+        input_clock_started_ = true;
+    }
+    return false;
+}
+
+LockInput &LockFlow::key_change_input() noexcept {
+    return key_change_stage_ == KeyChangeStage::current ? old_key_ :
+           key_change_stage_ == KeyChangeStage::replacement ? new_key_ : repeated_key_;
+}
+
+int LockFlow::key_change_length() const noexcept {
+    return static_cast<int>((key_change_stage_ == KeyChangeStage::current ? old_key_ :
+        key_change_stage_ == KeyChangeStage::replacement ? new_key_ : repeated_key_).value().size());
+}
+
+void LockFlow::reset_key_change() noexcept {
+    old_key_.clear();
+    new_key_.clear();
+    repeated_key_.clear();
+    key_change_stage_ = KeyChangeStage::current;
+}
+
+bool LockFlow::open_security_settings() noexcept {
+    if (note_activity()) return true;
+    if (screen_ != LockScreen::menu) return false;
+    settings_at_entry_ = settings_values();
+    settings_selection_ = static_cast<int>(SettingsRow::security);
+    settings_saved_ = settings_failed_ = false;
+    security_selection_ = 0;
+    security_notice_ = SecurityNotice::none;
+    screen_ = LockScreen::security_settings;
+    return true;
+}
+
 bool LockInput::append(char16_t character) noexcept {
     const char16_t high = pending_high_surrogate_;
     pending_high_surrogate_ = 0;
@@ -51,6 +139,17 @@ void LockInput::clear() noexcept {
 }
 
 bool LockFlow::type(char16_t character) noexcept {
+    if (note_activity()) return true;
+    if (screen_ == LockScreen::change_key) {
+        auto &field = key_change_input();
+        if (field.value().size() == LockInput::capacity) {
+            reset_key_change();
+            security_notice_ = SecurityNotice::too_long;
+            return true;
+        }
+        security_notice_ = SecurityNotice::none;
+        return field.append(character);
+    }
     if (screen_ == LockScreen::keyboard_test) {
         if (character >= u'!' && character <= u'~')
             std::snprintf(last_test_key_.data(), last_test_key_.size(), "%c", static_cast<int>(character));
@@ -104,8 +203,11 @@ bool LockFlow::save_settings() noexcept {
 
 void LockFlow::power_off() noexcept {
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
-        screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings)
+        screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
+        screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key)
         apply_settings(settings_at_entry_);
+    reset_key_change();
+    auto_locked_ = false;
     last_terminal_dir_ = {'/'};
     last_test_key_.fill(0);
     test_key_count_ = 0;
@@ -140,6 +242,7 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
 }
 
 bool LockFlow::press(LockKey key) noexcept {
+    if (note_activity()) return true;
     if (screen_ == LockScreen::powered_off) return false;
     if (screen_ == LockScreen::apps) {
         switch (key) {
@@ -309,8 +412,9 @@ bool LockFlow::press(LockKey key) noexcept {
             input_.clear();
             invalid_ = !accepted;
             if (accepted) {
-                screen_ = LockScreen::menu;
-                selection_ = 0;
+                screen_ = auto_locked_ ? unlock_return_ : LockScreen::menu;
+                if (!auto_locked_) selection_ = 0;
+                auto_locked_ = false;
             }
             return true;
         }
@@ -452,6 +556,62 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::menu;
         return true;
     }
+    if (screen_ == LockScreen::change_key) {
+        if (key == LockKey::escape) {
+            reset_key_change();
+            security_notice_ = SecurityNotice::none;
+            screen_ = LockScreen::security_settings;
+            return true;
+        }
+        if (key == LockKey::backspace) return key_change_input().backspace();
+        if (key != LockKey::enter || key_change_input().value().empty()) return false;
+        security_notice_ = SecurityNotice::none;
+        if (key_change_stage_ == KeyChangeStage::current) {
+            key_change_stage_ = KeyChangeStage::replacement;
+        } else if (key_change_stage_ == KeyChangeStage::replacement) {
+            if (strong_local_key(new_key_.value())) key_change_stage_ = KeyChangeStage::confirmation;
+            else { new_key_.clear(); security_notice_ = SecurityNotice::weak; }
+        } else if (new_key_.value() != repeated_key_.value()) {
+            new_key_.clear();
+            repeated_key_.clear();
+            key_change_stage_ = KeyChangeStage::replacement;
+            security_notice_ = SecurityNotice::mismatch;
+        } else {
+            const auto outcome = change_key_(change_context_, old_key_.value(), new_key_.value());
+            reset_key_change();
+            security_notice_ = outcome == CredentialChange::saved ? SecurityNotice::saved :
+                               outcome == CredentialChange::denied ? SecurityNotice::denied : SecurityNotice::io;
+            if (outcome == CredentialChange::saved) screen_ = LockScreen::security_settings;
+        }
+        return true;
+    }
+    if (screen_ == LockScreen::security_settings) {
+        switch (key) {
+        case LockKey::escape:
+            security_notice_ = SecurityNotice::none;
+            screen_ = LockScreen::settings;
+            return true;
+        case LockKey::up:
+        case LockKey::down:
+            security_selection_ = 1 - security_selection_;
+            return true;
+        case LockKey::left:
+        case LockKey::right:
+            if (security_selection_ != 0) return false;
+            auto_lock_ = static_cast<AutoLock>((static_cast<int>(auto_lock_) +
+                        (key == LockKey::right ? 1 : 3)) % static_cast<int>(AutoLock::count));
+            settings_saved_ = settings_failed_ = false;
+            return true;
+        case LockKey::commands: security_notice_ = SecurityNotice::none; return save_settings();
+        case LockKey::enter:
+            if (security_selection_ != 1 || !change_key_) return false;
+            reset_key_change();
+            security_notice_ = SecurityNotice::none;
+            screen_ = LockScreen::change_key;
+            return true;
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::terminal_settings) {
         if (history_notice_ == HistoryNotice::confirm) {
             if (key == LockKey::escape) {
@@ -567,6 +727,12 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         case LockKey::commands: return save_settings();
         case LockKey::enter:
+            if (row == SettingsRow::security) {
+                security_selection_ = 0;
+                security_notice_ = SecurityNotice::none;
+                screen_ = LockScreen::security_settings;
+                return true;
+            }
             if (row == SettingsRow::terminal) {
                 terminal_settings_selection_ = 0;
                 screen_ = LockScreen::terminal_settings;

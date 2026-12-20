@@ -93,6 +93,7 @@ class Preview {
     explicit Preview(WelcomeArt art) : art_(art) {
         flow_.set_theme_store(&theme_);
         flow_.load_settings(settings_);
+        flow_.set_change_key(change_current, &path_);
         flow_.set_wifi_inspector(inspector_, demo_wifi_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
@@ -170,8 +171,10 @@ class Preview {
                 const bool changed = display_.update(GetTickCount64(),
                     setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
                     flow_.dim_before_off());
+                const bool locked = flow_.poll_auto_lock();
+                if (locked) { overlay_ = LockOverlay::none; stop_arrow(window); }
                 const bool network_changed = flow_.poll_network();
-                if (changed || network_changed) refresh(window);
+                if (changed || locked || network_changed) refresh(window);
                 if (flow_.poll_app()) invalidate(window, 0, app_clock_layout::top, screen_width,
                                                app_clock_layout::top + app_clock_layout::height);
                 if (flow_.screen() == LockScreen::monitor) {
@@ -288,6 +291,19 @@ class Preview {
         return load_credential(path, current) == CredentialStatus::ready &&
                verify_credential(&current, password);
     }
+    static CredentialChange change_current(void *context, std::u16string_view password,
+                                           std::u16string_view next) noexcept {
+        if (!strong_local_key(next) || !verify_current(context, password)) return CredentialChange::denied;
+        Credential replacement{};
+        const auto &path = *static_cast<const std::filesystem::path *>(context);
+        try {
+            return create_credential(next, replacement) && save_credential(path, replacement, true) ?
+                CredentialChange::saved : CredentialChange::io;
+        } catch (...) {
+            return CredentialChange::io;
+        }
+    }
+
     bool update_clock() {
         SYSTEMTIME local{};
         GetLocalTime(&local);
@@ -462,10 +478,7 @@ class Preview {
                 break;
             }
         }
-        if (key == VK_F2 && flow_.screen() == LockScreen::menu) {
-            setup_ = Setup::choose;
-            setup_status_ = L"";
-            painted_state_.reset();
+        if (key == VK_F2 && flow_.open_security_settings()) {
             refresh(window);
             return;
         }

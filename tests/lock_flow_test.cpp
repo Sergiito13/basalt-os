@@ -54,6 +54,64 @@ class FakeHistory final : public basalt::HistoryStore {
     }
 };
 
+std::uint64_t clock_ms = 0;
+std::uint64_t mock_clock() noexcept { return clock_ms; }
+
+bool check_security_settings() {
+    using namespace basalt;
+    struct Keys { std::u16string_view current; int writes = 0; bool fail = false; };
+    Keys keys{u"Example9-Only"};
+    auto verify_key = [](const void *ctx, std::u16string_view value) noexcept {
+        return static_cast<const Keys *>(ctx)->current == value;
+    };
+    auto change = [](void *ctx, std::u16string_view old, std::u16string_view next) noexcept {
+        auto &keys = *static_cast<Keys *>(ctx);
+        if (old != keys.current || next != u"Another0-Key") return CredentialChange::denied;
+        if (keys.fail) return CredentialChange::io;
+        ++keys.writes;
+        keys.current = u"Another0-Key";
+        return CredentialChange::saved;
+    };
+    const auto run = [](LockFlow &f, std::u16string_view input) {
+        for (auto c : input) if (!f.type(c)) return false;
+        return f.press(LockKey::enter);
+    };
+    FakeSettings settings;
+    LockFlow flow(verify_key, &keys);
+    flow.set_clocks(mock_clock, nullptr);
+    flow.set_change_key(change, &keys);
+    flow.load_settings(settings);
+    clock_ms = 100;
+    using K = LockKey;
+    using S = LockScreen;
+    if (!run(flow, keys.current) || !flow.open_security_settings() || !flow.press(K::right) ||
+        flow.auto_lock() != AutoLock::minute1 || !flow.press(K::commands) ||
+        !flow.press(K::down) || !flow.press(K::enter) || flow.screen() != S::change_key) return false;
+    if (!run(flow, u"wrong") || !run(flow, u"short") || flow.security_notice() != SecurityNotice::weak ||
+        !run(flow, u"Another0-Key") || !run(flow, u"Another0-Kez") ||
+        flow.security_notice() != SecurityNotice::mismatch || keys.writes) return false;
+    if (!run(flow, u"Another0-Key") || !run(flow, u"Another0-Key") ||
+        flow.security_notice() != SecurityNotice::denied || flow.key_change_length() || keys.writes) return false;
+    keys.fail = true;
+    if (!run(flow, keys.current) || !run(flow, u"Another0-Key") || !run(flow, u"Another0-Key") ||
+        flow.security_notice() != SecurityNotice::io || keys.writes) return false;
+    keys.fail = false;
+    if (!run(flow, keys.current) || !run(flow, u"Another0-Key") || !run(flow, u"Another0-Key") ||
+        flow.screen() != S::security_settings || keys.writes != 1 || flow.key_change_length() ||
+        !flow.press(K::escape) || !flow.press(K::escape) || !flow.press(K::enter) ||
+        flow.screen() != S::terminal || !flow.type(u'x')) return false;
+    clock_ms = 60099;
+    if (flow.poll_auto_lock()) return false;
+    clock_ms = 60100;
+    if (!flow.poll_auto_lock() || flow.screen() != S::lock || flow.password_length() ||
+        !run(flow, u"Example9-Only") || flow.screen() != S::lock ||
+        !run(flow, keys.current) || flow.screen() != S::terminal ||
+        std::string_view(flow.shell().input()) != "x") return false;
+    LockFlow restarted(verify_key, &keys);
+    restarted.load_settings(settings);
+    return restarted.auto_lock() == AutoLock::minute1;
+}
+
 bool check_terminal_settings() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -66,7 +124,7 @@ bool check_terminal_settings() {
     const auto open_settings = [](LockFlow &f) {
         for (int i = 0; i < 8 && f.selection() != 3; ++i) f.press(LockKey::down);
         return f.selection() == 3 && f.press(LockKey::enter) && f.press(LockKey::up) &&
-               f.press(LockKey::enter) && f.screen() == LockScreen::terminal_settings;
+               f.press(LockKey::up) && f.press(LockKey::enter) && f.screen() == LockScreen::terminal_settings;
     };
     const auto open_terminal = [](LockFlow &f) {
         for (int i = 0; i < 8 && f.selection(); ++i) f.press(LockKey::up);
@@ -206,7 +264,7 @@ bool check_settings() {
     if (!SettingsStore::decode(v2, migrated) || migrated.display_timeout != DisplayTimeout::seconds30 ||
         migrated.key_repeat != KeyRepeatMode::normal) return false;
     if (!login(saved_idle) || !open(saved_idle) || !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::up) ||
-        !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::right) ||
+        !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::up) || !saved_idle.press(LockKey::right) ||
         saved_idle.key_repeat_mode() != KeyRepeatMode::fast ||
         !saved_idle.press(LockKey::down) || !saved_idle.press(LockKey::enter) ||
         saved_idle.screen() != LockScreen::keyboard_test || !saved_idle.type(u'q') ||
@@ -220,7 +278,7 @@ bool check_settings() {
     saved_keyboard.load_settings(store);
     if (saved_keyboard.key_repeat_mode() != KeyRepeatMode::fast ||
         saved_keyboard.display_timeout() != DisplayTimeout::seconds30) return false;
-    for (int invalid : {4, 5, 6, 7, 8, 9, 10, 11, 12}) {
+    for (int invalid : {4, 5, 6, 7, 8, 9, 10, 11, 12, 13}) {
         store.record = SettingsStore::encode({40, 2});
         store.record[invalid] = 255;
         LockFlow corrupt(verify, &password);
@@ -284,7 +342,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_settings() || !check_terminal_settings()) {
+    if (!check_flow() || !check_settings() || !check_terminal_settings() || !check_security_settings()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;
     }

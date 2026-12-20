@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstring>
 #include "basalt/pixel_ui.hpp"
+#include "basalt/lock_flow.hpp"
 #include "basalt/system_identity.hpp"
 
 #include "teide_asset.hpp"
@@ -1497,7 +1498,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
         const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto",
-                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas", "Terminal"};
+                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas", "Terminal", "Seguridad"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
         std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
@@ -1506,7 +1507,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(repeat, sizeof repeat, "< %s >", key_repeat_labels[repeat_index]);
         const char *values[] = {value, color, ">", "OK", timeout,
                                !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
-                               repeat, ">", ">"};
+                               repeat, ">", ">", ">"};
         constexpr int visible = 6;
         const int first = std::max(0, selected - visible + 1);
         for (int i = first; i < first + visible; ++i) {
@@ -1580,6 +1581,52 @@ void terminal_settings_screen(const Row &row, const UiState &state) noexcept {
     const bool failed = notice == HistoryNotice::error || notice == HistoryNotice::load_error ||
                         status == SettingsStatus::failed;
     description(row, 13, 106, message, failed ? row.theme.danger : row.theme.muted);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", row.highlight, row.theme.text, 122);
+    key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
+    key_hint(row, 175, back, "Volver", row.highlight, row.theme.text, 122);
+}
+
+void security_screen(const Row &row, const UiState &state, bool changing) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, changing ? "Cambiar clave" : "Seguridad", row.theme.text, 2);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
+    const auto notice = state.security_notice;
+    if (changing) {
+        const auto stage = state.key_change_stage;
+        text(row, 15, 44, stage == KeyChangeStage::current ? "Clave actual" :
+             stage == KeyChangeStage::replacement ? "Nueva clave" : "Repite la nueva clave", row.theme.text);
+        outline(row, {12, 57, 228, 74}, row.highlight);
+        for (int i = 0, n = std::clamp(state.key_change_length, 0, static_cast<int>(LockInput::capacity)); i < n; ++i)
+            row.fill(18 + i * 7, 64, 3, 3, row.highlight);
+        const char *message = notice == SecurityNotice::denied ? "Clave incorrecta o espera activa" :
+             notice == SecurityNotice::io ? "No se pudo guardar la clave" :
+             notice == SecurityNotice::mismatch ? "Las claves no coinciden" :
+             notice == SecurityNotice::too_long ? "Clave demasiado larga. Reintenta" :
+             notice == SecurityNotice::weak || stage == KeyChangeStage::replacement ? "12-19: letras y numero o signo" :
+             "La clave no se muestra";
+        description(row, 13, 87, message, notice == SecurityNotice::none ? row.theme.muted : row.theme.danger);
+        key_hint(row, 8, "OK", "Continuar", row.highlight, row.theme.text, 122);
+        key_hint(row, 147, back, "Cancelar", row.highlight, row.theme.text, 122);
+        return;
+    }
+    const char *labels[] = {"< Nunca >", "< 1 min >", "< 5 min >", "< 15 min >"};
+    const auto selected = std::clamp(state.security_selection, 0, 1);
+    const auto timeout = std::clamp(static_cast<int>(state.auto_lock), 0, 3);
+    const char *names[] = {"Bloqueo automatico", "Cambiar clave"};
+    const char *values[] = {labels[timeout], state.can_change_key ? ">" : "No disponible"};
+    for (int i = 0; i < 2; ++i) {
+        const int y = 44 + i * 20;
+        if (i == selected) outline(row, {8, y, 232, y + 15}, row.highlight);
+        text(row, 14, y + 4, names[i], row.theme.text);
+        text(row, 145, y + 4, values[i], i == selected ? row.highlight : row.theme.muted);
+    }
+    const auto status = state.settings_status;
+    const char *message = notice == SecurityNotice::saved ? "Clave actualizada" :
+         status == SettingsStatus::failed ? "No se pudo guardar" :
+         status == SettingsStatus::saved ? "Ajustes guardados" :
+         status == SettingsStatus::dirty ? "Cambios sin guardar" : "Independiente de apagar pantalla";
+    description(row, 13, 103, message, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", row.highlight, row.theme.text, 122);
     key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
     key_hint(row, 175, back, "Volver", row.highlight, row.theme.text, 122);
@@ -1835,6 +1882,8 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::lock: lock_screen(row, state); break;
     case Screen::settings: settings_screen(row, state, false); break;
     case Screen::system_info: settings_screen(row, state, true); break;
+    case Screen::security_settings: security_screen(row, state, false); break;
+    case Screen::change_key: security_screen(row, state, true); break;
     case Screen::terminal_settings: terminal_settings_screen(row, state); break;
     case Screen::keyboard_test: keyboard_test_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;

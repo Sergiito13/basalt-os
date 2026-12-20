@@ -129,6 +129,23 @@ int main() {
         blocked.start();
         CHECK(!blocked.ready() && !blocked.press(LockKey::help));
     }
+    {
+        Store local = store;
+        Gate rotate(local);
+        rotate.start();
+        constexpr auto newer = u"Different7-Key";
+        CHECK(Gate::change(&rotate, u"incorrect", newer) == CredentialChange::denied);
+        CHECK(Gate::change(&rotate, phrase, newer) == CredentialChange::denied && rotate.waiting());
+        local.time += 1000;
+        local.write_error = true;
+        CHECK(Gate::change(&rotate, phrase, newer) == CredentialChange::io);
+        CHECK(Gate::verify(&rotate, phrase));
+        local.write_error = false;
+        CHECK(Gate::change(&rotate, phrase, newer) == CredentialChange::saved);
+        Gate rebooted(local);
+        rebooted.start();
+        CHECK(Gate::verify(&rebooted, newer) && !Gate::verify(&rebooted, phrase));
+    }
     Gate boot(store);
     boot.start();
     Media media;

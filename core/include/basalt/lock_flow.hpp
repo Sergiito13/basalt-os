@@ -36,7 +36,9 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, settings, system_info, keyboard_test, terminal_settings, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+bool strong_local_key(std::u16string_view value) noexcept;
+
+enum class LockScreen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -92,6 +94,16 @@ class LockFlow {
     TerminalStart terminal_start() const noexcept { return terminal_start_; }
     bool keep_history() const noexcept { return keep_history_; }
     HistoryNotice history_notice() const noexcept { return history_notice_; }
+    AutoLock auto_lock() const noexcept { return auto_lock_; }
+    bool poll_auto_lock() noexcept;
+    int security_selection() const noexcept { return security_selection_; }
+    bool can_change_key() const noexcept { return change_key_ != nullptr; }
+    KeyChangeStage key_change_stage() const noexcept { return key_change_stage_; }
+    SecurityNotice security_notice() const noexcept { return security_notice_; }
+    int key_change_length() const noexcept;
+    using ChangeKey = CredentialChange (*)(void *, std::u16string_view, std::u16string_view) noexcept;
+    void set_change_key(ChangeKey change, void *context) noexcept { change_key_ = change; change_context_ = context; }
+    bool open_security_settings() noexcept;
     int settings_selection() const noexcept { return settings_selection_; }
     int accent_index() const noexcept { return accent_index_; }
     void load_settings(SettingsStore &store) noexcept;
@@ -116,7 +128,7 @@ class LockFlow {
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
@@ -125,6 +137,7 @@ class LockFlow {
         key_repeat_mode_ = values.key_repeat;
         terminal_start_ = values.terminal_start;
         keep_history_ = values.keep_history;
+        auto_lock_ = values.auto_lock;
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
     bool dim_before_off_ = true;
@@ -136,6 +149,21 @@ class LockFlow {
     Card::Path last_terminal_dir_{'/'};
     int terminal_settings_selection_ = 0;
     HistoryNotice history_notice_ = HistoryNotice::none;
+    bool note_activity() noexcept;
+    bool in_settings() const noexcept;
+    AutoLock effective_auto_lock() const noexcept;
+    LockInput &key_change_input() noexcept;
+    void reset_key_change() noexcept;
+    AutoLock auto_lock_ = AutoLock::never;
+    std::uint64_t last_input_ms_ = 0;
+    bool input_clock_started_ = false, auto_locked_ = false;
+    LockScreen unlock_return_ = LockScreen::menu;
+    int security_selection_ = 0;
+    SecurityNotice security_notice_ = SecurityNotice::none;
+    KeyChangeStage key_change_stage_ = KeyChangeStage::current;
+    LockInput old_key_, new_key_, repeated_key_;
+    ChangeKey change_key_ = nullptr;
+    void *change_context_ = nullptr;
     bool save_settings() noexcept;
     SettingsStore *settings_store_ = nullptr;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};

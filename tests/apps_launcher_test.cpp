@@ -182,8 +182,143 @@ bool exercise(const char *image) {
     CHECK(flow.screen() == LockScreen::powered_off && !flow.press(LockKey::enter));
     return true;
 }
+
+struct AppSettings final : SettingsStore {
+    Record record{};
+    bool writes_fail = false;
+    int writes = 0;
+    bool read(Record &result) noexcept override { result = record; return true; }
+    bool write(const Record &next) noexcept override {
+        if (writes_fail) return false;
+        record = next;
+        ++writes;
+        return true;
+    }
+};
+
+bool exercise_order(const char *image) {
+    using K = LockKey;
+    using S = LockScreen;
+    AppSettings store;
+    SettingsValues old{};
+    old.brightness = 40;
+    old.keep_history = true;
+    store.record = SettingsStore::encode(old);
+    store.record[4] = 7;
+    SettingsValues migration{};
+    CHECK(SettingsStore::decode(store.record, migration) && !migration.quick_lock &&
+          migration.app_order == AppOrder::original && migration.app_favorites == 0);
+    // Migrate Phase 2's v8 quick-lock preference through Phase 3 saves.
+    store.record[4] = 8;
+    store.record[15] = 1;
+    CHECK(SettingsStore::decode(store.record, migration) && migration.quick_lock &&
+          migration.app_order == AppOrder::original && migration.app_favorites == 0);
+
+    auto unlock = [](LockFlow &f) {
+        return f.type(u'o') && f.type(u'k') && f.press(K::enter) && f.screen() == S::menu;
+    };
+    auto choose_settings = [](LockFlow &f) {
+        for (int i = 0; i < 8 && f.selection() != 3; ++i) if (!f.press(K::down)) return false;
+        if (!f.press(K::enter) || f.screen() != S::settings) return false;
+        for (int i = 0; i < settings_row_count && f.settings_selection() != static_cast<int>(SettingsRow::app_order); ++i)
+            if (!f.press(K::up)) return false;
+        return f.settings_selection() == static_cast<int>(SettingsRow::app_order);
+    };
+    auto open_apps = [](LockFlow &f) {
+        for (int i = 0; i < 8 && f.selection() != 2; ++i) if (!f.press(K::down)) return false;
+        return f.press(K::enter) && f.screen() == S::apps;
+    };
+    LockFlow flow(verify, nullptr);
+    flow.load_settings(store);
+    CHECK(unlock(flow) && flow.app_order() == AppOrder::original && flow.brightness() == 40);
+    CHECK(choose_settings(flow) && flow.press(K::right) && flow.app_order() == AppOrder::alphabetical);
+    CHECK(flow.press(K::escape) && flow.app_order() == AppOrder::original && store.writes == 0);
+    CHECK(choose_settings(flow) && flow.press(K::left) && flow.app_order() == AppOrder::favorites);
+    CHECK(flow.press(K::commands) && flow.settings_status() == SettingsStatus::saved);
+    if (image) {
+        UiState state{};
+        state.screen = Screen::settings;
+        state.settings_selection = flow.settings_selection();
+        state.app_order = flow.app_order();
+        state.physical_keyboard = true;
+        const auto path = std::string(image) + ".order-settings.bmp";
+        CHECK(write_bitmap(path.c_str(), state));
+    }
+    CHECK(flow.press(K::escape) && open_apps(flow) && flow.apps().selected() == AppId::calculator);
+    CHECK(flow.press(K::right) && flow.press(K::down) && flow.press(K::down));
+    CHECK(flow.apps().selected() == AppId::subnet && flow.apps().first_row() == 1);
+
+    device::Keyboard keyboard;
+    auto toggle = [&] {
+        keyboard.apply(raw_for(28, true), flow);
+        const bool changed = keyboard.apply(raw_for(2, true), flow);
+        keyboard.apply(raw_for(2, false), flow);
+        keyboard.apply(raw_for(28, false), flow);
+        return changed;
+    };
+    store.writes_fail = true;
+    CHECK(toggle() && flow.apps().favorite_save_failed() && store.writes == 1);
+    CHECK(flow.apps().selected() == AppId::subnet && !flow.apps().favorite(AppId::subnet));
+    store.writes_fail = false;
+    CHECK(toggle() && !flow.apps().favorite_save_failed() && store.writes == 2);
+    CHECK(flow.apps().selected() == AppId::subnet && flow.apps().favorite(AppId::subnet));
+    CHECK(flow.apps().selection() == 0 && flow.apps().first_row() == 0);
+    CHECK(flow.apps().at(1).id == AppId::calculator);
+    if (image) {
+        UiState state{};
+        state.screen = Screen::apps;
+        state.apps = &flow.apps();
+        state.physical_keyboard = true;
+        const auto path = std::string(image) + ".order-favorite.bmp";
+        CHECK(write_bitmap(path.c_str(), state));
+    }
+    CHECK(flow.press(K::enter) && flow.screen() == S::app_tool && flow.apps().selected() == AppId::subnet);
+    CHECK(flow.press(K::escape) && flow.apps().selected() == AppId::subnet);
+    CHECK(flow.press(K::right) && flow.press(K::commands));
+    CHECK(flow.apps().at(0).id == AppId::calculator && flow.apps().at(1).id == AppId::subnet);
+
+    SettingsValues decoded{};
+    CHECK(store.record[4] == 9 && SettingsStore::decode(store.record, decoded) && decoded.quick_lock);
+    CHECK(decoded.app_favorites == (app_bit(AppId::calculator) | app_bit(AppId::subnet)));
+    CHECK(decoded.brightness == old.brightness && decoded.keep_history == old.keep_history);
+    auto damaged = store.record;
+    damaged[17] = static_cast<std::uint8_t>(AppOrder::count);
+    CHECK(!SettingsStore::decode(damaged, decoded));
+    damaged = store.record;
+    damaged[19] = 128;
+    CHECK(!SettingsStore::decode(damaged, decoded));
+
+    LockFlow rebooted(verify, nullptr);
+    rebooted.load_settings(store);
+    CHECK(unlock(rebooted) && open_apps(rebooted));
+    CHECK(rebooted.app_order() == AppOrder::favorites && rebooted.apps().favorite(AppId::subnet));
+    CHECK(rebooted.press(K::right) && rebooted.apps().selected() == AppId::subnet);
+    CHECK(rebooted.press(K::commands) && rebooted.apps().selection() == 5 && rebooted.apps().first_row() == 1);
+    CHECK(!rebooted.apps().favorite(AppId::subnet));
+    CHECK(rebooted.press(K::escape) && choose_settings(rebooted));
+    CHECK(rebooted.press(K::left) && rebooted.app_order() == AppOrder::alphabetical);
+    CHECK(rebooted.press(K::commands) && rebooted.press(K::escape) && open_apps(rebooted));
+    for (int i = 1; i < Apps::count; ++i)
+        CHECK(std::string_view(rebooted.apps().at(i - 1).name) < rebooted.apps().at(i).name);
+    CHECK(rebooted.apps().favorite(AppId::calculator)); // A-Z hides no apps or preferences.
+    CHECK(rebooted.quick_lock() && rebooted.press(K::quick_lock) && rebooted.screen() == S::lock);
+    CHECK(rebooted.type(u'o') && rebooted.type(u'k') && rebooted.press(K::enter));
+    CHECK(rebooted.screen() == S::apps && rebooted.apps().favorite(AppId::calculator));
+
+    CHECK(rebooted.press(K::escape) && choose_settings(rebooted));
+    for (int i = 0; i < settings_row_count && rebooted.settings_selection() != static_cast<int>(SettingsRow::information); ++i)
+        CHECK(rebooted.press(K::up));
+    CHECK(rebooted.press(K::enter) && rebooted.screen() == S::system_info);
+    CHECK(rebooted.press(K::commands) && rebooted.reset_settings_notice() == ResetSettingsNotice::confirm);
+    CHECK(rebooted.press(K::enter) && rebooted.reset_settings_notice() == ResetSettingsNotice::restored);
+    CHECK(SettingsStore::decode(store.record, decoded) && decoded == SettingsValues{});
+    CHECK(rebooted.press(K::escape) && rebooted.press(K::escape) && open_apps(rebooted));
+    CHECK(rebooted.app_order() == AppOrder::original && !rebooted.apps().favorite(AppId::calculator));
+    return true;
+}
 } // namespace
 
 int main(int argc, char **argv) {
-    return exercise(argc > 1 ? argv[1] : nullptr) ? 0 : 1;
+    const char *image = argc > 1 ? argv[1] : nullptr;
+    return exercise(image) && exercise_order(image) ? 0 : 1;
 }

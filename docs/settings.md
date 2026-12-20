@@ -134,3 +134,17 @@ Pulsa **OK** para guardar y aplicar los valores de fábrica de Ajustes, o
 no se aplican los valores de fábrica. No modifica el PIN ni toca la microSD.
 El historial ya guardado se conserva; **Guardar historial** vuelve a
 desactivarse y puedes volver a activarlo para recuperar las entradas.
+
+## Orden de Apps
+
+En **Ajustes → Orden de Apps**, usa izquierda/derecha para elegir **Original**
+(orden del sistema), **A–Z** o **Favoritas** (favoritas primero y, en cada grupo,
+por nombre). Guarda con **Fn+2** (F2 en el simulador); salir sin guardar no
+cambia el orden.
+
+En **Apps**, selecciona una tarjeta y pulsa **Fn+2** (**F2**) para marcarla
+con un asterisco. Pulsa de nuevo para quitarla. Este cambio se guarda al
+momento, también en orden Original o A–Z. Si el guardado falla, el asterisco
+y el orden no cambian. Si la tarjeta se mueve, el foco sigue en esa app.
+La vista sigue mostrando todas las apps integradas. Restablecer los ajustes
+vuelve a Original y quita las marcas, sin eliminar aplicaciones.

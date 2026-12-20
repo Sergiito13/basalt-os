@@ -1481,7 +1481,8 @@ void apps_screen(const Row &row, const UiState &state) noexcept {
     launcher_header(row, state.menu_demo_status);
     static constexpr Apps fallback{};
     const auto &apps = state.apps ? *state.apps : fallback;
-    text(row, 9, 19, "Apps instaladas", row.theme.text);
+    text(row, 9, 19, apps.favorite_save_failed() ? "No se pudo guardar" : "Apps instaladas",
+         apps.favorite_save_failed() ? row.theme.danger : row.theme.text);
     char count[32]{};
     std::snprintf(count, sizeof count, "%d/%d", apps.selection() + 1, Apps::count);
     text(row, 207, 19, count, row.theme.muted);
@@ -1491,12 +1492,13 @@ void apps_screen(const Row &row, const UiState &state) noexcept {
         const int x = 8 + (slot % Apps::columns) * 112;
         const int y = 33 + (slot / Apps::columns) * 40;
         const bool selected = index == apps.selection();
-        const auto &app = installed_apps[static_cast<std::size_t>(index)];
+        const auto &app = apps.at(index);
         row.fill(x + 1, y + 1, 104, 35, selected && state.accent_index == 0 ? row.theme.selected_app_card : row.theme.app_card);
         outline(row, {x, y, x + 107, y + 37}, selected ? highlight : row.theme.border);
         app_icon(row, app.id, x + 6, y + 6);
         text(row, x + 34, y + 8, app.name, row.theme.text);
         description(row, x + 34, y + 22, app.category, row.theme.muted);
+        if (apps.favorite(app.id)) text(row, x + 95, y + 22, "*", highlight);
     }
     if (Apps::rows > Apps::visible_rows) {
         constexpr int track = 77;
@@ -1505,7 +1507,7 @@ void apps_screen(const Row &row, const UiState &state) noexcept {
         row.fill(232, 33 + (track - thumb) * apps.first_row() / (Apps::rows - Apps::visible_rows),
                  2, thumb, highlight);
     }
-    apps_footer(row, state, "Abrir", nullptr);
+    apps_footer(row, state, "Abrir", apps.favorite(apps.selected()) ? "Desmarcar" : "Favorito");
 }
 
 void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
@@ -1554,7 +1556,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
         const char *names[] = {"Brillo", "Color de acento", "Sistema", "Restaurar aspecto",
                                "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas",
-                               "Al desbloquear", "Terminal", "Seguridad"};
+                               "Orden de Apps", "Al desbloquear", "Terminal", "Seguridad"};
         char timeout[20]{};
         const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
         std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
@@ -1565,9 +1567,12 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         static_assert(std::size(destinations) == static_cast<int>(UnlockDestination::count));
         const int destination = std::clamp(static_cast<int>(state.unlock_destination), 0,
                                            static_cast<int>(std::size(destinations)) - 1);
+        constexpr const char *orders[] = {"< Original >", "< A-Z >", "< Favoritas >"};
+        static_assert(std::size(orders) == static_cast<int>(AppOrder::count));
+        const int order = std::clamp(static_cast<int>(state.app_order), 0, static_cast<int>(AppOrder::count) - 1);
         const char *values[] = {value, color, ">", "OK", timeout,
                                !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
-                               repeat, ">", destinations[destination], ">", ">"};
+                               repeat, ">", orders[order], destinations[destination], ">", ">"};
         static_assert(std::size(names) == settings_row_count && std::size(values) == settings_row_count);
         constexpr int visible = 6;
         const int first = std::max(0, selected - visible + 1);
@@ -1588,6 +1593,7 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
                              status == SettingsStatus::dirty ? "Cambios sin guardar" :
                              selected == 5 && !timeout_index ? "Elige un tiempo de apagado" :
                              selected == static_cast<int>(SettingsRow::unlock_destination) ? "Izq / der: pantalla tras el PIN" :
+                             selected == static_cast<int>(SettingsRow::app_order) ? "Izq / der: ordenar las apps" :
                              selected == 2 || selected == 3 || selected >= 7 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
         description(row, 13, 108, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", highlight, row.theme.text, 122);
@@ -1754,7 +1760,7 @@ void app_tool_screen(const Row &row, const UiState &state) noexcept {
     launcher_header(row, state.menu_demo_status);
     if (!state.apps) return;
     const auto &apps = *state.apps;
-    const auto &app = installed_apps[static_cast<std::size_t>(apps.selection())];
+    const auto &app = apps.at(apps.selection());
     app_icon(row, app.id, 12, 22);
     text(row, 44, 27, app.name, row.theme.text, 2);
     if (app.id == AppId::subnet) {

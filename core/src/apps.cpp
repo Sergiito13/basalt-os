@@ -7,6 +7,30 @@
 
 namespace basalt {
 
+void Apps::configure(AppOrder order, AppFavorites favorites, bool keep_selection) noexcept {
+    const auto previous = selected();
+    favorites_ = favorites;
+    favorite_save_failed_ = false;
+    for (std::size_t i = 0; i < order_.size(); ++i) order_[i] = static_cast<std::uint8_t>(i);
+    if (order != AppOrder::original) {
+        std::sort(order_.begin(), order_.end(), [&](auto left, auto right) {
+            const auto &lhs = installed_apps[left];
+            const auto &rhs = installed_apps[right];
+            if (order == AppOrder::favorites && favorite(lhs.id) != favorite(rhs.id))
+                return favorite(lhs.id);
+            const auto name = std::string_view(lhs.name).compare(rhs.name);
+            return name != 0 ? name < 0 : left < right;
+        });
+    }
+    if (keep_selection) {
+        for (int i = 0; i < count; ++i) {
+            if (at(i).id == previous) { selection_ = i; break; }
+        }
+        first_row_ = std::clamp(first_row_, std::max(0, selection_ / columns - visible_rows + 1),
+                               std::min(std::max(rows - visible_rows, 0), selection_ / columns));
+    } else selection_ = first_row_ = 0;
+}
+
 bool Apps::move(int dx, int dy) noexcept {
     const auto row = selection_ / columns + dy;
     const auto column = selection_ % columns + dx;
@@ -15,6 +39,7 @@ bool Apps::move(int dx, int dy) noexcept {
     if (dx == 0) next = std::min(next, count - 1);
     if (next >= count || next == selection_) return false;
     selection_ = next;
+    favorite_save_failed_ = false;
     if (row < first_row_) first_row_ = row;
     if (row >= first_row_ + visible_rows) first_row_ = row - visible_rows + 1;
     return true;
@@ -22,7 +47,11 @@ bool Apps::move(int dx, int dy) noexcept {
 
 void Apps::open() noexcept {
     const int selection = selection_, first = first_row_;
+    const auto order = order_;
+    const auto favorites = favorites_;
     reset();
+    order_ = order;
+    favorites_ = favorites;
     selection_ = selection;
     first_row_ = first;
 }

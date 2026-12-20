@@ -8,7 +8,13 @@
 
 namespace basalt {
 
-enum class AppId { calculator, stopwatch, converter, monitor, network, subnet };
+// These numeric IDs are part of the persisted favorites mask. Do not renumber.
+enum class AppId : std::uint8_t { calculator = 0, stopwatch = 1, converter = 2, monitor = 3, network = 4, subnet = 5 };
+enum class AppOrder : std::uint8_t { original, alphabetical, favorites, count };
+using AppFavorites = std::uint16_t;
+constexpr AppFavorites app_bit(AppId id) noexcept {
+    return static_cast<AppFavorites>(1u << static_cast<unsigned>(id));
+}
 
 struct InstalledApp {
     AppId id;
@@ -26,6 +32,21 @@ inline constexpr std::array<InstalledApp, 6> installed_apps{{
     {AppId::subnet, "Subredes", "RED"},
 }};
 
+inline constexpr AppFavorites app_favorites_mask = [] {
+    unsigned mask = 0;
+    for (const auto &app : installed_apps) mask |= app_bit(app.id);
+    return static_cast<AppFavorites>(mask);
+}();
+static_assert(installed_apps.size() <= 16);
+static_assert([] {
+    unsigned seen = 0;
+    for (const auto &app : installed_apps) {
+        if (static_cast<unsigned>(app.id) >= 16 || (seen & app_bit(app.id))) return false;
+        seen |= app_bit(app.id);
+    }
+    return true;
+}(), "Favorite IDs must be unique mask bits");
+
 class Apps {
 public:
     static constexpr int columns = 2, visible_rows = 2;
@@ -35,7 +56,14 @@ public:
 
     int selection() const noexcept { return selection_; }
     int first_row() const noexcept { return first_row_; }
-    AppId selected() const noexcept { return installed_apps[static_cast<std::size_t>(selection_)].id; }
+    const InstalledApp &at(int index) const noexcept {
+        return installed_apps[order_[static_cast<std::size_t>(index)]];
+    }
+    AppId selected() const noexcept { return at(selection_).id; }
+    bool favorite(AppId app) const noexcept { return (favorites_ & app_bit(app)) != 0; }
+    void configure(AppOrder order, AppFavorites favorites, bool keep_selection = false) noexcept;
+    bool favorite_save_failed() const noexcept { return favorite_save_failed_; }
+    void favorite_save_failed(bool failed) noexcept { favorite_save_failed_ = failed; }
     void reset() noexcept { *this = Apps{}; }
     bool move(int dx, int dy) noexcept;
     void open() noexcept;
@@ -54,6 +82,13 @@ public:
 
 private:
     int selection_ = 0, first_row_ = 0, length_ = 0;
+    std::array<std::uint8_t, installed_apps.size()> order_ = [] {
+        std::array<std::uint8_t, installed_apps.size()> result{};
+        for (std::size_t i = 0; i < result.size(); ++i) result[i] = static_cast<std::uint8_t>(i);
+        return result;
+    }();
+    AppFavorites favorites_ = 0;
+    bool favorite_save_failed_ = false;
     std::array<char, capacity + 1> text_{};
     std::array<char, 35> result_{};
     std::optional<IPv4Subnet> subnet_;

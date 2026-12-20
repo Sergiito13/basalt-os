@@ -534,6 +534,16 @@ void launcher_icon(const Row& row, int category, int x, int top, Color ink) noex
 unsigned compact_glyph(unsigned ch) noexcept {
     // Additional 3x5 glyphs for descriptions; the original lock hints are unchanged.
     switch (ch) {
+    case '-': return 0b000000111000000;
+    case '4': return 0b101101111001001;
+    case '5': return 0b111100111001111;
+    case '9': return 0b111101111001111;
+    case '8': return 0b111101111101111;
+    case '7': return 0b111001010010010;
+    case '6': return 0b111100111101111;
+    case '0': return 0b111101101101111;
+    case ':': return 0b000010000010000;
+    case '.': return 0b000000000000010;
     case 'K': return 0b101110100110101;
     case 'B': return 0b110101110101110;
     case 'G': return 0b111100101101111;
@@ -1356,11 +1366,20 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
 
 void app_icon(const Row &row, AppId id, int x, int y) noexcept {
     constexpr Color colors[] {rgb(89, 180, 246), rgb(107, 218, 173), rgb(194, 155, 250),
-                             rgb(247, 151, 92), rgb(105, 206, 219)};
+                             rgb(247, 151, 92), rgb(105, 206, 219), rgb(113, 199, 255)};
     const auto ink = colors[static_cast<unsigned>(id)];
     row.fill(x, y, 24, 24, rgb(19, 25, 34));
     outline(row, {x, y, x + 24, y + 24}, ink);
     switch (id) {
+    case AppId::subnet:
+        row.fill(x + 10, y + 5, 4, 4, ink);
+        row.line(x + 11, y + 9, x + 11, y + 12, white);
+        row.line(x + 6, y + 12, x + 17, y + 12, white);
+        for (const int dx : {6, 11, 17}) {
+            row.line(x + dx, y + 12, x + dx, y + 15, white);
+            row.fill(x + dx - 1, y + 15, 3, 3, ink);
+        }
+        break;
     case AppId::calculator:
         row.box(x + 6, y + 5, 12, 14, ink);
         row.fill(x + 8, y + 8, 8, 2, ink);
@@ -1433,15 +1452,55 @@ void apps_screen(const Row &row, const UiState &state) noexcept {
         row.fill(232, 33 + (track - thumb) * apps.first_row() / (Apps::rows - Apps::visible_rows),
                  2, thumb, accent);
     }
-    apps_footer(row, state, "Abrir", "Instalar");
+    apps_footer(row, state, "Abrir", nullptr);
 }
 
-void app_install_screen(const Row &row, const UiState &state) noexcept {
-    launcher_header(row, state.menu_demo_status);
-    text(row, 120, 27, "Instalar apps", white, 2, true);
-    text(row, 120, 58, "Catalogo no configurado", accent, 1, true);
-    text(row, 120, 78, "No hay descargas disponibles", muted, 1, true);
-    apps_footer(row, state, nullptr, nullptr);
+void format_ipv4(char (&out)[16], std::uint32_t address) noexcept {
+    std::snprintf(out, sizeof out, "%u.%u.%u.%u",
+                  static_cast<unsigned>((address >> 24) & 255), static_cast<unsigned>((address >> 16) & 255),
+                  static_cast<unsigned>((address >> 8) & 255), static_cast<unsigned>(address & 255));
+}
+
+void subnet_screen(const Row &row, const UiState &state, const Apps &apps) noexcept {
+    text(row, 200, 30, "IPv4", muted);
+    row.box(10, 48, 220, 14, accent);
+    const auto *input = apps.input();
+    if (*input) text(row, 15, 52, input, white);
+    else text(row, 21, 52, "IP/prefijo", muted);
+    row.fill(15 + static_cast<int>(std::strlen(input)) * 6, 52, 1, 7, accent);
+
+    if (apps.result_error()) {
+        text(row, 120, 83, "IP/prefijo no válido", error, 1, true);
+        description(row, 15, 67, "Ej: 192.168.10.37/27", muted);
+    } else if (const auto &subnet = apps.subnet()) {
+        char mask[16], network[16], broadcast[16], first[16], last[16], range[34], hosts[32];
+        format_ipv4(mask, subnet->mask);
+        format_ipv4(network, subnet->network);
+        format_ipv4(broadcast, subnet->broadcast);
+        format_ipv4(first, subnet->first);
+        format_ipv4(last, subnet->last);
+        if (subnet->first == subnet->last) std::snprintf(range, sizeof range, "%s", first);
+        else std::snprintf(range, sizeof range, "%s - %s", first, last);
+        if (subnet->prefix == 31) std::snprintf(hosts, sizeof hosts, "2 endpoints (P2P)");
+        else if (subnet->prefix == 32) std::snprintf(hosts, sizeof hosts, "1 IP");
+        else std::snprintf(hosts, sizeof hosts, "%llu IPs útiles", static_cast<unsigned long long>(subnet->address_count));
+
+        text(row, 12, 66, "Máscara", muted);
+        text(row, 12, 75, "Red", muted);
+        text(row, 12, 84, "Broadcast", muted);
+        text(row, 12, 93, "Rango", muted);
+        text(row, 12, 102, "Hosts", muted);
+        text(row, 72, 66, mask, white);
+        text(row, 72, 75, network, white);
+        text(row, 72, 84, subnet->has_broadcast() ? broadcast : "No aplica", white);
+        if (std::strlen(range) <= 29) text(row, 62, 93, range, white);
+        else description(row, 72, 94, range, white);
+        text(row, 72, 102, hosts, accent);
+    } else {
+        description(row, 15, 67, "Ej: 192.168.10.37/27", muted);
+        text(row, 120, 94, "Pulsa OK para calcular", white, 1, true);
+    }
+    apps_footer(row, state, "Calcular", "Limpiar");
 }
 
 void app_tool_screen(const Row &row, const UiState &state) noexcept {
@@ -1451,6 +1510,10 @@ void app_tool_screen(const Row &row, const UiState &state) noexcept {
     const auto &app = installed_apps[static_cast<std::size_t>(apps.selection())];
     app_icon(row, app.id, 12, 22);
     text(row, 44, 27, app.name, white, 2);
+    if (app.id == AppId::subnet) {
+        subnet_screen(row, state, apps);
+        return;
+    }
     if (app.id == AppId::stopwatch) {
         const auto seconds = apps.seconds();
         char clock[24]{};
@@ -1632,7 +1695,6 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::wifi_inspector: wifi_screen(row, state); break;
     case Screen::apps: apps_screen(row, state); break;
     case Screen::app_tool: app_tool_screen(row, state); break;
-    case Screen::app_install: app_install_screen(row, state); break;
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;
     case Screen::viewer: viewer_screen(row, state); break;

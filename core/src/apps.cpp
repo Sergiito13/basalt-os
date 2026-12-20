@@ -34,9 +34,12 @@ bool Apps::type(char16_t ch) noexcept {
     } else if (selected() == AppId::converter) {
         if (!digit && (ch != u'-' || length_ != 0)) return false;
         if (length_ >= 7) return false;
+    } else if (selected() == AppId::subnet) {
+        if ((!digit && ch != u'.' && ch != u'/') || length_ >= 18) return false;
     } else return false;
     if (length_ == capacity) return false;
     text_[length_++] = static_cast<char>(ch);
+    subnet_.reset();
     result_[0] = 0;
     error_ = false;
     return true;
@@ -45,6 +48,7 @@ bool Apps::type(char16_t ch) noexcept {
 bool Apps::erase() noexcept {
     if (!length_) return false;
     text_[--length_] = 0;
+    subnet_.reset();
     result_[0] = 0;
     error_ = false;
     return true;
@@ -61,6 +65,12 @@ bool Apps::activate(std::uint64_t now) noexcept {
             started_ = now;
             running_ = true;
         }
+        return true;
+    }
+    if (id == AppId::subnet) {
+        if (!length_) return false;
+        subnet_ = ipv4_subnet({text_.data(), static_cast<std::size_t>(length_)});
+        error_ = !subnet_;
         return true;
     }
     if ((id != AppId::calculator && id != AppId::converter) || !length_) return false;
@@ -95,6 +105,8 @@ bool Apps::secondary() noexcept {
         error_ = false;
         return true;
     case AppId::calculator:
+    case AppId::subnet:
+        subnet_.reset();
         text_ = {};
         result_ = {};
         length_ = 0;

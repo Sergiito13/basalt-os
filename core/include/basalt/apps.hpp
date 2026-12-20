@@ -1,12 +1,14 @@
 #pragma once
 
+#include "basalt/ipv4_subnet.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
 namespace basalt {
 
-enum class AppId { calculator, stopwatch, converter, monitor, network };
+enum class AppId { calculator, stopwatch, converter, monitor, network, subnet };
 
 struct InstalledApp {
     AppId id;
@@ -15,12 +17,13 @@ struct InstalledApp {
 };
 
 // Built-ins are installed with the firmware. No executable files are loaded.
-inline constexpr std::array<InstalledApp, 5> installed_apps{{
+inline constexpr std::array<InstalledApp, 6> installed_apps{{
     {AppId::calculator, "Calculadora", "UTILIDAD"},
     {AppId::stopwatch, "Cronometro", "TIEMPO"},
     {AppId::converter, "Conversor", "UNIDADES"},
     {AppId::monitor, "Caldera", "SISTEMA"},
     {AppId::network, "Red", "RED"},
+    {AppId::subnet, "Subredes", "RED"},
 }};
 
 class Apps {
@@ -43,6 +46,7 @@ public:
     bool poll(std::uint64_t now) noexcept;
     const char *input() const noexcept { return text_.data(); }
     const char *result() const noexcept { return result_.data(); }
+    const std::optional<IPv4Subnet> &subnet() const noexcept { return subnet_; }
     bool result_error() const noexcept { return error_; }
     bool running() const noexcept { return running_; }
     bool to_fahrenheit() const noexcept { return to_fahrenheit_; }
@@ -52,6 +56,7 @@ private:
     int selection_ = 0, first_row_ = 0, length_ = 0;
     std::array<char, capacity + 1> text_{};
     std::array<char, 35> result_{};
+    std::optional<IPv4Subnet> subnet_;
     bool error_ = false, running_ = false, to_fahrenheit_ = true;
     std::uint64_t started_ = 0, accumulated_ = 0, seconds_ = 0;
 };

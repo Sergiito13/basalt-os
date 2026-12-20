@@ -14,7 +14,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, app_install, wifi_inspector, powered_off };
+enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {

@@ -74,7 +74,7 @@ int main() {
     CHECK(flow.poll_monitor(t0) == 127 && probe.reads == 1 && time_reads == 1 && battery_reads == 1 && version_reads == 1);
     CHECK(val(0) == "384.0 KiB" && val(1) == "128.0 KiB" && val(2) == "96.0 KiB" && val(3) == "0 B");
     CHECK(val(4) == "00:00:00" && val(5) == "test-firmware" && val(6) == "Montada");
-    CHECK(std::string_view(m.title()) == "CALDERA  CARDPUTER" &&
+    CHECK(std::string_view(m.title()) == "Monitor del sistema  ADV" &&
           std::string_view(m.label(3)) == "Pila min libre");
     CHECK(!flow.poll_monitor(t0 + 1999) && probe.reads == 1);
     CHECK(!flow.poll_monitor(t0 + 2000) && probe.reads == 2); // sample equal => no redraw
@@ -128,7 +128,7 @@ int main() {
 
     ResourceMonitor sim;
     sim.open(ResourceMonitor::Source::windows);
-    CHECK(std::string_view(sim.title()) == "CALDERA  SIMULADOR" &&
+    CHECK(std::string_view(sim.title()) == "Monitor del sistema  SIM" &&
           std::string_view(sim.label(0)) == "RAM host total" &&
           std::string_view(sim.label(6)) == "microSD demo");
     CHECK(sim.select(true) && std::string_view(sim.label(0)) == "SD demo libre");

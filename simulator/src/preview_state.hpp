@@ -58,9 +58,29 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     state.settings_selection = flow.settings_selection();
+    state.display_timeout = flow.display_timeout();
+    state.dim_before_off = flow.dim_before_off();
+    state.key_repeat = flow.key_repeat_mode();
+    state.auto_lock = flow.auto_lock();
+    state.key_change_stage = flow.key_change_stage();
+    state.security_notice = flow.security_notice();
+    state.security_selection = flow.security_selection();
+    state.key_change_length = flow.key_change_length();
+    state.can_change_key = flow.can_change_key();
+    state.terminal_start = flow.terminal_start();
+    state.history_notice = flow.history_notice();
+    state.terminal_settings_selection = flow.terminal_settings_selection();
+    state.keep_history = flow.keep_history();
+    state.history_store_available = flow.shell().has_history_store();
+    state.last_test_key = flow.last_test_key();
+    state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::security_settings: state.screen = Screen::security_settings; break;
+    case LockScreen::change_key: state.screen = Screen::change_key; break;
+    case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
+    case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
     case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; state.menu_demo_status = true; break;
@@ -110,7 +130,8 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.brightness = flow.brightness();
     state.settings_brightness = state.brightness;
     state.settings_sd_available = state.screen == Screen::system_info && flow.files().available();
-    if (state.screen == Screen::settings || state.screen == Screen::system_info) state.menu_demo_status = true;
+    if (state.screen == Screen::settings || state.screen == Screen::system_info || state.screen == Screen::keyboard_test || state.screen == Screen::terminal_settings)
+        state.menu_demo_status = true;
     state.selection = flow.selection();
     state.password_length = flow.password_length();
     state.invalid = flow.invalid();

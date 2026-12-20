@@ -24,7 +24,7 @@ using namespace basalt::preview;
 constexpr int scale = 3;
 constexpr int client_width = screen_width * scale;
 constexpr int client_height = screen_height * scale;
-constexpr UINT_PTR clock_timer = 1, utility_timer = 2;
+constexpr UINT_PTR clock_timer = 1, utility_timer = 2, repeat_timer = 3;
 constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
@@ -93,6 +93,7 @@ class Preview {
     explicit Preview(WelcomeArt art) : art_(art) {
         flow_.set_theme_store(&theme_);
         flow_.load_settings(settings_);
+        flow_.set_change_key(change_current, &path_);
         flow_.set_wifi_inspector(inspector_, demo_wifi_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
@@ -127,6 +128,29 @@ class Preview {
         dib_.bmiHeader.biCompression = BI_RGB;
     }
 
+    bool consume_idle_key(const MSG &message) {
+        const auto msg = message.message;
+        const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        const bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+        if (!focused_ || (!down && !up)) return false;
+        if (wake_key_) {
+            if (up && message.wParam == wake_key_) wake_key_ = 0;
+            return true;
+        }
+        if (!down) return false;
+        const auto was = display_.state();
+        const auto now = GetTickCount64();
+        display_.update(now, setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
+                        flow_.dim_before_off());
+        const bool wake = display_.activity(now);
+        if (wake) {
+            wake_key_ = message.wParam;
+            control_pending_ = false;
+        }
+        if (wake || was != DisplayIdle::State::on) refresh(message.hwnd);
+        return wake;
+    }
+
     LRESULT dispatch(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         switch (message) {
         case WM_CREATE:
@@ -144,7 +168,13 @@ class Preview {
             return 0;
         case WM_TIMER:
             if (wparam == clock_timer) {
-                if (flow_.poll_network()) refresh(window);
+                const bool changed = display_.update(GetTickCount64(),
+                    setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
+                    flow_.dim_before_off());
+                const bool locked = flow_.poll_auto_lock();
+                if (locked) { overlay_ = LockOverlay::none; stop_arrow(window); }
+                const bool network_changed = flow_.poll_network();
+                if (changed || locked || network_changed) refresh(window);
                 if (flow_.poll_app()) invalidate(window, 0, app_clock_layout::top, screen_width,
                                                app_clock_layout::top + app_clock_layout::height);
                 if (flow_.screen() == LockScreen::monitor) {
@@ -158,6 +188,14 @@ class Preview {
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
                 if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi()) refresh(window);
+            } else if (wparam == repeat_timer) {
+                if (!focused_ || display_.off() || flow_.screen() != repeat_screen_ ||
+                    modifiers() != repeat_modifiers_ || !(GetKeyState(static_cast<int>(held_arrow_)) & 0x8000)) {
+                    stop_arrow(window);
+                } else if (arrow_repeat_.tick(GetTickCount(), flow_.key_repeat_mode())) {
+                    display_.activity(GetTickCount64());
+                    key_down(window, held_arrow_);
+                }
             }
             return 0;
         case WM_TIMECHANGE:
@@ -171,6 +209,7 @@ class Preview {
             focused_ = message == WM_SETFOCUS;
             control_pending_ = false;
             if (focused_) refresh_clock(window);
+            else { wake_key_ = 0; stop_arrow(window); }
             if (setup_ == Setup::none && flow_.screen() == LockScreen::lock) {
                 refresh(window);
             } else if (setup_ == Setup::none && flow_.screen() == LockScreen::terminal) {
@@ -181,6 +220,7 @@ class Preview {
             control_pending_ = false;
             return DefWindowProcW(window, message, wparam, lparam);
         case WM_KEYUP:
+            if (held_arrow_ && wparam == held_arrow_) stop_arrow(window);
             // Toggle on a standalone release so AltGr and Ctrl chords still work.
             if (wparam == VK_CONTROL && control_pending_ && focused_) {
                 control_pending_ = false;
@@ -196,6 +236,24 @@ class Preview {
                 return 0;
             }
             control_pending_ = false;
+            if (wparam == VK_LEFT || wparam == VK_RIGHT || wparam == VK_UP || wparam == VK_DOWN) {
+                // Use the BasaltOS delay, not the host OS's repeat rate.
+                if (lparam & (1L << 30)) return 0;
+                stop_arrow(window);
+                const auto before = flow_.screen();
+                key_down(window, wparam);
+                if (setup_ == Setup::none && overlay_ == LockOverlay::none &&
+                    before == flow_.screen() && before != LockScreen::keyboard_test &&
+                    flow_.key_repeat_mode() != KeyRepeatMode::disabled) {
+                    held_arrow_ = wparam;
+                    repeat_screen_ = before;
+                    repeat_modifiers_ = modifiers();
+                    arrow_repeat_.start(GetTickCount(), flow_.key_repeat_mode());
+                    if (!SetTimer(window, repeat_timer, 20, nullptr)) stop_arrow(window);
+                }
+                return 0;
+            }
+            stop_arrow(window);
             if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2) &&
                 (lparam & (1L << 30))) {
                 return 0;
@@ -218,6 +276,7 @@ class Preview {
         case WM_DESTROY:
             KillTimer(window, clock_timer);
             KillTimer(window, utility_timer);
+            stop_arrow(window);
             PostQuitMessage(0);
             return 0;
         default:
@@ -232,6 +291,19 @@ class Preview {
         return load_credential(path, current) == CredentialStatus::ready &&
                verify_credential(&current, password);
     }
+    static CredentialChange change_current(void *context, std::u16string_view password,
+                                           std::u16string_view next) noexcept {
+        if (!strong_local_key(next) || !verify_current(context, password)) return CredentialChange::denied;
+        Credential replacement{};
+        const auto &path = *static_cast<const std::filesystem::path *>(context);
+        try {
+            return create_credential(next, replacement) && save_credential(path, replacement, true) ?
+                CredentialChange::saved : CredentialChange::io;
+        } catch (...) {
+            return CredentialChange::io;
+        }
+    }
+
     bool update_clock() {
         SYSTEMTIME local{};
         GetLocalTime(&local);
@@ -258,6 +330,8 @@ class Preview {
         state.date = date_.data();
         state.cursor = focused_;
         state.overlay = overlay_;
+        if (display_.off()) state.screen = Screen::powered_off;
+        else state.brightness = display_.brightness(state.brightness);
         return state;
     }
 
@@ -300,9 +374,14 @@ class Preview {
             painted_state_->brightness != state.brightness ||
             painted_state_->accent_index != state.accent_index ||
             (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
-                painted_state_->settings_status != state.settings_status))) {
+                painted_state_->settings_status != state.settings_status ||
+                painted_state_->settings_brightness != state.settings_brightness ||
+                painted_state_->display_timeout != state.display_timeout ||
+                painted_state_->dim_before_off != state.dim_before_off ||
+                painted_state_->key_repeat != state.key_repeat))) {
             InvalidateRect(window, nullptr, FALSE);
-        } else if (state.screen == Screen::apps || state.screen == Screen::app_tool) {
+        } else if (state.screen == Screen::apps || state.screen == Screen::app_tool ||
+                   state.screen == Screen::keyboard_test) {
             invalidate(window, 4, 15, 236, screen_height);
         } else if (state.screen == Screen::net_diag || state.screen == Screen::wifi_inspector) {
             invalidate(window, 0, 0, screen_width, screen_height);
@@ -353,6 +432,18 @@ class Preview {
         InvalidateRect(window, &field, FALSE);
     }
 
+    static unsigned modifiers() {
+        return ((GetKeyState(VK_CONTROL) & 0x8000) ? 1u : 0u) |
+               ((GetKeyState(VK_SHIFT) & 0x8000) ? 2u : 0u) |
+               ((GetKeyState(VK_MENU) & 0x8000) ? 4u : 0u);
+    }
+
+    void stop_arrow(HWND window) {
+        if (held_arrow_) KillTimer(window, repeat_timer);
+        held_arrow_ = 0;
+        arrow_repeat_.stop();
+    }
+
     void key_down(HWND window, WPARAM key) {
         if (setup_ != Setup::none) {
             if (key == VK_BACK && setup_input().backspace()) {
@@ -387,10 +478,7 @@ class Preview {
                 break;
             }
         }
-        if (key == VK_F2 && flow_.screen() == LockScreen::menu) {
-            setup_ = Setup::choose;
-            setup_status_ = L"";
-            painted_state_.reset();
+        if (key == VK_F2 && flow_.open_security_settings()) {
             refresh(window);
             return;
         }
@@ -513,6 +601,11 @@ class Preview {
     LockOverlay overlay_ = LockOverlay::none;
     bool control_pending_ = false;
     WelcomeArt art_;
+    DisplayIdle display_;
+    WPARAM wake_key_ = 0, held_arrow_ = 0;
+    KeyRepeat arrow_repeat_;
+    LockScreen repeat_screen_{};
+    unsigned repeat_modifiers_ = 0;
     bool focused_ = false, utility_timer_active_ = false;
     SYSTEMTIME shown_time_{};
     std::array<char, 6> clock_{};
@@ -561,6 +654,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     MSG message{};
     BOOL result;
     while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+        // Before translating, so a wake keystroke cannot ever enqueue WM_CHAR.
+        if (message.hwnd == window && preview.consume_idle_key(message)) continue;
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }

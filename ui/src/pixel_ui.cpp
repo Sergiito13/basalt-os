@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstring>
 #include "basalt/pixel_ui.hpp"
+#include "basalt/lock_flow.hpp"
 #include "basalt/system_identity.hpp"
 
 #include "teide_asset.hpp"
@@ -1489,31 +1490,148 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
             text(row, 111, y, values[i], row.theme.muted);
             if (i < 2) row.fill(12, y + 12, 216, 1, row.theme.border);
         }
+        description(row, 14, 105, "Memoria, microSD y bateria en vivo", row.theme.muted);
+        key_hint(row, 8, "OK", "Diagnostico", highlight, row.theme.text, 122);
     } else {
         const int accent_id = std::clamp(state.accent_index, 0, system_accent_count - 1);
-        const int selected = std::clamp(state.settings_selection, 0, 3);
+        const int selected = std::clamp(state.settings_selection, 0, settings_row_count - 1);
         char value[22]{};
         char color[22]{};
         std::snprintf(value, sizeof value, "< %d%% >", state.settings_brightness);
         std::snprintf(color, sizeof color, "< %s >", system_accent_names[accent_id]);
-        const char *names[] = {"Brillo", "Color de acento", "Informacion", "Restaurar aspecto"};
-        const char *values[] = {value, color, ">", "OK"};
-        for (int i = 0; i < 4; ++i) {
-            const int y = 40 + i * 16;
-            if (i == selected) outline(row, {8, y, 232, y + 15}, highlight);
-            text(row, 15, y + 4, names[i], row.theme.text);
-            text(row, 142, y + 4, values[i], i == selected ? highlight : row.theme.muted);
+        const char *names[] = {"Brillo", "Color de acento", "Sistema", "Restaurar aspecto",
+                               "Apagar pantalla", "Atenuar antes", "Repetir flechas", "Prueba de teclas", "Terminal", "Seguridad"};
+        char timeout[20]{};
+        const int timeout_index = std::clamp(static_cast<int>(state.display_timeout), 0, display_timeout_count - 1);
+        std::snprintf(timeout, sizeof timeout, "< %s >", display_timeout_labels[timeout_index]);
+        char repeat[22]{};
+        const int repeat_index = std::clamp(static_cast<int>(state.key_repeat), 0, key_repeat_count - 1);
+        std::snprintf(repeat, sizeof repeat, "< %s >", key_repeat_labels[repeat_index]);
+        const char *values[] = {value, color, ">", "OK", timeout,
+                               !timeout_index ? "No aplica" : state.dim_before_off ? "< Si >" : "< No >",
+                               repeat, ">", ">", ">"};
+        constexpr int visible = 6;
+        const int first = std::max(0, selected - visible + 1);
+        for (int i = first; i < first + visible; ++i) {
+            const int y = 36 + (i - first) * 12;
+            const bool enabled = i != 5 || timeout_index;
+            if (i == selected) outline(row, {8, y, 232, y + 12}, highlight);
+            text(row, 15, y + 2, names[i], enabled ? row.theme.text : row.theme.subdued);
+            text(row, 142, y + 2, values[i], i == selected && enabled ? highlight : row.theme.muted);
         }
+        row.fill(235, 36, 1, 72, row.theme.border);
+        row.fill(235, 36 + (first * 72) / settings_row_count, 1,
+                 visible * 72 / settings_row_count, highlight);
         const auto status = state.settings_status;
         const char *notice = status == SettingsStatus::failed ? "No se pudo guardar" :
                              status == SettingsStatus::saved ? "Ajustes guardados" :
                              status == SettingsStatus::dirty ? "Cambios sin guardar" :
-                             selected < 2 ? "Izq / der: cambiar" : "OK para abrir o restaurar";
+                             selected == 5 && !timeout_index ? "Elige un tiempo de apagado" :
+                             selected == 2 || selected == 3 || selected >= 7 ? "OK para abrir o restaurar" : "Izq / der: cambiar";
         description(row, 13, 108, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", highlight, row.theme.text, 122);
         key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", highlight, row.theme.text, 122);
     }
     key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", highlight, row.theme.text, 122);
+}
+
+void keyboard_test_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "Prueba de teclas", row.theme.text, 2);
+    text(row, 120, 45, "Pulsa una tecla o un atajo", row.theme.muted, 1, true);
+    const auto *label = state.test_key_count && state.last_test_key ? state.last_test_key : "--";
+    text(row, 120, 63, label, row.highlight, 2, true);
+    char count[24]{};
+    std::snprintf(count, sizeof count, "Pulsaciones: %u", state.test_key_count);
+    text(row, 120, 91, count, row.theme.muted, 1, true);
+    apps_footer(row, state, nullptr, nullptr);
+}
+
+void terminal_settings_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "Terminal", row.theme.text, 2);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
+    if (state.history_notice == HistoryNotice::confirm) {
+        text(row, 120, 55, "Borrar historial guardado?", row.theme.text, 1, true);
+        text(row, 120, 75, "No borra archivos ni ajustes.", row.theme.muted, 1, true);
+        key_hint(row, 8, "OK", "Borrar", row.highlight, row.theme.text, 122);
+        key_hint(row, 149, back, "Cancelar", row.highlight, row.theme.text, 122);
+        return;
+    }
+    const char *names[] = {"Carpeta inicial", "Guardar historial", "Borrar guardado"};
+    const char *starts[] = {"< Inicio >", "< microSD >", "< Ultima >"};
+    const int idx = std::clamp(static_cast<int>(state.terminal_start), 0, 2);
+    const char *values[] = {starts[idx], !state.history_store_available ? "No disponible" :
+                            state.keep_history ? "< Si >" : "< No >", state.history_store_available ? "OK" : "--"};
+    for (int i = 0; i < 3; ++i) {
+        const int y = 41 + i * 18;
+        if (state.terminal_settings_selection == i) outline(row, {8, y, 232, y + 15}, row.highlight);
+        text(row, 14, y + 4, names[i], row.theme.text);
+        text(row, 143, y + 4, values[i], row.theme.muted);
+    }
+    const auto notice = state.history_notice;
+    const auto status = state.settings_status;
+    const char *message = notice == HistoryNotice::erased ? "Historial borrado" :
+                          notice == HistoryNotice::error ? "No se pudo borrar" :
+                          status == SettingsStatus::failed ? "No se pudo guardar" :
+                          status == SettingsStatus::saved ? "Ajustes guardados" :
+                          status == SettingsStatus::dirty ? "Cambios sin guardar" :
+                          notice == HistoryNotice::load_error ? "No se pudo leer el historial" :
+                          state.terminal_settings_selection == 0 ? "Ultima: solo en esta sesion" :
+                          state.terminal_settings_selection == 1 ? "Solo comandos sin argumentos" : "OK para borrar";
+    const bool failed = notice == HistoryNotice::error || notice == HistoryNotice::load_error ||
+                        status == SettingsStatus::failed;
+    description(row, 13, 106, message, failed ? row.theme.danger : row.theme.muted);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", row.highlight, row.theme.text, 122);
+    key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
+    key_hint(row, 175, back, "Volver", row.highlight, row.theme.text, 122);
+}
+
+void security_screen(const Row &row, const UiState &state, bool changing) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, changing ? "Cambiar clave" : "Seguridad", row.theme.text, 2);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
+    const auto notice = state.security_notice;
+    if (changing) {
+        const auto stage = state.key_change_stage;
+        text(row, 15, 44, stage == KeyChangeStage::current ? "Clave actual" :
+             stage == KeyChangeStage::replacement ? "Nueva clave" : "Repite la nueva clave", row.theme.text);
+        outline(row, {12, 57, 228, 74}, row.highlight);
+        for (int i = 0, n = std::clamp(state.key_change_length, 0, static_cast<int>(LockInput::capacity)); i < n; ++i)
+            row.fill(18 + i * 7, 64, 3, 3, row.highlight);
+        const char *message = notice == SecurityNotice::denied ? "Clave incorrecta o espera activa" :
+             notice == SecurityNotice::io ? "No se pudo guardar la clave" :
+             notice == SecurityNotice::mismatch ? "Las claves no coinciden" :
+             notice == SecurityNotice::too_long ? "Clave demasiado larga. Reintenta" :
+             notice == SecurityNotice::weak || stage == KeyChangeStage::replacement ? "12-19: letras y numero o signo" :
+             "La clave no se muestra";
+        description(row, 13, 87, message, notice == SecurityNotice::none ? row.theme.muted : row.theme.danger);
+        key_hint(row, 8, "OK", "Continuar", row.highlight, row.theme.text, 122);
+        key_hint(row, 147, back, "Cancelar", row.highlight, row.theme.text, 122);
+        return;
+    }
+    const char *labels[] = {"< Nunca >", "< 1 min >", "< 5 min >", "< 15 min >"};
+    const auto selected = std::clamp(state.security_selection, 0, 1);
+    const auto timeout = std::clamp(static_cast<int>(state.auto_lock), 0, 3);
+    const char *names[] = {"Bloqueo automatico", "Cambiar clave"};
+    const char *values[] = {labels[timeout], state.can_change_key ? ">" : "No disponible"};
+    for (int i = 0; i < 2; ++i) {
+        const int y = 44 + i * 20;
+        if (i == selected) outline(row, {8, y, 232, y + 15}, row.highlight);
+        text(row, 14, y + 4, names[i], row.theme.text);
+        text(row, 145, y + 4, values[i], i == selected ? row.highlight : row.theme.muted);
+    }
+    const auto status = state.settings_status;
+    const char *message = notice == SecurityNotice::saved ? "Clave actualizada" :
+         status == SettingsStatus::failed ? "No se pudo guardar" :
+         status == SettingsStatus::saved ? "Ajustes guardados" :
+         status == SettingsStatus::dirty ? "Cambios sin guardar" : "Independiente de apagar pantalla";
+    description(row, 13, 103, message, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Mover", row.highlight, row.theme.text, 122);
+    key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122);
+    key_hint(row, 175, back, "Volver", row.highlight, row.theme.text, 122);
 }
 
 void format_ipv4(char (&out)[16], std::uint32_t address) noexcept {
@@ -1766,6 +1884,10 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::lock: lock_screen(row, state); break;
     case Screen::settings: settings_screen(row, state, false); break;
     case Screen::system_info: settings_screen(row, state, true); break;
+    case Screen::security_settings: security_screen(row, state, false); break;
+    case Screen::change_key: security_screen(row, state, true); break;
+    case Screen::terminal_settings: terminal_settings_screen(row, state); break;
+    case Screen::keyboard_test: keyboard_test_screen(row, state); break;
     case Screen::menu: menu_screen(row, state, std::clamp(state.selection, 0, last_category)); break;
     case Screen::unavailable:
         unavailable_screen(row, state, std::clamp(state.selection, 0, last_category));

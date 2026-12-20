@@ -21,7 +21,7 @@ inline constexpr std::array<InstalledApp, 6> installed_apps{{
     {AppId::calculator, "Calculadora", "UTILIDAD"},
     {AppId::stopwatch, "Cronometro", "TIEMPO"},
     {AppId::converter, "Conversor", "UNIDADES"},
-    {AppId::monitor, "Caldera", "SISTEMA"},
+    {AppId::monitor, "Monitor", "SISTEMA"},
     {AppId::network, "Red", "RED"},
     {AppId::subnet, "Subredes", "RED"},
 }};

@@ -15,7 +15,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class Screen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -149,6 +149,20 @@ struct UiState {
     int brightness = 100;
     int settings_brightness = 100;
     int settings_selection = 0;
+    DisplayTimeout display_timeout = DisplayTimeout::never;
+    bool dim_before_off = true;
+    AutoLock auto_lock = AutoLock::never;
+    KeyChangeStage key_change_stage = KeyChangeStage::current;
+    SecurityNotice security_notice = SecurityNotice::none;
+    int security_selection = 0, key_change_length = 0;
+    bool can_change_key = false;
+    TerminalStart terminal_start = TerminalStart::home;
+    HistoryNotice history_notice = HistoryNotice::none;
+    int terminal_settings_selection = 0;
+    bool keep_history = false, history_store_available = false;
+    KeyRepeatMode key_repeat = KeyRepeatMode::normal;
+    const char *last_test_key = nullptr;
+    unsigned test_key_count = 0;
     SettingsStatus settings_status = SettingsStatus::current;
     int accent_index = 0;
     const UiTheme *theme = nullptr; // null uses Basalto dark

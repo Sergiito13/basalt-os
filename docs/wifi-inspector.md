@@ -42,4 +42,4 @@ verifica selección, nombres, canal y RSSI. Aléjate, pausa, vuelve y confirma
 que el teclado sigue respondiendo. Prueba un punto que anuncie BSS Load y otro
 que no; compara con el dato de ese punto y cambia de canal sin arrastrar su
 porcentaje. Repite abrir/salir del inspector y comprueba la memoria libre
-desde Caldera. No se requiere clave ni flasheo desde esta función.
+desde el Monitor del sistema. No se requiere clave ni flasheo desde esta función.

@@ -562,15 +562,22 @@ void Shell::record_persistent(std::string_view raw) noexcept {
     }
 }
 
-void Shell::enable_persistence() noexcept {
-    if (!history_enabled_ || !history_store_) return print("Guardado no disponible");
-    if (history_persistent_) return print(history_io_error_ ? "Error de historial guardado" : "Guardado activo");
+bool Shell::set_start_directory(std::string_view path) noexcept {
+    if (path == "/") { cwd_ = {'/'}; return true; }
+    Card::Path resolved{};
+    Card::Info info{};
+    if (card_.locate(Card::Path{'/'}, path, resolved, info) != Card::Error::none || !info.directory) return false;
+    cwd_ = resolved;
+    return true;
+}
+
+HistoryStore::Read Shell::restore_saved_history() noexcept {
+    if (!history_enabled_ || !history_store_) return HistoryStore::Read::io;
+    if (history_persistent_) return history_io_error_ ? HistoryStore::Read::io : HistoryStore::Read::ready;
     HistoryStore::Record data{};
     const auto result = history_store_->read(data);
-    if (result == HistoryStore::Read::io) return print("Error de historial guardado");
-    if (result == HistoryStore::Read::invalid ||
-        (result == HistoryStore::Read::ready && !valid_history(data)))
-        return print("Historial guardado no valido");
+    if (result == HistoryStore::Read::io || result == HistoryStore::Read::invalid) return result;
+    if (result == HistoryStore::Read::ready && !valid_history(data)) return HistoryStore::Read::invalid;
     history_ids_.fill(0);
     history_id_count_ = result == HistoryStore::Read::ready ? data[4] : 0;
     for (unsigned i = 0; i < history_id_count_; ++i) history_ids_[i] = data[5 + i];
@@ -585,6 +592,14 @@ void Shell::enable_persistence() noexcept {
     }
     history_persistent_ = true;
     history_io_error_ = false;
+    return result;
+}
+
+void Shell::enable_persistence() noexcept {
+    if (!history_enabled_ || !history_store_) return print("Guardado no disponible");
+    const auto result = restore_saved_history();
+    if (result == HistoryStore::Read::io) return print("Error de historial guardado");
+    if (result == HistoryStore::Read::invalid) return print("Historial guardado no valido");
     print("Guardado activo");
 }
 

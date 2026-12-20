@@ -37,6 +37,7 @@ void close_display();
 bool paint(const UiState &, int brightness = 100, Redraw redraw = Redraw::full);
 
 constexpr unsigned duty(int percent) {
+    if (percent == 0) return 0; // Intentional backlight off; saved brightness still starts at 10%.
     const int clamped = percent < 10 ? 10 : percent > 100 ? 100 : percent;
     // 10-bit timer at 5 kHz, below the S3 maximum resolution.
     // 1024 ticks keeps the shared supply continuously high at full brightness.

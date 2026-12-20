@@ -11,7 +11,7 @@ solo los cambios hechos desde el último guardado o desde la entrada.
 - **Color de acento:** Basalto (naranja), Hielo (azul claro), Hacker
   (verde neón) y Voltio (amarillo intenso). Se aplica a la interfaz
   común, incluidos los botones de Bloqueo, la Terminal, Archivos, Editor,
-  visor, Caldera y Red. No recolorea iconos, fondo artístico ni errores.
+  visor, Monitor y Red. No recolorea iconos, fondo artístico ni errores.
   Al volver a Basalto se respeta el color del prompt si se personalizó
   expresamente desde la terminal.
 - **Información:** versión del firmware, plataforma y microSD. «Sin montar»
@@ -38,3 +38,66 @@ seleccionarlo en el estado compartido sin reescribir pantallas. Los
 fondos artísticos y el estado apagado no se recolorean. La prueba de
 render aplica una segunda paleta a la misma interfaz; no se ofrece aún
 como opción de Ajustes.
+
+## Apagado de pantalla por inactividad
+
+- **Apagar pantalla:** Nunca (valor inicial), 30 s, 1 min o 5 min.
+- **Atenuar antes:** reduce el brillo a un máximo del 20 % durante los
+  últimos cinco segundos, sin subir un brillo configurado por debajo del 20 %.
+- Apagar la pantalla no suspende ni bloquea el equipo. El teclado sigue activo;
+  la primera pulsación despierta la pantalla sin escribir ni ejecutar nada.
+  En el Cardputer se descarta la combinación completa hasta soltar las teclas.
+- **Fn+2 Guardar** (F2 en Windows) conserva los dos valores. Salir sin guardar
+  restaura lo anterior. Los registros v1 mantienen el brillo y el color tras
+  actualizar, con apagado automático desactivado.
+- Prueba física pendiente: comprobar el brillo al atenuar, que se apaga la
+  retroiluminación y que Fn+2/OK solo despiertan desde pantalla apagada.
+
+## Teclado
+
+- **Repetir flechas**: Normal (400 ms de espera y después 100 ms entre
+  repeticiones), Rápida (260 ms y después 55 ms) o Desactivada. Un toque
+  siempre mueve una posición. OK y Guardar no forman parte de la repetición.
+- **Prueba de teclas**: muestra la última acción o carácter recibido y un
+  contador, sin guardarlos. Sal con Esc (Fn+` en la placa). No ejecuta
+  los atajos ni alimenta la consola o el campo de clave.
+- La preferencia se guarda con Fn+2 (F2 en Windows) desde Ajustes, nunca
+  desde la pantalla de prueba. Los registros v1 y v2 conservan sus ajustes y
+  usan repetición Normal al actualizar.
+
+## Terminal
+
+- **Carpeta inicial**: Inicio (`/`), microSD (`/sd`) o Última. Si la ruta no
+  existe, se abre Inicio. La ruta de Última vive solo en RAM y se olvida al
+  bloquear, apagar o reiniciar.
+- **Guardar historial** está desactivado por defecto. Si se activa y guarda,
+  se conservan hasta 16 identificadores de comandos de una lista cerrada
+  (p. ej. `pwd`, `ls`, `status`), sin rutas, argumentos ni texto libre.
+  Los registros usan memoria local separada del archivo de ajustes y la clave.
+- **Borrar guardado** requiere OK dos veces y se aplica en ese momento; no
+  depende de Guardar. Salir cancela la confirmación. Desactivar la opción deja
+  de cargar y guardar al abrir la siguiente terminal; para borrar lo anterior,
+  se usa la acción explícita.
+- Los registros de preferencias v1 a v3 conservan sus valores y abren Inicio
+  con historial persistente desactivado al actualizar.
+
+## Seguridad
+
+- **Bloqueo automático:** Nunca (inicial), 1, 5 o 15 min desde la última
+  pulsación. Funciona incluso con la pantalla apagada. Pide la clave y restaura
+  el trabajo que seguía abierto en RAM; cancela SSH y descarta borradores de
+  Ajustes y del cambio de clave. No modifica la configuración de pantalla.
+- **Cambiar clave:** introduce la actual, escribe la nueva y repítela.
+  Las tres entradas se muestran enmascaradas. La clave actual se verifica
+  justo antes de guardar con el mecanismo local existente; un error no
+  cambia las preferencias ni desactiva el bloqueo. En Windows, F2 desde el
+  menú principal abre Seguridad en vez de iniciar un cambio directo.
+
+## Sistema
+
+Desde **Ajustes → Sistema → OK Diagnóstico** se abre el Monitor del sistema. Sus dos
+páginas muestran memoria disponible, versión, actividad, estado y espacio
+de la microSD, y las lecturas de batería que estén disponibles. No se
+estima el porcentaje si el dispositivo solo informa del voltaje. En Windows
+la RAM es del equipo anfitrión y la microSD es simulada. Volver regresa a
+Sistema sin cambiar el borrador de Ajustes.

@@ -19,19 +19,7 @@ inline void wipe(void *buffer, std::size_t n) {
     while (n--) *p++ = 0;
 }
 
-inline bool strong(std::u16string_view value) {
-    if (value.size() < 12 || value.size() > LockInput::capacity) return false;
-    bool letter = false, other = false;
-    unsigned distinct = 0;
-    for (std::size_t i = 0; i < value.size(); ++i) {
-        const auto c = value[i];
-        if (c < 33 || c > 126) return false;
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) letter = true;
-        else other = true;
-        distinct += value.find(c) == i;
-    }
-    return letter && other && distinct >= 6;
-}
+inline bool strong(std::u16string_view value) { return strong_local_key(value); }
 
 // Persist across peripheral restarts, including the retry deadline.
 template<class Backend>
@@ -89,6 +77,19 @@ class Owner {
     bool ready() const { return stage == Stage::locked && !waiting(); }
     static bool verify(const void *ctx, std::u16string_view value) noexcept {
         return const_cast<Owner *>(static_cast<const Owner *>(ctx))->check(value);
+    }
+    static CredentialChange change(void *ctx, std::u16string_view current,
+                                   std::u16string_view next) noexcept {
+        auto &owner = *static_cast<Owner *>(ctx);
+        if (!strong(next) || !owner.check(current)) return CredentialChange::denied;
+        Record replacement{};
+        // Re-use the same record format and atomic NVS commit as initial setup.
+        const bool ok = owner.store.random(replacement.salt) &&
+            owner.store.derive(next, replacement.salt, replacement.hash) &&
+            owner.store.digest(replacement, replacement.checksum) &&
+            owner.store.create(replacement);
+        wipe(&replacement, sizeof replacement);
+        return ok ? CredentialChange::saved : CredentialChange::io;
     }
     const char *notice() const {
         if (stage == Stage::blocked) return "Error de acceso - bloqueado";

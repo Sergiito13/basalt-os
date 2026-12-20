@@ -1,4 +1,5 @@
 #include "settings_nvs.hpp"
+#include "history_nvs.hpp"
 #include "input.hpp"
 #include "sdkconfig.h"
 #ifdef CONFIG_BASALT_MOCK_NETWORK
@@ -78,9 +79,29 @@ struct Controller {
 UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     UiState state{};
     state.settings_selection = flow.settings_selection();
+    state.display_timeout = flow.display_timeout();
+    state.dim_before_off = flow.dim_before_off();
+    state.key_repeat = flow.key_repeat_mode();
+    state.auto_lock = flow.auto_lock();
+    state.key_change_stage = flow.key_change_stage();
+    state.security_notice = flow.security_notice();
+    state.security_selection = flow.security_selection();
+    state.key_change_length = flow.key_change_length();
+    state.can_change_key = flow.can_change_key();
+    state.terminal_start = flow.terminal_start();
+    state.history_notice = flow.history_notice();
+    state.terminal_settings_selection = flow.terminal_settings_selection();
+    state.keep_history = flow.keep_history();
+    state.history_store_available = flow.shell().has_history_store();
+    state.last_test_key = flow.last_test_key();
+    state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
+    case LockScreen::security_settings: state.screen = Screen::security_settings; break;
+    case LockScreen::change_key: state.screen = Screen::change_key; break;
+    case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
+    case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
     case LockScreen::lock: state.screen = Screen::lock; break;
@@ -134,9 +155,11 @@ void session(Access &gate) {
     static MockNetwork example;
     network = &example;
 #endif
-    auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network);
+    static NvsHistoryStore history;
+    auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network, nullptr, &history);
     static NvsSettingsStore settings;
     flow.load_settings(settings);
+    flow.set_change_key(Access::change, &gate);
     static WifiInspector inspector;
     flow.set_wifi_inspector(inspector, board_wifi_survey());
 #ifdef CONFIG_BASALT_BATTERY_MV
@@ -169,6 +192,8 @@ void session(Access &gate) {
     SessionInput input(gate, flow);
     bool waiting = gate.waiting();
     Refresh refresh;
+    DisplayIdle idle;
+    int light = -1;
     bool dirty = true;
     MediaPoll media;
     struct ProbeContext { const SdCard &sd; const MediaPoll &media; } context{sd, media};
@@ -197,12 +222,15 @@ void session(Access &gate) {
         }, &context);
     for (;;) {
         const auto now = xTaskGetTickCount();
+        dirty |= flow.poll_auto_lock();
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;
         const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS);
         if (media_changed) flow.viewer_media_changed();
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
-        const auto result = drain(controller, keys, input, xTaskGetTickCount() * portTICK_PERIOD_MS);
+        const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+        idle.update(ms, flow.display_timeout(), flow.dim_before_off());
+        const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
             ESP_LOGW(tag, "Keyboard desynchronized");
             return;
@@ -220,16 +248,20 @@ void session(Access &gate) {
         state.app_clock_changed = app_clock_changed;
         if (state.screen == Screen::monitor)
             state.monitor_changed = flow.poll_monitor(xTaskGetTickCount() * portTICK_PERIOD_MS);
-        const auto redraw = refresh.update(xTaskGetTickCount() * portTICK_PERIOD_MS, dirty, state);
-        if (redraw != Redraw::none) {
+        const int effective = idle.brightness(flow.brightness());
+        // Keep session polls alive, but do not transfer LCD pixels with the backlight off.
+        const auto redraw = idle.off() ? Redraw::none :
+            refresh.update(now * portTICK_PERIOD_MS, dirty || light == 0, state);
+        if (redraw != Redraw::none || light != effective) {
             state.cursor = refresh.cursor;
             state.lock_hint = gate.hint();
             if (state.lock_hint) state.password_length = gate.length();
-            if (!paint(state, flow.brightness(), redraw)) {
+            if (!paint(state, effective, redraw)) {
                 ESP_LOGW(tag, "Display transfer failed");
                 return;
             }
-            dirty = false;
+            light = effective;
+            if (redraw != Redraw::none) dirty = false;
         }
         vTaskDelay(pdMS_TO_TICKS(10) + 1);
     }

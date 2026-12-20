@@ -169,7 +169,7 @@ confirma. En Cardputer los cambios solo viven en RAM, sin escritura nueva
 a microSD. Consulta los [controles y límites](docs/shell-v2-roadmap.md#fase-5-editor-de-texto-20).
 
 
-#### Caldera: monitor de recursos
+#### Monitor del sistema
 
 `monitor/recursos` abre dos páginas con memoria, actividad, almacenamiento y
 estado disponible de los periféricos. Flechas cambia de página y Esc

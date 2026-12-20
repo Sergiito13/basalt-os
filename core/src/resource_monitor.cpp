@@ -110,9 +110,9 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
 
 const char* ResourceMonitor::title() const noexcept {
     switch (source_) {
-    case Source::windows: return "CALDERA  SIMULADOR";
-    case Source::cardputer: return "CALDERA  CARDPUTER";
-    default: return "CALDERA";
+    case Source::windows: return "Monitor del sistema  SIM";
+    case Source::cardputer: return "Monitor del sistema  ADV";
+    default: return "Monitor del sistema";
     }
 }
 

@@ -9,7 +9,7 @@ Desde el menú principal, abre **Apps**. La cuadrícula muestra únicamente las 
 | Limpiar el campo de Subredes | F2 | Fn + 2 |
 | Volver | Esc | Fn + tecla de acento grave |
 
-Incluye **Calculadora** (operaciones enteras), **Cronómetro** (inicio, pausa y puesta a cero), **Conversor** (Celsius y Fahrenheit, a un decimal truncado), **Caldera** (recursos), **Red** (diagnóstico pasivo) y **Subredes** (cálculo IPv4 sin conexión). El cronómetro usa el reloj monotónico y se reinicia al salir de su pantalla. Caldera y Red reutilizan los paneles existentes; Esc vuelve a Apps cuando se abrieron desde ahí. El contenido de Red depende de los proveedores disponibles en cada plataforma.
+Incluye **Calculadora** (operaciones enteras), **Cronómetro** (inicio, pausa y puesta a cero), **Conversor** (Celsius y Fahrenheit, a un decimal truncado), **Monitor** (recursos), **Red** (diagnóstico pasivo) y **Subredes** (cálculo IPv4 sin conexión). El cronómetro usa el reloj monotónico y se reinicia al salir de su pantalla. Monitor y Red reutilizan los paneles existentes; Esc vuelve a Apps cuando se abrieron desde ahí. El contenido de Red depende de los proveedores disponibles en cada plataforma.
 
 ## Subredes
 

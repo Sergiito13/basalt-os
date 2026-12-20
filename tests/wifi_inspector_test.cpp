@@ -1,0 +1,162 @@
+#include "basalt/lock_flow.hpp"
+#include "basalt/pixel_ui.hpp"
+#include "demo_wifi.hpp"
+#include "input.hpp"
+
+#include <algorithm>
+#include <array>
+#include <iostream>
+
+using namespace basalt;
+
+namespace {
+#define CHECK(expr) do { if (!(expr)) { std::cerr << __LINE__ << ": " #expr << '\n'; return false; } } while (false)
+constexpr auto accent = rgb565(255, 133, 0);
+std::uint64_t clock_ms = 0;
+std::uint64_t now() noexcept { return clock_ms; }
+bool verify(const void *, std::u16string_view pin) noexcept { return pin == u"ok"; }
+int raw_for(int pos, bool down) {
+    for (int raw = 1; raw <= 68; ++raw)
+        if (device::position(static_cast<unsigned>(raw)) == pos) return down ? raw | 128 : raw;
+    return 0;
+}
+
+class Survey final : public WifiSurvey {
+public:
+    bool start(int channel, const WifiAccessPoint::Address *bssid) noexcept override {
+        requested = channel;
+        target = bssid ? bssid->back() : 0;
+        return true;
+    }
+    Result poll(WifiScan &out) noexcept override {
+        out = scan;
+        return response;
+    }
+    void cancel() noexcept override { ++cancels; }
+    WifiScan scan{};
+    Result response = Result::ready;
+    int requested = -1, target = 0, cancels = 0;
+};
+
+WifiAccessPoint ap(int id, int channel, int dbm, int busy = -1) {
+    WifiAccessPoint p{};
+    p.bssid[5] = static_cast<std::uint8_t>(id);
+    p.name[0] = 'A';
+    p.name[1] = '\n';
+    p.channel = channel;
+    p.rssi = dbm;
+    p.busy = busy;
+    return p;
+}
+
+bool model() {
+    WifiInspector wifi;
+    Survey radio;
+    wifi.open(&radio);
+    radio.response = WifiSurvey::Result::pending;
+    CHECK(wifi.poll(0) && wifi.scanning() && radio.requested == 0);
+    CHECK(!wifi.poll(200) && wifi.scanning());
+    radio.scan.count = 5;
+    radio.scan.points[0] = ap(1, 6, -52, 72);
+    radio.scan.points[1] = ap(2, 6, -73, 99);
+    radio.scan.points[2] = ap(1, 6, -95, 98);
+    radio.scan.points[3] = ap(3, 11, -67, 101);
+    radio.scan.points[4] = ap(4, 36, -21);
+    radio.response = WifiSurvey::Result::ready;
+    CHECK(wifi.poll(200));
+    CHECK(wifi.scan().count == 3 && wifi.scan().points[0].name[1] == '?');
+    CHECK(wifi.scan().points[1].busy == -1);
+    CHECK(wifi.overlap(6) > wifi.overlap(5) && wifi.overlap(5) > wifi.overlap(4));
+    CHECK(wifi.overlap(0) == 0 && wifi.overlap(36) == 0);
+    CHECK(wifi.secondary() && wifi.channel() == 6 && wifi.occupancy() == 72);
+    CHECK(wifi.move(1, 0) && wifi.channel() == 7 && wifi.occupancy() == -1);
+    for (int c = 8; c <= 13; ++c) CHECK(wifi.move(1, 0) && wifi.channel() == c);
+    CHECK(!wifi.move(1, 0));
+    CHECK(wifi.activate() && wifi.poll(225) && radio.requested == 0);
+    CHECK(wifi.occupancy() == -1);
+    radio.response = WifiSurvey::Result::error;
+    CHECK(wifi.poll(226) && wifi.failed() && wifi.occupancy() == -1);
+    CHECK(wifi.escape() && wifi.view() == WifiInspector::View::networks);
+    CHECK(wifi.activate() && wifi.reading_count() == 1 && wifi.signal() == -52);
+    CHECK(wifi.poll(250) && radio.requested == 6 && radio.target == 1);
+    radio.scan.count = 1;
+    radio.scan.points[0] = ap(9, 6, -21); // different AP on same channel
+    radio.response = WifiSurvey::Result::ready;
+    CHECK(wifi.poll(251) && wifi.signal() == WifiInspector::missing);
+    CHECK(!wifi.poll(2250) && wifi.poll(2251));
+    radio.scan.points[0] = ap(1, 6, -80);
+    CHECK(wifi.activate() && wifi.paused());
+    CHECK(wifi.poll(2252) && wifi.reading_count() == 2);
+    CHECK(!wifi.poll(4900));
+    CHECK(wifi.activate() && wifi.poll(4900) && wifi.poll(4901) && wifi.signal() == -80);
+    auto time = 4901u;
+    for (int i = 0; i < 40; ++i) {
+        time += 2001;
+        CHECK(wifi.poll(time - 1));
+        radio.scan.points[0].rssi = -95 + i;
+        CHECK(wifi.poll(time));
+    }
+    CHECK(wifi.reading_count() == 32 && wifi.reading(0) == -87 && wifi.reading(31) == -56);
+    CHECK(wifi.secondary() && wifi.reading_count() == 0);
+    CHECK(wifi.escape() && !wifi.escape() && radio.cancels == 1);
+    return true;
+}
+
+bool beacon_metadata() {
+    std::array<std::uint8_t, 24> b{};
+    b[12] = 3; b[13] = 1; b[14] = 6;
+    b[15] = 11; b[16] = 5;
+    b[19] = 184;
+    CHECK(advertised_wifi_occupancy(b.data(), b.size()) == 72);
+    CHECK(advertised_wifi_occupancy(b.data(), 19) == -1);
+    CHECK(advertised_wifi_occupancy(nullptr, 0) == -1);
+    b[19] = 0;
+    CHECK(advertised_wifi_occupancy(b.data(), b.size()) == 0);
+    b[19] = 255;
+    CHECK(advertised_wifi_occupancy(b.data(), b.size()) == 100);
+    b[16] = 4;
+    CHECK(advertised_wifi_occupancy(b.data(), b.size()) == -1);
+    return true;
+}
+
+bool launcher_and_pixels() {
+    preview::DemoWifi demo;
+    LockFlow flow(verify, nullptr);
+    WifiInspector inspector;
+    flow.set_wifi_inspector(inspector, demo);
+    flow.set_clocks(now, nullptr);
+    CHECK(flow.type(u'o') && flow.type(u'k') && flow.press(LockKey::enter));
+    CHECK(flow.press(LockKey::down) && flow.press(LockKey::down) && flow.press(LockKey::enter));
+    CHECK(flow.press(LockKey::down) && flow.press(LockKey::down) && flow.press(LockKey::enter));
+    CHECK(flow.screen() == LockScreen::net_diag && flow.wifi_from_red());
+    device::Keyboard keyboard;
+    const auto key = [&](int pos) {
+        const auto applied = keyboard.apply(raw_for(pos, true), flow);
+        keyboard.apply(raw_for(pos, false), flow);
+        return applied;
+    };
+    keyboard.apply(raw_for(28, true), flow);
+    CHECK(key(2) && flow.screen() == LockScreen::wifi_inspector);
+    CHECK(flow.poll_wifi() && flow.wifi()->scanning());
+    CHECK(!flow.poll_wifi() && !flow.poll_wifi() && flow.poll_wifi());
+    CHECK(flow.wifi()->scan().count == 3);
+    CHECK(key(2) && flow.wifi()->channel() == 6 && flow.wifi()->occupancy() == 72);
+    UiState ui{};
+    ui.screen = Screen::wifi_inspector;
+    ui.physical_keyboard = true;
+    ui.wifi = flow.wifi();
+    std::array<std::uint16_t, screen_width> before{}, after{};
+    render_row(ui, 70, before.data());
+    CHECK(before[97] == accent);
+    CHECK(key(54) && flow.wifi()->channel() == 7 && flow.wifi()->occupancy() == -1);
+    render_row(ui, 70, after.data());
+    CHECK(after[113] == accent && after[97] != accent);
+    render_row(ui, 123, after.data());
+    CHECK(after[11] == accent && after[92] == accent && after[180] == accent);
+    CHECK(key(0) && flow.wifi()->view() == WifiInspector::View::networks);
+    CHECK(key(0) && flow.screen() == LockScreen::net_diag);
+    CHECK(key(0) && flow.screen() == LockScreen::apps);
+    return true;
+}
+}
+int main() { return model() && beacon_metadata() && launcher_and_pixels() ? 0 : 1; }

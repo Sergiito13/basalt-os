@@ -6,6 +6,7 @@
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
+#include "basalt/wifi_inspector.hpp"
 
 #include <array>
 #include <cstddef>
@@ -33,7 +34,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, app_install, powered_off };
+enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, app_install, wifi_inspector, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -62,6 +63,12 @@ class LockFlow {
     bool poll_app() noexcept {
         return screen_ == LockScreen::app_tool && system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
     }
+    void set_wifi_inspector(WifiInspector &inspector, WifiSurvey &survey) noexcept {
+        wifi_ = &inspector; wifi_survey_ = &survey;
+    }
+    bool wifi_from_red() const noexcept { return utility_return_ == LockScreen::apps && wifi_ != nullptr; }
+    const WifiInspector *wifi() const noexcept { return wifi_; }
+    bool poll_wifi() noexcept { return screen_ == LockScreen::wifi_inspector && wifi_ && wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0); }
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
@@ -106,6 +113,8 @@ class LockFlow {
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;
     Apps apps_{};
+    WifiInspector *wifi_ = nullptr;
+    WifiSurvey *wifi_survey_ = nullptr;
     LockScreen utility_return_ = LockScreen::terminal;
     LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;

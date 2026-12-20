@@ -2,6 +2,7 @@
 #include "sdkconfig.h"
 #ifdef CONFIG_BASALT_MOCK_NETWORK
 #include "mock_network.hpp"
+#include "wifi_survey.hpp"
 #endif
 #include "local_store.hpp"
 #include <optional>
@@ -78,6 +79,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     switch (flow.screen()) {
     case LockScreen::lock: state.screen = Screen::lock; break;
     case LockScreen::menu: state.screen = Screen::menu; break;
+    case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; break;
     case LockScreen::apps: state.screen = Screen::apps; break;
     case LockScreen::app_tool: state.screen = Screen::app_tool; break;
     case LockScreen::app_install: state.screen = Screen::app_install; break;
@@ -109,6 +111,8 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.appearance = &flow.appearance();
     state.monitor = &flow.monitor();
     state.apps = &flow.apps();
+    state.wifi = flow.wifi();
+    state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     // Hardware PWM replaces simulator pixel dimming.
     return state;
@@ -125,8 +129,10 @@ void session(Access &gate) {
     network = &example;
 #endif
     auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network);
+    static WifiInspector inspector;
+    flow.set_wifi_inspector(inspector, board_wifi_survey());
 #ifdef CONFIG_BASALT_BATTERY_MV
-    flow.set_battery_reader([]() noexcept { return analog.battery_mv(read_pin_mv); });
+    flow.set_battery_reader([]() noexcept { return board_wifi_busy() ? 0 : analog.battery_mv(read_pin_mv); });
 #endif
     flow.disable_power_control();
     // ESP-IDF boot timer is monotonic. No trusted/synchronized wall clock yet.
@@ -138,6 +144,7 @@ void session(Access &gate) {
     struct Cleanup {
         Access &owner;
         ~Cleanup() {
+            inspector.close();
             storage.reset();
             owner.cancel();
             sd.unmount();
@@ -195,6 +202,7 @@ void session(Access &gate) {
         dirty |= result == Poll::changed;
         dirty |= flow.poll_network();
         dirty |= flow.poll_viewer();
+        dirty |= flow.poll_wifi();
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();
         waiting = gate.waiting();

@@ -1255,9 +1255,16 @@ void net_diag_screen(const Row& row, const UiState& state) noexcept {
             row.fill(8, y + 11, 224, 1, edge);
         }
     }
-    key_hint(row, 4, "ENTER", "Repetir");
-    key_hint(row, 98, state.physical_keyboard ? "Fn+`" : "ESC", "Salir");
-    key_hint(row, 172, state.physical_keyboard ? "Fn+1" : "F1", "Ayuda");
+    if (state.wifi_from_red) {
+        row.fill(8, 117, 224, 1, white);
+        key_hint(row, 10, "OK", "Repetir", accent, white, 122, 6);
+        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Wi-Fi", accent, white, 122, 6);
+        key_hint(row, 179, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", accent, white, 122, 6);
+    } else {
+        key_hint(row, 4, "ENTER", "Repetir");
+        key_hint(row, 98, state.physical_keyboard ? "Fn+`" : "ESC", "Salir");
+        key_hint(row, 172, state.physical_keyboard ? "Fn+1" : "F1", "Ayuda");
+    }
 }
 
 void monitor_screen(const Row &row, const UiState &state) noexcept {
@@ -1465,6 +1472,132 @@ void app_tool_screen(const Row &row, const UiState &state) noexcept {
     }
 }
 
+void wifi_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *wifi = state.wifi;
+    if (!wifi) return;
+    constexpr auto aqua = rgb(105, 206, 219);
+    constexpr auto panel = rgb(16, 19, 27);
+    constexpr auto selected_panel = rgb(39, 24, 15);
+    const char *f2 = state.physical_keyboard ? "Fn+2" : "F2";
+    const char *back = state.physical_keyboard ? "Fn+`" : "ESC";
+    row.fill(8, 117, 224, 1, white);
+    key_hint(row, 179, back, "Volver", accent, white, 122, 6);
+    if (!wifi->available()) {
+        text(row, 8, 17, "Inspector Wi-Fi", white, 2);
+        text(row, 120, 63, "Wi-Fi no disponible", muted, 1, true);
+        return;
+    }
+    const auto &scan = wifi->scan();
+    using View = WifiInspector::View;
+    if (wifi->view() == View::networks) {
+        text(row, 8, 17, "Inspector Wi-Fi", white, 2);
+        text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", muted);
+        if (!scan.count) {
+            text(row, 120, 65, wifi->scanning() ? "Escaneando..." : wifi->failed() ? "Error de escaneo" :
+                 wifi->measured() ? "No se ven redes" : "Preparando Wi-Fi...", muted, 1, true);
+        } else {
+            for (int i = 0; i < WifiInspector::visible && wifi->first() + i < scan.count; ++i) {
+                const auto n = wifi->first() + i;
+                const auto &ap = scan.points[n];
+                const int y = 33 + i * 25;
+                const bool selected = wifi->selected() == n;
+                row.fill(9, y + 1, 222, 20, selected ? selected_panel : panel);
+                outline(row, {8, y, 232, y + 22}, selected ? accent : edge);
+                char label[25]{}, rssi[16]{}, info[25]{};
+                std::snprintf(label, sizeof label, "%.24s", ap.name[0] ? ap.name.data() : "(Sin nombre)");
+                std::snprintf(rssi, sizeof rssi, "%d dBm", ap.rssi);
+                std::snprintf(info, sizeof info, "%s  C%d", ap.security, ap.channel);
+                text(row, 15, y + 3, label, white);
+                description(row, 15, y + 13, info, muted);
+                text(row, 174, y + 7, rssi, selected ? aqua : white);
+            }
+            if (scan.count > WifiInspector::visible) {
+                const int thumb = std::max(5, 72 * WifiInspector::visible / scan.count);
+                row.fill(235, 33, 2, 72, edge);
+                row.fill(235, 33 + (72 - thumb) * wifi->first() / (scan.count - WifiInspector::visible),
+                         2, thumb, accent);
+            }
+        }
+        key_hint(row, 10, "OK", scan.count ? "Medir" : "Actualizar", accent, white, 122, 6);
+        key_hint(row, 89, f2, "Canales", accent, white, 122, 6);
+    } else if (wifi->view() == View::coverage) {
+        text(row, 8, 17, "Medir cobertura", white, 2);
+        if (state.menu_demo_status) text(row, 200, 20, "DEMO", muted);
+        const auto &ap = wifi->target();
+        char name[21]{}, signal[15]{};
+        std::snprintf(name, sizeof name, "%.20s", ap.name[0] ? ap.name.data() : "(Sin nombre)");
+        std::snprintf(signal, sizeof signal, "%d dBm", wifi->signal());
+        text(row, 8, 34, name, aqua);
+        text(row, 146, 34, wifi->signal() == WifiInspector::missing ? "Sin senal" : signal, accent);
+        const char *message = wifi->paused() ? "En pausa" : wifi->failed() ? "Error de escaneo" :
+                              wifi->scanning() ? "Actualizando..." : "Lecturas por escaneo";
+        description(row, 8, 47, message, muted);
+        row.fill(9, 58, 222, 49, panel);
+        outline(row, {8, 57, 232, 108}, edge);
+        const auto position = [](int strength) { return 64 + (0 - strength) * 38 / 100; };
+        for (const int value : {-25, -50, -75, -100}) {
+            const int y = position(value);
+            char scale[8]{};
+            std::snprintf(scale, sizeof scale, "%d", value);
+            description(row, 13, y - 3, scale, muted);
+            row.fill(36, y, 190, 1, edge);
+        }
+        for (int i = 0; i < wifi->reading_count(); ++i) {
+            const int reading = wifi->reading(i);
+            if (reading == WifiInspector::missing) continue;
+            const int x = 225 - (wifi->reading_count() - 1 - i) * 6;
+            row.fill(x - 1, position(reading), 3, 2, accent);
+            if (i > 0 && wifi->reading(i - 1) != WifiInspector::missing)
+                row.line(x - 6, position(wifi->reading(i - 1)), x, position(reading), accent);
+        }
+        key_hint(row, 10, "OK", wifi->paused() ? "Seguir" : "Pausar", accent, white, 122, 6);
+        key_hint(row, 83, f2, "Reiniciar", accent, white, 122, 6);
+    } else {
+        text(row, 8, 17, "Canales Wi-Fi", white, 2);
+        text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", muted);
+        text(row, 8, 34, "Solapamiento estimado", white);
+        if (wifi->scanning() || wifi->failed())
+            description(row, 190, 36, wifi->scanning() ? "ESCANEO" : "ERROR", muted);
+        row.fill(9, 46, 222, 37, panel);
+        outline(row, {8, 45, 232, 84}, edge);
+        int peak = 1;
+        for (int ch = 1; ch <= 13; ++ch) peak = std::max(peak, wifi->overlap(ch));
+        row.fill(13, 73, 213, 1, edge);
+        for (int ch = 1; ch <= 13; ++ch) {
+            const int x = 17 + (ch - 1) * 16;
+            const auto ink = ch == wifi->channel() ? accent : aqua;
+            const int height = wifi->overlap(ch) * 23 / peak;
+            if (height) row.fill(x - 3, 73 - height, 7, height, ink);
+            char number[4]{};
+            std::snprintf(number, sizeof number, "%d", ch);
+            description(row, x - (ch < 10 ? 1 : 3), 76, number, ch == wifi->channel() ? accent : muted);
+        }
+        char channel[24]{}, busy[12]{};
+        std::snprintf(channel, sizeof channel, "Ocupacion: canal %d", wifi->channel());
+        const int percent = wifi->occupancy();
+        std::snprintf(busy, sizeof busy, "%d%%", percent);
+        row.fill(9, 90, 222, 22, selected_panel);
+        outline(row, {8, 89, 232, 113}, edge);
+        text(row, 14, 93, channel, white);
+        description(row, 14, 104, percent >= 0 ? "Dato del router" : "Sin dato del router", muted);
+        text(row, percent >= 0 ? 191 : 157, 94, percent >= 0 ? busy : "No disponible", accent);
+        constexpr int x = 10, top = 122;
+        const int prefix = state.physical_keyboard ? 12 : 0;
+        outline(row, {x, top, x + prefix + 24, top + 9}, accent);
+        if (prefix) description(row, x + 3, top + 2, "Fn+", accent);
+        const int arrow = x + 4 + prefix;
+        row.line(arrow + 2, top + 2, arrow, top + 4, accent);
+        row.line(arrow, top + 4, arrow + 2, top + 6, accent);
+        row.line(arrow, top + 4, arrow + 5, top + 4, accent);
+        row.line(arrow + 13, top + 2, arrow + 15, top + 4, accent);
+        row.line(arrow + 15, top + 4, arrow + 13, top + 6, accent);
+        row.line(arrow + 10, top + 4, arrow + 15, top + 4, accent);
+        description(row, x + prefix + 30, top + 2, "Canal", white);
+        key_hint(row, 91, "OK", "Actualizar", accent, white, 122, 6);
+    }
+}
+
 void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {
     shell(row, state);
     icon(row, selection, 110, 36, orange);
@@ -1495,6 +1628,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         terminal_screen(row, state.terminal ? *state.terminal : welcome, state);
         break;
     }
+    case Screen::wifi_inspector: wifi_screen(row, state); break;
     case Screen::apps: apps_screen(row, state); break;
     case Screen::app_tool: app_tool_screen(row, state); break;
     case Screen::app_install: app_install_screen(row, state); break;

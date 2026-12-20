@@ -6,6 +6,7 @@
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
+#include "basalt/wifi_inspector.hpp"
 
 #include <cstdint>
 
@@ -13,7 +14,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, app_install, powered_off };
+enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, app_install, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -100,7 +101,8 @@ struct UiState {
     const FileViewer *viewer = nullptr;
     const Appearance *appearance = nullptr;
     const NetSnapshot *net_diagnostic = nullptr;
-    bool net_help = false;
+    bool net_help = false, wifi_from_red = false;
+    const WifiInspector *wifi = nullptr;
     const ResourceMonitor *monitor = nullptr;
     const Apps *apps = nullptr;
     bool app_clock = false, app_clock_changed = false;

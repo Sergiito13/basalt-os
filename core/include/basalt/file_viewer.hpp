@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "basalt/reading_font.hpp"
 
 namespace basalt {
 
@@ -9,7 +10,10 @@ class FileViewer {
   public:
     static constexpr int rows = 9, columns = 36, query_limit = 32;
     explicit FileViewer(Card card) noexcept : card_(card) {}
-    void open(const Card::Path &) noexcept;
+    static constexpr int page_rows(ReadingFont font) noexcept { return font == ReadingFont::large ? 7 : rows; }
+    void open(const Card::Path &, ReadingFont = ReadingFont::compact) noexcept;
+    int visible_rows() const noexcept { return page_rows(font_); }
+    ReadingFont font() const noexcept { return font_; }
     void close() noexcept;
     bool poll() noexcept;
     bool busy() const noexcept { return task_ != Task::idle; }
@@ -54,6 +58,7 @@ class FileViewer {
     std::uint64_t line_start_ = 0, line_bytes_ = 0, hit_at_ = 0, hit_line_ = 0;
     std::uint8_t count_ = 0, used_ = 0, backwards_ = 0, matched_ = 0, pattern_size_ = 0, input_size_ = 0;
     bool finding_ = false, has_hit_ = false;
+    ReadingFont font_ = ReadingFont::compact;
     Task task_ = Task::idle;
     Card::Error error_ = Card::Error::none;
     const char *status_ = "";

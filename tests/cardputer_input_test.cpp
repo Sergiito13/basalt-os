@@ -355,5 +355,17 @@ int main() {
     waits = 0;
     CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
     CHECK(!unsafe && !busy && end == 50 && waits == 1);
+    state.reading_font = ReadingFont::large;
+    rows = end = 42;
+    waits = 0;
+    CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 53 && waits == 2);
+
+    Shell welcome;
+    state.terminal = &welcome;
+    rows = end = 108;
+    waits = 0;
+    CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
+    CHECK(!unsafe && !busy && end == 119 && waits == 2);
     return 0;
 }

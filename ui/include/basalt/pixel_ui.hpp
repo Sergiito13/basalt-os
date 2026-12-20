@@ -18,27 +18,30 @@ inline constexpr int screen_width = 240, screen_height = 135;
 enum class Screen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
-constexpr int prompt_top(ShellOutput output) noexcept {
+constexpr int prompt_top(ShellOutput output, ReadingFont font = ReadingFont::compact) noexcept {
     switch (output) {
     case ShellOutput::welcome:
     case ShellOutput::mascot: return 108;
     case ShellOutput::cleared: return 20;
     case ShellOutput::unknown: return 76;
-    case ShellOutput::commands: return 111;
+    case ShellOutput::commands: return font == ReadingFont::large ? 108 : 111;
     case ShellOutput::listing:
     case ShellOutput::text:
-    case ShellOutput::error: return 104;
+    case ShellOutput::error: return font == ReadingFont::large ? 108 : 104;
     case ShellOutput::help: return 108;
     }
     return 20;
 }
 inline constexpr int scrollback_prompt_top = 108, suggestion_prompt_top = 108;
 inline constexpr int palette_prompt_top = 34;
-inline int prompt_top(const Shell &shell) noexcept {
+inline int prompt_height(const Shell &shell, ReadingFont font) noexcept {
+    return shell.palette_active() ? 8 : reading_height(font) + 1;
+}
+inline int prompt_top(const Shell &shell, ReadingFont font = ReadingFont::compact) noexcept {
     if (shell.palette_active()) return palette_prompt_top;
     if (shell.history_search_active()) return 42;
     if (shell.suggestion_count()) return suggestion_prompt_top;
-    return shell.viewing_output() ? scrollback_prompt_top : prompt_top(shell.output());
+    return shell.viewing_output() ? scrollback_prompt_top : prompt_top(shell.output(), font);
 }
 } // namespace terminal_layout
 
@@ -157,6 +160,7 @@ struct UiState {
     int security_selection = 0, key_change_length = 0;
     bool can_change_key = false;
     TerminalStart terminal_start = TerminalStart::home;
+    ReadingFont reading_font = ReadingFont::compact;
     HistoryNotice history_notice = HistoryNotice::none;
     int terminal_settings_selection = 0;
     bool keep_history = false, history_store_available = false;

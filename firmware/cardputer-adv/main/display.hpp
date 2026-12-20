@@ -68,8 +68,8 @@ bool send_frame(Redraw redraw, const UiState &state, Render render, Submit submi
         bottom = top + app_clock_layout::height;
     } else if (redraw == Redraw::terminal_cursor) {
         if (!state.terminal) return false;
-        top = terminal_layout::prompt_top(*state.terminal);
-        bottom = top + 8;
+        top = terminal_layout::prompt_top(*state.terminal, state.reading_font);
+        bottom = top + terminal_layout::prompt_height(*state.terminal, state.reading_font);
     }
     const auto send = [&](int first, int end) {
         for (int y = first; y < end; y += strip_rows) {

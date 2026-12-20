@@ -9,9 +9,10 @@ constexpr bool continuation(unsigned char c) noexcept { return (c & 0xc0) == 0x8
 constexpr bool binary(unsigned char c) noexcept { return c < 32 && c != '\t' && c != '\r' && c != '\n'; }
 }
 
-void FileViewer::open(const Card::Path &path) noexcept {
+void FileViewer::open(const Card::Path &path, ReadingFont font) noexcept {
     const auto requested = path;
     close();
+    font_ = font;
     Card::Info info;
     const auto error = card_.locate(requested, requested.data(), path_, info);
     if (error != Card::Error::none || info.directory) {
@@ -94,7 +95,7 @@ bool FileViewer::move(bool forward, bool page) noexcept {
     } else {
         if (!top_) return false;
         // The delimiter immediately preceding top_ belongs to the current boundary.
-        previous(top_ - 1, page ? rows : 1);
+        previous(top_ - 1, page ? visible_rows() : 1);
     }
     return true;
 }
@@ -238,7 +239,7 @@ bool FileViewer::poll() noexcept {
 
             if (byte == '\n') {
                 finish_row();
-                if (count_ == rows) {
+                if (count_ == visible_rows()) {
                     next_page_ = cursor_;
                     task_ = Task::idle;
                     return true;

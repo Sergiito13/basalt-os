@@ -3,6 +3,7 @@
 #include "basalt/appearance.hpp"
 #include "basalt/display_idle.hpp"
 #include "basalt/key_repeat.hpp"
+#include "basalt/reading_font.hpp"
 
 namespace basalt {
 
@@ -31,15 +32,17 @@ struct SettingsValues {
     TerminalStart terminal_start = TerminalStart::home;
     bool keep_history = false;
     AutoLock auto_lock = AutoLock::never;
+    ReadingFont reading_font = ReadingFont::compact;
     constexpr bool valid() const noexcept {
         return brightness >= 10 && brightness <= 100 && accent >= 0 && accent < system_accent_count &&
                static_cast<int>(display_timeout) < display_timeout_count &&
-               static_cast<int>(key_repeat) < key_repeat_count && terminal_start < TerminalStart::count && auto_lock < AutoLock::count;
+               static_cast<int>(key_repeat) < key_repeat_count && terminal_start < TerminalStart::count && auto_lock < AutoLock::count &&
+               reading_font < ReadingFont::count;
     }
     constexpr bool operator==(SettingsValues other) const noexcept {
         return brightness == other.brightness && accent == other.accent &&
                display_timeout == other.display_timeout && dim_before_off == other.dim_before_off && key_repeat == other.key_repeat && terminal_start == other.terminal_start &&
-               keep_history == other.keep_history && auto_lock == other.auto_lock;
+               keep_history == other.keep_history && auto_lock == other.auto_lock && reading_font == other.reading_font;
     }
 };
 
@@ -57,14 +60,14 @@ class SettingsStore {
     virtual bool write(const Record &) noexcept = 0;
 
     static constexpr Record encode(SettingsValues values) noexcept {
-        return {'B', 'S', 'E', 'T', 5, static_cast<std::uint8_t>(values.brightness),
+        return {'B', 'S', 'E', 'T', 6, static_cast<std::uint8_t>(values.brightness),
                 static_cast<std::uint8_t>(values.accent), static_cast<std::uint8_t>(values.display_timeout),
                 static_cast<std::uint8_t>(values.dim_before_off), static_cast<std::uint8_t>(values.key_repeat),
                 static_cast<std::uint8_t>(values.terminal_start), static_cast<std::uint8_t>(values.keep_history),
-                static_cast<std::uint8_t>(values.auto_lock)};
+                static_cast<std::uint8_t>(values.auto_lock), static_cast<std::uint8_t>(values.reading_font)};
     }
     static constexpr bool decode(const Record &record, SettingsValues &out) noexcept {
-        if (record[4] < 1 || record[4] > 5) return false;
+        if (record[4] < 1 || record[4] > 6) return false;
         SettingsValues values{record[5], record[6]};
         if (record[4] >= 2) {
             if (record[8] > 1) return false;
@@ -78,6 +81,7 @@ class SettingsStore {
             values.keep_history = record[11] != 0;
         }
         if (record[4] >= 5) values.auto_lock = static_cast<AutoLock>(record[12]);
+        if (record[4] >= 6) values.reading_font = static_cast<ReadingFont>(record[13]);
         if (!values.valid()) return false;
         auto expected = encode(values);
         expected[4] = record[4];

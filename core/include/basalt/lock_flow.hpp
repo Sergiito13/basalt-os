@@ -92,6 +92,7 @@ class LockFlow {
     unsigned test_key_count() const noexcept { return test_key_count_; }
     int terminal_settings_selection() const noexcept { return terminal_settings_selection_; }
     TerminalStart terminal_start() const noexcept { return terminal_start_; }
+    ReadingFont reading_font() const noexcept { return reading_font_; }
     bool keep_history() const noexcept { return keep_history_; }
     HistoryNotice history_notice() const noexcept { return history_notice_; }
     AutoLock auto_lock() const noexcept { return auto_lock_; }
@@ -128,7 +129,7 @@ class LockFlow {
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
@@ -137,6 +138,7 @@ class LockFlow {
         key_repeat_mode_ = values.key_repeat;
         terminal_start_ = values.terminal_start;
         keep_history_ = values.keep_history;
+        reading_font_ = values.reading_font;
         auto_lock_ = values.auto_lock;
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
@@ -145,6 +147,7 @@ class LockFlow {
     std::array<char, 24> last_test_key_{};
     unsigned test_key_count_ = 0;
     TerminalStart terminal_start_ = TerminalStart::home;
+    ReadingFont reading_font_ = ReadingFont::compact;
     bool keep_history_ = false;
     Card::Path last_terminal_dir_{'/'};
     int terminal_settings_selection_ = 0;

@@ -28,6 +28,39 @@ bool bounded_change(UiState before, UiState after, lock_layout::Bounds bounds,
     return changed && (!extra.right || secondary);
 }
 
+bool check_terminal_reading_font() {
+    Shell terminal;
+    UiState compact{};
+    compact.screen = Screen::terminal;
+    compact.terminal = &terminal;
+    auto large = compact;
+    large.reading_font = ReadingFont::large;
+    // The full welcome artwork and footer stay identical, including on hardware.
+    for (bool physical : {false, true}) {
+        compact.physical_keyboard = large.physical_keyboard = physical;
+        if (!bounded_change(compact, large, {0, 108, screen_width, 119})) return false;
+        auto hidden = large;
+        hidden.cursor = false;
+        if (!bounded_change(large, hidden, {0, 108, screen_width, 119})) return false;
+    }
+
+    const auto run = [&](std::u16string_view command) {
+        for (auto c : command) if (!terminal.type(c)) return false;
+        return terminal.submit() == Shell::Result::redraw;
+    };
+    if (!run(u"help") || !bounded_change(compact, large, {0, 24, screen_width, 119})) return false;
+    for (int i = 0; i < Shell::capacity; ++i) if (!terminal.type(u'x')) return false;
+    for (bool at_end : {true, false}) {
+        if (!at_end && !terminal.move(false)) return false;
+        auto hidden = large;
+        hidden.cursor = false;
+        const int top = terminal_layout::prompt_top(terminal, large.reading_font);
+        const int bottom = top + terminal_layout::prompt_height(terminal, large.reading_font);
+        if (bottom > 119 || !bounded_change(large, hidden, {0, top, screen_width, bottom})) return false;
+    }
+    return true;
+}
+
 bool check_settings_palette() {
     UiState menu{};
     menu.screen = Screen::menu;
@@ -329,7 +362,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_theme_across_screens() || !check_settings_palette() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

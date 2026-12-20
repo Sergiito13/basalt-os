@@ -11,7 +11,7 @@ solo los cambios hechos desde el último guardado o desde la entrada.
 - **Color de acento:** Basalto (naranja), Hielo (azul claro), Hacker
   (verde neón) y Voltio (amarillo intenso). Se aplica a la interfaz
   común, incluidos los botones de Bloqueo, la Terminal, Archivos, Editor,
-  visor, Caldera y Red. No recolorea iconos, fondo artístico ni errores.
+  visor, Monitor y Red. No recolorea iconos, fondo artístico ni errores.
   Al volver a Basalto se respeta el color del prompt si se personalizó
   expresamente desde la terminal.
 - **Información:** versión del firmware, plataforma y microSD. «Sin montar»
@@ -95,7 +95,7 @@ como opción de Ajustes.
 
 ## Sistema
 
-Desde **Ajustes → Sistema → OK Diagnóstico** se abre Caldera. Sus dos
+Desde **Ajustes → Sistema → OK Diagnóstico** se abre el Monitor del sistema. Sus dos
 páginas muestran memoria disponible, versión, actividad, estado y espacio
 de la microSD, y las lecturas de batería que estén disponibles. No se
 estima el porcentaje si el dispositivo solo informa del voltaje. En Windows

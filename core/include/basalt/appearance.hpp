@@ -37,6 +37,15 @@ constexpr std::uint32_t tone_rgb(const Appearance &appearance, Tone tone) noexce
     return theme_colors[appearance.source(tone)][static_cast<unsigned>(tone)];
 }
 
+// The device-wide accent is independent of terminal palettes and warning colors.
+inline constexpr std::uint32_t system_accent_colors[] = {0xff8500, 0x9beaff, 0x39ff14, 0xffde00};
+inline constexpr const char *system_accent_names[] = {"Basalto", "Hielo", "Hacker", "Voltio"};
+inline constexpr int system_accent_count = sizeof(system_accent_colors) / sizeof(*system_accent_colors);
+static_assert(system_accent_count == sizeof(system_accent_names) / sizeof(*system_accent_names));
+constexpr std::uint32_t system_accent_rgb(int index) noexcept {
+    return system_accent_colors[index >= 0 && index < system_accent_count ? index : 0];
+}
+
 class ThemeStore {
   public:
     static constexpr unsigned bytes = 25; // Compatible with the existing bounded file transport.

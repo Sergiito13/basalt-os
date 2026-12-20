@@ -28,6 +28,102 @@ bool bounded_change(UiState before, UiState after, lock_layout::Bounds bounds,
     return changed && (!extra.right || secondary);
 }
 
+bool check_settings_palette() {
+    UiState menu{};
+    menu.screen = Screen::menu;
+    UiState settings{};
+    settings.screen = Screen::settings;
+    const auto sample = [](const UiState &state, int x, int y) {
+        std::array<std::uint16_t, screen_width> line{};
+        render_row(state, y, line.data());
+        return line[x];
+    };
+    for (int i = 0; i < system_accent_count; ++i) {
+        menu.accent_index = settings.accent_index = i;
+        const auto color = system_accent_rgb(i);
+        const auto ink = rgb565((color >> 16) & 255, (color >> 8) & 255, color & 255);
+        if (sample(menu, 45, 22) != ink || sample(settings, 35, 40) != ink) return false;
+        UiState apps{};
+        apps.screen = Screen::apps;
+        apps.accent_index = i;
+        if (sample(apps, 23, 33) != ink || sample(apps, 20, 39) != rgb565(89, 180, 246)) return false;
+    }
+    settings.settings_selection = 1;
+    return sample(settings, 35, 56) == sample(menu, 45, 22) &&
+           sample(settings, 35, 40) == 0;
+}
+
+bool check_theme_across_screens() {
+    Shell terminal;
+    FileBrowser files;
+    files.open();
+    TextEditor editor;
+    FileViewer viewer{Card{}};
+    ResourceMonitor monitor;
+    monitor.open(ResourceMonitor::Source::cardputer);
+    NetSnapshot net{};
+    Apps apps;
+    WifiInspector wifi;
+    UiState state{};
+    state.terminal = &terminal;
+    state.files = &files;
+    state.editor = &editor;
+    state.viewer = &viewer;
+    state.monitor = &monitor;
+    state.net_diagnostic = &net;
+    state.apps = &apps;
+    state.wifi = &wifi;
+    std::array<std::uint16_t, screen_width> out{};
+    const auto contains = [&](std::uint16_t ink, int first = 0, int end = screen_height) {
+        for (int y = first; y < end; ++y) {
+            render_row(state, y, out.data());
+            for (auto pixel : out) if (pixel == ink) return true;
+        }
+        return false;
+    };
+    constexpr Screen screens[] = {
+        Screen::lock, Screen::menu, Screen::settings, Screen::system_info, Screen::unavailable,
+        Screen::terminal, Screen::files, Screen::editor, Screen::viewer, Screen::monitor,
+        Screen::net_diag, Screen::apps, Screen::app_tool, Screen::wifi_inspector,
+    };
+    for (int i = 0; i < system_accent_count; ++i) {
+        state.accent_index = i;
+        for (auto screen : screens) {
+            state.screen = screen;
+            // Footer buttons must use the active accent on every screen.
+            if (!contains(basalt_dark.accent(i), 119)) {
+                std::cerr << "Theme does not reach footer in screen " << static_cast<int>(screen) << '\n';
+                return false;
+            }
+        }
+        state.screen = Screen::lock;
+        state.invalid = true;
+        render_row(state, lock_layout::field.top, out.data());
+        if (out[lock_layout::field.left + 5] != basalt_dark.danger) return false;
+        state.invalid = false;
+    }
+    // A second theme is exercised without adding a user-facing light option.
+    UiTheme light;
+    light.background = ink565(0xf6f5f0);
+    light.text = ink565(0x151821);
+    light.panel = ink565(0xe4e9ef);
+    light.accents[1] = ink565(0x025083);
+    state.theme = &light;
+    state.accent_index = 1;
+    for (auto screen : screens) {
+        state.screen = screen;
+        if (!contains(light.accent(1), 119)) return false;
+        if (screen != Screen::lock && screen != Screen::terminal && screen != Screen::unavailable) {
+            render_row(state, 0, out.data());
+            if (out[0] != light.background) return false;
+        }
+    }
+    state.screen = Screen::powered_off;
+    render_row(state, 10, out.data());
+    for (auto pixel : out) if (pixel) return false;
+    return true;
+}
+
 bool check_mask_dot() {
     UiState empty;
     empty.cursor = false;
@@ -233,7 +329,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_theme_across_screens() || !check_settings_palette() || !check_regions() || !check_mask_dot() || !check_menu() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

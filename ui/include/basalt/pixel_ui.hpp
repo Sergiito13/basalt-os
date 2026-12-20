@@ -6,6 +6,7 @@
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
+#include "basalt/settings_store.hpp"
 #include "basalt/wifi_inspector.hpp"
 
 #include <cstdint>
@@ -14,7 +15,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class Screen { lock, menu, settings, system_info, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 constexpr int prompt_top(ShellOutput output) noexcept {
@@ -48,6 +49,44 @@ constexpr std::uint16_t rgb565(unsigned r, unsigned g, unsigned b) noexcept {
 }
 inline constexpr auto welcome_ink = rgb565(welcome_rgb >> 16, (welcome_rgb >> 8) & 255,
                                            welcome_rgb & 255);
+
+// The renderer consumes semantic roles, not screen-specific theme choices.
+constexpr std::uint16_t ink565(std::uint32_t color) noexcept {
+    return rgb565(color >> 16, (color >> 8) & 255, color & 255);
+}
+
+struct UiTheme {
+    std::uint16_t background = ink565(0x000000);
+    std::uint16_t text = ink565(0xffffff);
+    std::uint16_t soft_text = ink565(0xffe9c1);
+    std::uint16_t muted = ink565(0xa5adca);
+    std::uint16_t subdued = ink565(0x808aab);
+    std::uint16_t neutral_text = ink565(0xb7b7b7);
+    std::uint16_t emphasis = ink565(0xff9d4d);
+    std::uint16_t danger = ink565(0xff745f);
+    std::uint16_t panel = ink565(0x0d1328);
+    std::uint16_t deep_panel = ink565(0x080c18);
+    std::uint16_t border = ink565(0x2f395b);
+    std::uint16_t field_text = ink565(0xfff6e0);
+    std::uint16_t field_border = ink565(0xc9caeb);
+    std::uint16_t selection = ink565(0x291b10);
+    std::uint16_t app_card = ink565(0x10131b);
+    std::uint16_t selected_app_card = ink565(0x27180f);
+    std::uint16_t viewer_divider = ink565(0x353535);
+    std::uint16_t viewer_hint = ink565(0x9c9c9c);
+    std::uint16_t viewer_selection = ink565(0x181818);
+    std::uint16_t syntax_string = ink565(0x7bd4ab);
+    std::uint16_t accents[system_accent_count] = {
+        ink565(system_accent_rgb(0)), ink565(system_accent_rgb(1)),
+        ink565(system_accent_rgb(2)), ink565(system_accent_rgb(3)),
+    };
+
+    constexpr std::uint16_t accent(int index) const noexcept {
+        return accents[index >= 0 && index < system_accent_count ? index : 0];
+    }
+};
+
+inline constexpr UiTheme basalt_dark{};
 
 enum class LockOverlay { none, help, power };
 
@@ -108,6 +147,13 @@ struct UiState {
     bool app_clock = false, app_clock_changed = false;
     ResourceMonitor::Mask monitor_changed = 0;
     int brightness = 100;
+    int settings_brightness = 100;
+    int settings_selection = 0;
+    SettingsStatus settings_status = SettingsStatus::current;
+    int accent_index = 0;
+    const UiTheme *theme = nullptr; // null uses Basalto dark
+    bool settings_sd_available = false;
+    const char *firmware_version = nullptr;
     bool physical_keyboard = false;
     const char *lock_hint = nullptr;
     const char *lock_notice = nullptr;
@@ -116,6 +162,6 @@ struct UiState {
 };
 
 void render_row(const UiState&, int y, std::uint16_t* out) noexcept;
-void render_setup_footer_row(bool can_cancel, int y, std::uint16_t* out) noexcept;
+void render_setup_footer_row(bool can_cancel, int y, std::uint16_t* out, int accent_index = 0) noexcept;
 
 } // namespace basalt

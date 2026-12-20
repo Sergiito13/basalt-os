@@ -3,6 +3,7 @@
 #include "windows_credential.hpp"
 #include "windows_history.hpp"
 #include "windows_theme.hpp"
+#include "windows_settings.hpp"
 #include "windows_network.hpp"
 #include "demo_wifi.hpp"
 #include "windows_ssh.hpp"
@@ -91,6 +92,7 @@ class Preview {
   public:
     explicit Preview(WelcomeArt art) : art_(art) {
         flow_.set_theme_store(&theme_);
+        flow_.load_settings(settings_);
         flow_.set_wifi_inspector(inspector_, demo_wifi_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
@@ -295,7 +297,10 @@ class Preview {
         }
         const auto state = current_state();
         if (!painted_state_ || painted_state_->screen != state.screen ||
-            painted_state_->brightness != state.brightness) {
+            painted_state_->brightness != state.brightness ||
+            painted_state_->accent_index != state.accent_index ||
+            (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
+                painted_state_->settings_status != state.settings_status))) {
             InvalidateRect(window, nullptr, FALSE);
         } else if (state.screen == Screen::apps || state.screen == Screen::app_tool) {
             invalidate(window, 4, 15, 236, screen_height);
@@ -479,7 +484,7 @@ class Preview {
             std::array<std::uint32_t, screen_width> rgb_row{};
             for (int y = 117; y < screen_height; ++y) {
                 if (y * scale >= paint.rcPaint.bottom || (y + 1) * scale <= paint.rcPaint.top) continue;
-                render_setup_footer_row(credential_.valid, y, row.data());
+                render_setup_footer_row(credential_.valid, y, row.data(), flow_.accent_index());
                 for (int x = 0; x < screen_width; ++x) rgb_row[x] = preview_rgb(row[x]);
                 StretchDIBits(dc, 0, y * scale, client_width, scale, 0, 0, screen_width, 1,
                               rgb_row.data(), &dib_, DIB_RGB_COLORS, SRCCOPY);
@@ -498,6 +503,7 @@ class Preview {
     WindowsHistoryStore history_{path_.empty() ? std::filesystem::path{} :
                                  path_.parent_path() / L"preview-history.bin"};
     WindowsThemeStore theme_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
+    WindowsSettingsStore settings_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
     LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_, &history_};
     TerminalView painted_terminal_view_ = TerminalView::live;
     LockInput chosen_;

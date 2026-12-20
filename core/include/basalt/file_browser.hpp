@@ -7,6 +7,7 @@ namespace basalt {
 // Read-only view shared by the launcher's Archivos entry and the shell.
 class FileBrowser {
   public:
+    bool available() const noexcept { return card_.mounted(); }
     static constexpr int rows = 6;
     struct Line { std::array<char, Card::name_limit + 1> name{}; bool directory = false; };
     explicit constexpr FileBrowser(Card card = {}) noexcept : card_(card) {}

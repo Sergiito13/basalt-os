@@ -12,6 +12,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include "basalt/settings_store.hpp"
+
 namespace basalt {
 
 class LockInput {
@@ -34,7 +36,7 @@ class LockInput {
     char16_t pending_high_surrogate_ = 0;
 };
 
-enum class LockScreen { lock, menu, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class LockScreen { lock, menu, settings, system_info, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -81,6 +83,13 @@ class LockFlow {
     bool poll_viewer() noexcept { return screen_ == LockScreen::viewer && viewer_.poll(); }
     void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
     int brightness() const noexcept { return system_.brightness; }
+    int settings_selection() const noexcept { return settings_selection_; }
+    int accent_index() const noexcept { return accent_index_; }
+    void load_settings(SettingsStore &store) noexcept;
+    SettingsStatus settings_status() const noexcept;
+    const char *firmware_version() const noexcept {
+        return system_.firmware_version ? system_.firmware_version() : nullptr;
+    }
     void power_off() noexcept;
     void disable_power_control() noexcept { system_.power_control_unavailable = true; }
     void set_battery_reader(int (*read_mv)() noexcept) noexcept { system_.battery_mv = read_mv; }
@@ -98,6 +107,15 @@ class LockFlow {
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_}; }
+    void apply_settings(SettingsValues values) noexcept {
+        system_.brightness = values.brightness;
+        accent_index_ = values.accent;
+    }
+    bool save_settings() noexcept;
+    SettingsStore *settings_store_ = nullptr;
+    SettingsValues settings_at_entry_{}, settings_on_disk_{};
+    bool settings_on_disk_known_ = false, settings_saved_ = false, settings_failed_ = false;
     Verify verify_;
     const void *credential_;
     LockInput input_;
@@ -118,7 +136,7 @@ class LockFlow {
     LockScreen utility_return_ = LockScreen::terminal;
     LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;
-    int selection_ = 0;
+    int selection_ = 0, settings_selection_ = 0, accent_index_ = 0;
     bool invalid_ = false;
 };
 

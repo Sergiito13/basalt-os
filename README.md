@@ -16,8 +16,10 @@ portable core and a console simulator that prints the shared system name and
 version. The root `CMakeLists.txt` supplies the version. The simulator has no
 hardware emulation, UI, lifecycle, authentication, or services. The separate
 ADV firmware defaults to an interactive local lock and read-only SD access.
-Calibrated millivolts and simulated interface diagnostics are opt-in. Device
-Wi-Fi, SSH, sleep and physical SD mutations remain unavailable.
+Calibrated millivolts and simulated interface diagnostics are opt-in. The
+[Wi-Fi Inspector](docs/wifi-inspector.md) offers passive 2.4 GHz scans,
+coverage readings and a channel view from Apps → Red. Connecting to Wi-Fi,
+SSH on the device, sleep and physical SD mutations remain unavailable.
 
 ## Build and test
 

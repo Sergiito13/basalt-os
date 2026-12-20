@@ -54,8 +54,11 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.welcome_art = art;
     state.appearance = &flow.appearance();
     state.apps = &flow.apps();
+    state.wifi = flow.wifi();
+    state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     switch (flow.screen()) {
+    case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; state.menu_demo_status = true; break;
     case LockScreen::apps: state.screen = Screen::apps; state.menu_demo_status = true; break;
     case LockScreen::app_tool: state.screen = Screen::app_tool; state.menu_demo_status = true; break;
     case LockScreen::terminal:

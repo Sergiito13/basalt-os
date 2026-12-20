@@ -1,0 +1,212 @@
+#include "wifi_survey.hpp"
+
+#include "esp_event.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+
+namespace basalt::device {
+namespace {
+constexpr std::size_t header = 24, fcs = 4;
+constexpr std::size_t limit = WifiScan::limit;
+
+const char *security(wifi_auth_mode_t mode) noexcept {
+    switch (mode) {
+    case WIFI_AUTH_OPEN: return "Abierta";
+    case WIFI_AUTH_WEP: return "WEP";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK:
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA3_PSK: return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/3";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "Enterprise";
+    default: return "Otro";
+    }
+}
+
+class BoardSurvey final : public WifiSurvey {
+public:
+    bool start(int channel, const WifiAccessPoint::Address *bssid) noexcept override {
+        if (state_.load(std::memory_order_acquire) != State::idle) return false;
+        channel_ = channel;
+        targeted_ = bssid != nullptr;
+        if (bssid) target_ = *bssid;
+        state_.store(State::running, std::memory_order_release);
+        if (xTaskCreate(worker, "wifi-survey", 4096, this, tskIDLE_PRIORITY + 1, nullptr) != pdPASS)
+            state_.store(State::failed, std::memory_order_release);
+        return true;
+    }
+
+    Result poll(WifiScan &scan) noexcept override {
+        const auto state = state_.load(std::memory_order_acquire);
+        if (state == State::running || state == State::discarded) return Result::pending;
+        if (state == State::complete) scan = result_;
+        state_.store(State::idle, std::memory_order_release);
+        return state == State::complete ? Result::ready : Result::error;
+    }
+
+    void cancel() noexcept override {
+        auto state = state_.load(std::memory_order_acquire);
+        while (state != State::idle && state != State::discarded) {
+            const auto next = state == State::running ? State::discarded : State::idle;
+            if (state_.compare_exchange_weak(state, next, std::memory_order_acq_rel)) return;
+        }
+    }
+
+    bool busy() const noexcept {
+        const auto state = state_.load(std::memory_order_acquire);
+        return state == State::running || state == State::discarded;
+    }
+
+    static BoardSurvey &instance() noexcept {
+        static BoardSurvey survey;
+        return survey;
+    }
+private:
+    enum class State { idle, running, complete, failed, discarded };
+    struct Load {
+        WifiAccessPoint::Address bssid{};
+        int busy = -1;
+        int channel = 0;
+    };
+    std::atomic<State> state_{State::idle};
+    portMUX_TYPE loads_lock_ = portMUX_INITIALIZER_UNLOCKED;
+    std::array<Load, limit> loads_{};
+    std::size_t load_count_ = 0;
+    bool listen_ = false;
+    int channel_ = 0;
+    bool targeted_ = false;
+    WifiAccessPoint::Address target_{};
+    WifiScan result_{};
+    std::array<wifi_ap_record_t, limit> records_{};
+
+    static void worker(void *context) noexcept {
+        auto &self = *static_cast<BoardSurvey *>(context);
+        const auto ok = self.scan();
+        auto expected = State::running;
+        if (!self.state_.compare_exchange_strong(expected, ok ? State::complete : State::failed,
+                                                 std::memory_order_acq_rel))
+            self.state_.store(State::idle, std::memory_order_release);
+        vTaskDelete(nullptr);
+    }
+
+    static void beacon(void *buffer, wifi_promiscuous_pkt_type_t type) noexcept {
+        if (type != WIFI_PKT_MGMT || !buffer) return;
+        const auto &packet = *static_cast<const wifi_promiscuous_pkt_t *>(buffer);
+        const auto length = packet.rx_ctrl.sig_len; // ESP-IDF counts the FCS.
+        const auto *frame = packet.payload;
+        if (length < header + fcs + 12 || length > 2304 || frame[0] != 0x80) return;
+        const auto busy = advertised_wifi_occupancy(frame + header, length - header - fcs);
+        const int channel = packet.rx_ctrl.channel;
+        if (busy < 0 || channel < 1 || channel > 13) return;
+        WifiAccessPoint::Address bssid;
+        std::copy_n(frame + 16, bssid.size(), bssid.begin());
+        auto &self = instance();
+        portENTER_CRITICAL(&self.loads_lock_);
+        if (self.listen_) {
+            auto n = std::size_t{0};
+            for (; n < self.load_count_; ++n)
+                if (self.loads_[n].bssid == bssid && self.loads_[n].channel == channel) break;
+            if (n < limit) {
+                self.loads_[n] = {bssid, busy, channel};
+                if (n == self.load_count_) ++self.load_count_;
+            }
+        }
+        portEXIT_CRITICAL(&self.loads_lock_);
+    }
+
+    bool scan() noexcept {
+        // Credentials are never loaded or written. No connect API, IP stack or
+        // transmit/probe path is used by this provider.
+        // Do not reconfigure a radio already owned by another feature.
+        wifi_mode_t existing{};
+        if (esp_wifi_get_mode(&existing) == ESP_OK) return false;
+        const auto event = esp_event_loop_create_default();
+        if (event != ESP_OK && event != ESP_ERR_INVALID_STATE) return false;
+        struct EventLoop {
+            bool owned;
+            ~EventLoop() { if (owned) esp_event_loop_delete_default(); }
+        } loop{event == ESP_OK};
+        wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+        init.nvs_enable = 0;
+        if (esp_wifi_init(&init) != ESP_OK) return false;
+        struct Radio {
+            bool started = false, observe = false;
+            ~Radio() {
+                if (observe) {
+                    esp_wifi_set_promiscuous(false);
+                    esp_wifi_set_promiscuous_rx_cb(nullptr);
+                }
+                if (started) esp_wifi_stop();
+                esp_wifi_deinit();
+            }
+        } radio;
+        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK) return false;
+        radio.started = true;
+        if (state_.load(std::memory_order_acquire) == State::discarded) return false;
+        if (channel_ == 0) {
+            // Optional advertised channel load. Only inspect the beacon's public
+            // BSS Load element. Do not retain frames, traffic or station data.
+            const wifi_promiscuous_filter_t filter{WIFI_PROMIS_FILTER_MASK_MGMT};
+            if (esp_wifi_set_promiscuous_filter(&filter) == ESP_OK &&
+                esp_wifi_set_promiscuous_rx_cb(beacon) == ESP_OK) {
+                portENTER_CRITICAL(&loads_lock_);
+                load_count_ = 0;
+                listen_ = true;
+                portEXIT_CRITICAL(&loads_lock_);
+                radio.observe = true;
+                esp_wifi_set_promiscuous(true);
+            }
+        }
+        wifi_scan_config_t cfg{};
+        cfg.bssid = targeted_ ? target_.data() : nullptr;
+        cfg.channel = static_cast<std::uint8_t>(channel_);
+        cfg.scan_type = WIFI_SCAN_TYPE_PASSIVE;
+        cfg.scan_time.passive = 180;
+        cfg.show_hidden = false;
+        const auto status = esp_wifi_scan_start(&cfg, true);
+        if (radio.observe) esp_wifi_set_promiscuous(false);
+        portENTER_CRITICAL(&loads_lock_);
+        listen_ = false;
+        portEXIT_CRITICAL(&loads_lock_);
+        if (status != ESP_OK) {
+            esp_wifi_clear_ap_list();
+            load_count_ = 0;
+            return false;
+        }
+
+        auto count = static_cast<std::uint16_t>(records_.size());
+        if (esp_wifi_scan_get_ap_records(&count, records_.data()) != ESP_OK) {
+            esp_wifi_clear_ap_list();
+            load_count_ = 0;
+            return false;
+        }
+        result_.count = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto &record = records_[i];
+            if (record.primary < 1 || record.primary > 13) continue;
+            auto &out = result_.points[result_.count++];
+            out = {};
+            std::copy_n(record.bssid, out.bssid.size(), out.bssid.begin());
+            std::memcpy(out.name.data(), record.ssid, out.name.size() - 1);
+            out.rssi = record.rssi;
+            out.channel = record.primary;
+            out.security = security(record.authmode);
+            if (radio.observe) for (std::size_t j = 0; j < load_count_; ++j) {
+                const auto &load = loads_[j];
+                if (load.bssid == out.bssid && load.channel == out.channel) { out.busy = load.busy; break; }
+            }
+        }
+        load_count_ = 0;
+        return true;
+    }
+};
+} // namespace
+WifiSurvey &board_wifi_survey() noexcept { return BoardSurvey::instance(); }
+bool board_wifi_busy() noexcept { return BoardSurvey::instance().busy(); }
+} // namespace basalt::device

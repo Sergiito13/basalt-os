@@ -67,6 +67,7 @@ void LockFlow::power_off() noexcept {
     editor_.close();
     monitor_.close();
     apps_.reset();
+    if (wifi_) wifi_->close();
     viewer_.close();
     screen_ = LockScreen::powered_off;
 }
@@ -151,6 +152,20 @@ bool LockFlow::press(LockKey key) noexcept {
         default: return false;
         }
     }
+    if (screen_ == LockScreen::wifi_inspector) {
+        switch (key) {
+        case LockKey::escape:
+            if (!wifi_->escape()) screen_ = LockScreen::net_diag;
+            return true;
+        case LockKey::enter: return wifi_->activate();
+        case LockKey::commands: return wifi_->secondary();
+        case LockKey::left: return wifi_->move(-1, 0);
+        case LockKey::right: return wifi_->move(1, 0);
+        case LockKey::up: return wifi_->move(0, -1);
+        case LockKey::down: return wifi_->move(0, 1);
+        default: return false;
+        }
+    }
     if (screen_ == LockScreen::net_diag) {
         switch (key) {
         case LockKey::escape:
@@ -161,6 +176,11 @@ bool LockFlow::press(LockKey key) noexcept {
             net_help_ = false;
             return true;
         case LockKey::help: net_help_ = !net_help_; return true;
+        case LockKey::commands:
+            if (!wifi_from_red()) return false;
+            wifi_->open(wifi_survey_);
+            screen_ = LockScreen::wifi_inspector;
+            return true;
         default: return false;
         }
     }

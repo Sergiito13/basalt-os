@@ -4,6 +4,7 @@
 #include "windows_history.hpp"
 #include "windows_theme.hpp"
 #include "windows_network.hpp"
+#include "demo_wifi.hpp"
 #include "windows_ssh.hpp"
 
 #include <windows.h>
@@ -90,6 +91,7 @@ class Preview {
   public:
     explicit Preview(WelcomeArt art) : art_(art) {
         flow_.set_theme_store(&theme_);
+        flow_.set_wifi_inspector(inspector_, demo_wifi_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
         flow_.set_monitor_probe(ResourceMonitor::Source::windows,
@@ -153,7 +155,7 @@ class Preview {
                 }
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
-                if (flow_.poll_network() || flow_.poll_viewer()) refresh(window);
+                if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi()) refresh(window);
             }
             return 0;
         case WM_TIMECHANGE:
@@ -278,7 +280,8 @@ class Preview {
     void refresh(HWND window, bool editing = false) {
         const bool running = setup_ == Setup::none &&
             ((flow_.screen() == LockScreen::terminal && flow_.shell().utility_running()) ||
-             (flow_.screen() == LockScreen::viewer && flow_.viewer().busy()));
+             (flow_.screen() == LockScreen::viewer && flow_.viewer().busy()) ||
+             flow_.screen() == LockScreen::wifi_inspector);
         if (running && !utility_timer_active_)
             utility_timer_active_ = SetTimer(window, utility_timer, 16, nullptr) != 0;
         else if (!running && utility_timer_active_) {
@@ -296,7 +299,7 @@ class Preview {
             InvalidateRect(window, nullptr, FALSE);
         } else if (state.screen == Screen::apps || state.screen == Screen::app_tool) {
             invalidate(window, 4, 15, 236, screen_height);
-        } else if (state.screen == Screen::net_diag) {
+        } else if (state.screen == Screen::net_diag || state.screen == Screen::wifi_inspector) {
             invalidate(window, 0, 0, screen_width, screen_height);
         } else if (state.screen == Screen::viewer) {
             invalidate(window, 4, 17, 236, screen_height);
@@ -489,6 +492,8 @@ class Preview {
     Credential credential_;
     SimCard card_;
     WindowsNetwork network_;
+    basalt::preview::DemoWifi demo_wifi_;
+    WifiInspector inspector_;
     WindowsSshClient ssh_;
     WindowsHistoryStore history_{path_.empty() ? std::filesystem::path{} :
                                  path_.parent_path() / L"preview-history.bin"};

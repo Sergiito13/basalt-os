@@ -10,7 +10,7 @@ class FileViewer {
   public:
     static constexpr int rows = 9, columns = 36, query_limit = 32;
     explicit FileViewer(Card card) noexcept : card_(card) {}
-    static constexpr int page_rows(ReadingFont font) noexcept { return font == ReadingFont::large ? 7 : rows; }
+    static constexpr int page_rows(ReadingFont font) noexcept { return font == ReadingFont::large ? 6 : rows; }
     void open(const Card::Path &, ReadingFont = ReadingFont::compact) noexcept;
     int visible_rows() const noexcept { return page_rows(font_); }
     ReadingFont font() const noexcept { return font_; }

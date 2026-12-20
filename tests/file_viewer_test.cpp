@@ -113,10 +113,10 @@ int main(int argc, char **argv) {
     // Large text changes pagination, not the content or the number of columns.
     viewer.open(path, ReadingFont::large);
     settle(viewer);
-    CHECK(viewer.visible_rows() == 7 && std::string_view(viewer.row(6)) == "line 6");
+    CHECK(viewer.visible_rows() == 6 && std::string_view(viewer.row(5)) == "line 5");
     CHECK(viewer.move(true, true));
     settle(viewer);
-    CHECK(std::string_view(viewer.row(0)) == "line 7");
+    CHECK(std::string_view(viewer.row(0)) == "line 6");
     CHECK(viewer.move(false, true));
     settle(viewer);
     CHECK(viewer.offset() == 0);

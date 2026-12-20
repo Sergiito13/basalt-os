@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "basalt/reading_font.hpp"
 #include "basalt/appearance.hpp"
 #include "basalt/history_store.hpp"
 #include "basalt/network_diagnostics.hpp"
@@ -48,11 +49,14 @@ class Shell {
         HistoryInk ink = HistoryInk::output;
     };
     static_assert(sizeof(VisualLine) == columns + 2);
-    bool scroll_output(bool older) noexcept;
+    static constexpr int output_rows(ReadingFont font) noexcept {
+        return font == ReadingFont::large ? 7 : scrollback_visible;
+    }
+    bool scroll_output(bool older, ReadingFont = ReadingFont::compact) noexcept;
     bool follow_output() noexcept;
     bool viewing_output() const noexcept { return scroll_offset_ != 0; }
     int scrollback_size() const noexcept { return scroll_count_; }
-    int scrollback_first() const noexcept;
+    int scrollback_first(ReadingFont = ReadingFont::compact) const noexcept;
     int scrollback_end() const noexcept { return scroll_count_ - scroll_offset_ + (viewing_output() ? 1 : 0); }
     const VisualLine* scrollback_line(int index) const noexcept;
     const char *input() const noexcept { return input_.data(); }

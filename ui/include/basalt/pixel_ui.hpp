@@ -18,17 +18,20 @@ inline constexpr int screen_width = 240, screen_height = 135;
 enum class Screen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
+inline constexpr int footer_top = 119;
+inline constexpr int large_output_prompt_top = 106;
+inline constexpr int large_welcome_prompt_top = 107; // Teide divider is at y=105.
 constexpr int prompt_top(ShellOutput output, ReadingFont font = ReadingFont::compact) noexcept {
     switch (output) {
     case ShellOutput::welcome:
-    case ShellOutput::mascot: return 108;
+    case ShellOutput::mascot: return font == ReadingFont::large ? large_welcome_prompt_top : 108;
     case ShellOutput::cleared: return 20;
     case ShellOutput::unknown: return 76;
-    case ShellOutput::commands: return font == ReadingFont::large ? 108 : 111;
+    case ShellOutput::commands: return font == ReadingFont::large ? large_output_prompt_top : 111;
     case ShellOutput::listing:
     case ShellOutput::text:
-    case ShellOutput::error: return font == ReadingFont::large ? 108 : 104;
-    case ShellOutput::help: return 108;
+    case ShellOutput::error: return font == ReadingFont::large ? large_output_prompt_top : 104;
+    case ShellOutput::help: return font == ReadingFont::large ? large_output_prompt_top : 108;
     }
     return 20;
 }
@@ -40,8 +43,11 @@ inline int prompt_height(const Shell &shell, ReadingFont font) noexcept {
 inline int prompt_top(const Shell &shell, ReadingFont font = ReadingFont::compact) noexcept {
     if (shell.palette_active()) return palette_prompt_top;
     if (shell.history_search_active()) return 42;
-    if (shell.suggestion_count()) return suggestion_prompt_top;
-    return shell.viewing_output() ? scrollback_prompt_top : prompt_top(shell.output(), font);
+    if (shell.suggestion_count() || shell.viewing_output()) {
+        if (font == ReadingFont::large) return large_output_prompt_top;
+        return shell.suggestion_count() ? suggestion_prompt_top : scrollback_prompt_top;
+    }
+    return prompt_top(shell.output(), font);
 }
 } // namespace terminal_layout
 

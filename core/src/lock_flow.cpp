@@ -447,12 +447,12 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::output_older: {
             const bool search = shell_.cancel_history_search();
             const bool dismissed = shell_.dismiss_suggestions() || search;
-            return shell_.scroll_output(true) || dismissed;
+            return shell_.scroll_output(true, reading_font_) || dismissed;
         }
         case LockKey::output_newer: {
             const bool search = shell_.cancel_history_search();
             const bool dismissed = shell_.dismiss_suggestions() || search;
-            return shell_.scroll_output(false) || dismissed;
+            return shell_.scroll_output(false, reading_font_) || dismissed;
         }
         case LockKey::output_latest: {
             const bool search = shell_.cancel_history_search();

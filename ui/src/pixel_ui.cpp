@@ -247,7 +247,7 @@ void reading_glyph(const Row& row, int x, int top, unsigned ch, Color color,
                    ReadingFont font) noexcept {
     const int height = reading_height(font);
     if (row.y < top || row.y >= top + height) return;
-    const int glyph_y = (row.y - top) * 7 / height;
+    const int glyph_y = (2 * (row.y - top) + 1) * 7 / (2 * height);
     const unsigned bits = glyph(ch)[glyph_y];
     for (int col = 0; col < 5; ++col)
         if (bits & (16u >> col)) row.fill(x + col, row.y, 1, 1, color);
@@ -801,9 +801,10 @@ void peren_welcome(const Row& row, TerminalColors colors) noexcept {
 void scrollback_view(const Row& row, const Shell& session, TerminalColors colors,
                      ReadingFont font) noexcept {
     const bool large = font == ReadingFont::large;
-    const int top = large ? 28 : 33, pitch = large ? 10 : 9;
-    static_assert(28 + Shell::scrollback_visible * 10 <= terminal_layout::scrollback_prompt_top);
-    const int first = session.scrollback_first(), end = session.scrollback_end();
+    const int top = large ? 28 : 33, pitch = large ? 11 : 9;
+    static_assert(28 + (Shell::output_rows(ReadingFont::large) - 1) * 11 + 10 <=
+                  terminal_layout::large_output_prompt_top - 2);
+    const int first = session.scrollback_first(font), end = session.scrollback_end();
     if (row.y >= 19 && row.y < 26) {
         char label[32]{};
         std::snprintf(label, sizeof label, "Historial %d-%d/%d",
@@ -929,8 +930,13 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     const auto font = state.reading_font;
     const bool large = font == ReadingFont::large;
     const int height = reading_height(font);
-    static_assert(42 + (Shell::rows - 1) * 11 + 10 <= 108);
-    static_assert(108 + 10 + 1 <= 119);
+    constexpr int large_echo_top = 27, large_lines_top = 39, large_pitch = 11;
+    constexpr auto big = ReadingFont::large;
+    static_assert(large_echo_top + reading_height(big) < large_lines_top);
+    static_assert(large_lines_top + (Shell::rows - 1) * large_pitch + reading_height(big)
+                  <= terminal_layout::large_output_prompt_top - 2);
+    static_assert(terminal_layout::large_welcome_prompt_top + reading_height(big) + 1
+                  < terminal_layout::footer_top);
     const bool physical = state.physical_keyboard;
     if (session.palette_active()) {
         launcher_header(row, !physical, colors.prompt, colors.text_color);
@@ -944,8 +950,8 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     if (teide_start) row.fill(0, row.y, screen_width, 1, row.y < 107 ? 0 : row.theme.background); // Keep the illustrated Teide surface dark.
     else launcher_header(row, !physical, colors.prompt, colors.text_color);
     if (row.y < 14) return;
-    if (row.y >= 119) {
-        row.fill(4, 119, 232, 1, colors.text_color);
+    if (row.y >= terminal_layout::footer_top) {
+        row.fill(4, terminal_layout::footer_top, 232, 1, colors.text_color);
         const auto key = [&](int x, const char* cap, const char* label) {
             key_hint(row, x, cap, label, colors.prompt, colors.text_color);
         };
@@ -1015,7 +1021,7 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
         if (value.size() > visible.size()) reading_glyph(row, 230, y, '>', colors.prompt, font);
     };
     if (!completing && !session.viewing_output() && output != ShellOutput::mascot && *session.submitted())
-        prompt(large ? 31 : 37, session.submitted());
+        prompt(large ? large_echo_top : 37, session.submitted());
     switch (completing || session.viewing_output() ? ShellOutput::cleared : output) {
     case ShellOutput::help:
     case ShellOutput::commands:
@@ -1023,7 +1029,7 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
     case ShellOutput::text:
     case ShellOutput::listing: {
         static_assert(25 + 6 * Card::name_limit <= screen_width);
-        int y = large ? 42 : 47;
+        int y = large ? large_lines_top : 47;
         for (const auto& line : session.lines()) {
             constexpr int x = 10;
             if (line.icon == Shell::Icon::none) {
@@ -1039,7 +1045,7 @@ void terminal_screen(const Row& row, const Shell& session, const UiState& state)
                 }
                 reading_text(row, x + 15, y, line.value.data(), colors.result, font);
             }
-            y += large ? 11 : 9;
+            y += large ? large_pitch : 9;
         }
         break;
     }
@@ -1233,14 +1239,15 @@ void viewer_screen(const Row &row, const UiState &state) noexcept {
     row.fill(4, 27, 232, 1, divider);
 
     const auto font = viewer->font();
-    const int pitch = reading_height(font) + 1;
-    static_assert(29 + (FileViewer::page_rows(ReadingFont::large) - 1) * 11 + 10 <= 105);
+    const bool large = font == ReadingFont::large;
+    const int pitch = large ? 12 : 8;
+    static_assert(31 + (FileViewer::page_rows(ReadingFont::large) - 1) * 12 + 10 <= 105 - 4);
     static_assert(31 + (FileViewer::rows - 1) * 8 + 7 <= 105);
     for (int i = 0; i < viewer->visible_rows(); ++i) {
-        const int y = (font == ReadingFont::large ? 29 : 31) + i * pitch;
+        const int y = 31 + i * pitch;
         if (viewer->marked(i)) {
-            row.fill(4, y - 1, 232, font == ReadingFont::large ? pitch : 9, selected);
-            row.fill(4, y - 1, 2, font == ReadingFont::large ? pitch : 9, colors.prompt);
+            row.fill(4, y - 1, 232, large ? pitch - 1 : 9, selected);
+            row.fill(4, y - 1, 2, large ? pitch - 1 : 9, colors.prompt);
         }
         reading_text(row, 8, y, viewer->row(i), viewer->marked(i) ? row.theme.soft_text : colors.text_color, font);
         if (viewer->clipped(i)) reading_text(row, 230, y, ">", colors.prompt, font);

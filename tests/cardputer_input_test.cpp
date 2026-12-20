@@ -363,9 +363,9 @@ int main() {
 
     Shell welcome;
     state.terminal = &welcome;
-    rows = end = 108;
+    rows = end = 107;
     waits = 0;
     CHECK(send_frame(Redraw::terminal_cursor, state, render, submit, wait));
-    CHECK(!unsafe && !busy && end == 119 && waits == 2);
+    CHECK(!unsafe && !busy && end == 118 && waits == 2);
     return 0;
 }

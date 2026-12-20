@@ -76,7 +76,7 @@ como opción de Ajustes.
   Los registros usan memoria local separada del archivo de ajustes y la clave.
 - **Letra**: Compacta (por defecto) o Grande. Grande hace más altas las
   letras del terminal y el visor sin quitar columnas, agrandar los botones
-  ni cambiar el dibujo del Teide. El visor pasa de nueve a siete líneas por
+  ni cambiar el dibujo del Teide. El visor pasa de nueve a seis líneas por
   página; las flechas, la búsqueda y el desplazamiento horizontal siguen
   disponibles. Usa Fn+2 (F2 en Windows) para conservar el cambio al reiniciar.
   Las preferencias anteriores mantienen el tamaño Compacta.

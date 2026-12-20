@@ -143,7 +143,7 @@ bool check_quick_lock() {
     if (!flow.press(K::commands) || flow.settings_status() != SettingsStatus::failed ||
         flow.press(K::quick_lock) || settings.record[4] != 7) return false;
     settings.fail = false;
-    if (!flow.press(K::commands) || settings.record[4] != 8 || settings.record[15] != 1 ||
+    if (!flow.press(K::commands) || settings.record[4] != SettingsStore::version || settings.record[15] != 1 ||
         !flow.press(K::escape) || !flow.press(K::escape)) return false;
 
     LockFlow restarted(verify, &pin);
@@ -250,7 +250,7 @@ bool check_unlock_destination() {
         !enter(apps, pin) || apps.screen() != S::terminal ||
         std::string_view(apps.shell().input()) != "x") return false;
 
-    if (store.writes != 2 || store.record[4] != 8) return false;
+    if (store.writes != 2 || store.record[4] != SettingsStore::version) return false;
     store.record[14] = 255;
     LockFlow damaged(verify, &pin);
     damaged.load_settings(store);
@@ -286,7 +286,7 @@ bool check_reading_font() {
     LockFlow reboot(verify, &pin);
     reboot.load_settings(store);
     if (reboot.reading_font() != ReadingFont::large || reboot.brightness() != 40 ||
-        reboot.accent_index() != 2 || store.record[4] != 8) return false;
+        reboot.accent_index() != 2 || store.record[4] != SettingsStore::version) return false;
     for (auto c : pin) if (!reboot.type(c)) return false;
     if (!reboot.press(K::enter) || !open_font(reboot) || !reboot.press(K::left) ||
         !reboot.press(K::commands)) return false;

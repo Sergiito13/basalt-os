@@ -230,6 +230,7 @@ void LockFlow::open_terminal() noexcept {
 
 void LockFlow::open_apps() noexcept {
     apps_.reset();
+    apps_.configure(app_order_, app_favorites_);
     screen_ = LockScreen::apps;
 }
 
@@ -287,6 +288,20 @@ bool LockFlow::press(LockKey key) noexcept {
         case LockKey::up: return apps_.move(0, -1);
         case LockKey::down: return apps_.move(0, 1);
         case LockKey::escape: screen_ = LockScreen::menu; return true;
+        case LockKey::commands: {
+            if (!settings_store_) return false;
+            auto pending = settings_values();
+            pending.app_favorites ^= app_bit(apps_.selected());
+            if (!pending.valid() || !settings_store_->write(SettingsStore::encode(pending))) {
+                apps_.favorite_save_failed(true);
+                return true;
+            }
+            settings_on_disk_ = pending;
+            settings_on_disk_known_ = true;
+            app_favorites_ = pending.app_favorites;
+            apps_.configure(app_order_, app_favorites_, true);
+            return true;
+        }
         case LockKey::enter:
             apps_.open();
             utility_return_ = LockScreen::apps;
@@ -806,6 +821,9 @@ bool LockFlow::press(LockKey key) noexcept {
                 constexpr int count = static_cast<int>(UnlockDestination::count);
                 unlock_destination_ = static_cast<UnlockDestination>(
                     (static_cast<int>(unlock_destination_) + direction + count) % count);
+            } else if (row == SettingsRow::app_order) {
+                constexpr int count = static_cast<int>(AppOrder::count);
+                app_order_ = static_cast<AppOrder>((static_cast<int>(app_order_) + direction + count) % count);
             } else return false;
             settings_saved_ = settings_failed_ = false;
             return true;

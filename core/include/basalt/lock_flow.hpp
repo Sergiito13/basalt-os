@@ -63,6 +63,7 @@ class LockFlow {
 
     LockScreen screen() const noexcept { return screen_; }
     bool app_clock() const noexcept { return system_.monotonic_ms != nullptr; }
+    AppOrder app_order() const noexcept { return app_order_; }
     const Apps &apps() const noexcept { return apps_; }
     bool poll_app() noexcept {
         return screen_ == LockScreen::app_tool && system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
@@ -134,7 +135,7 @@ class LockFlow {
   private:
     void open_terminal() noexcept;
     void open_apps() noexcept;
-    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_, quick_lock_}; }
+    SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_, quick_lock_, app_order_, app_favorites_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
         accent_index_ = values.accent;
@@ -145,6 +146,8 @@ class LockFlow {
         keep_history_ = values.keep_history;
         reading_font_ = values.reading_font;
         unlock_destination_ = values.unlock_destination;
+        app_order_ = values.app_order;
+        app_favorites_ = values.app_favorites;
         auto_lock_ = values.auto_lock;
         quick_lock_ = values.quick_lock;
     }
@@ -198,6 +201,8 @@ class LockFlow {
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;
     Apps apps_{};
+    AppOrder app_order_ = AppOrder::original;
+    AppFavorites app_favorites_ = 0;
     WifiInspector *wifi_ = nullptr;
     WifiSurvey *wifi_survey_ = nullptr;
     LockScreen utility_return_ = LockScreen::terminal;

@@ -169,6 +169,7 @@ struct UiState {
     TerminalStart terminal_start = TerminalStart::home;
     ReadingFont reading_font = ReadingFont::compact;
     UnlockDestination unlock_destination = UnlockDestination::menu;
+    AppOrder app_order = AppOrder::original;
     HistoryNotice history_notice = HistoryNotice::none;
     int terminal_settings_selection = 0;
     bool keep_history = false, history_store_available = false;

@@ -59,6 +59,7 @@ bool LockFlow::lock_and_resume() noexcept {
     input_.clear();
     last_terminal_dir_ = {'/'};
     invalid_ = false;
+    header_notices_.clear();
     resume_after_unlock_ = true;
     unlock_return_ = settings ? LockScreen::menu : screen_;
     screen_ = LockScreen::lock;
@@ -212,7 +213,11 @@ bool LockFlow::persist_settings(SettingsValues pending) noexcept {
 
 bool LockFlow::save_settings() noexcept {
     // Even on I/O failure, the key was handled and the notice must be drawn.
-    persist_settings(settings_values());
+    const bool previous_saver = battery_saver_active();
+    if (persist_settings(settings_values())) {
+        post_header_notice(previous_saver == battery_saver_ ? HeaderNotice::settings_saved :
+            battery_saver_ ? HeaderNotice::saver_enabled : HeaderNotice::saver_disabled);
+    }
     return true;
 }
 
@@ -254,6 +259,7 @@ void LockFlow::power_off() noexcept {
     apps_.reset();
     if (wifi_) wifi_->close();
     viewer_.close();
+    header_notices_.clear();
     screen_ = LockScreen::powered_off;
 }
 
@@ -550,6 +556,7 @@ bool LockFlow::press(LockKey key) noexcept {
                 shell_.reset();
                 input_.clear();
                 invalid_ = false;
+                header_notices_.clear();
                 screen_ = LockScreen::lock;
                 return true;
             }
@@ -902,6 +909,7 @@ bool LockFlow::press(LockKey key) noexcept {
     switch (key) {
     case LockKey::escape:
         last_terminal_dir_ = {'/'};
+        header_notices_.clear();
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:

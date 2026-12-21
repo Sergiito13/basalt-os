@@ -60,6 +60,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.settings_selection = flow.settings_selection();
     state.battery_saver_active = flow.battery_saver_active();
     state.battery_saver_pending = flow.battery_saver();
+    state.header_notice = flow.header_notice();
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();

@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "basalt/settings_store.hpp"
+#include "basalt/header_notice.hpp"
 
 namespace basalt {
 
@@ -87,6 +88,17 @@ class LockFlow {
     void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
     int brightness() const noexcept { return system_.brightness; }
     bool battery_saver() const noexcept { return battery_saver_; }
+    void post_header_notice(HeaderNotice notice) noexcept {
+        if (screen_ != LockScreen::lock && screen_ != LockScreen::powered_off && system_.monotonic_ms)
+            header_notices_.post(notice, system_.monotonic_ms());
+    }
+    void expire_header_notice() noexcept {
+        if (header_notices_.pending() && system_.monotonic_ms) header_notices_.expire(system_.monotonic_ms());
+    }
+    HeaderNotice header_notice() const noexcept {
+        return header_notices_.pending() && screen_ != LockScreen::lock && screen_ != LockScreen::powered_off && system_.monotonic_ms
+            ? header_notices_.active(system_.monotonic_ms()) : HeaderNotice::none;
+    }
     bool battery_saver_active() const noexcept {
         return in_settings() ? settings_at_entry_.battery_saver : battery_saver_;
     }
@@ -168,6 +180,7 @@ class LockFlow {
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
     bool battery_saver_ = false;
+    HeaderNotices header_notices_{};
     bool dim_before_off_ = true;
     KeyRepeatMode key_repeat_mode_ = KeyRepeatMode::normal;
     std::array<char, 24> last_test_key_{};

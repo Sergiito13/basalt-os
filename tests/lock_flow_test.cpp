@@ -614,7 +614,10 @@ bool check_battery_saver() {
     };
     LockFlow flow(verify, &password);
     flow.load_settings(store);
-    if (!login(flow)) return false;
+    flow.set_clocks(mock_clock, nullptr);
+    clock_ms = 100;
+    flow.post_header_notice(HeaderNotice::settings_saved); // Locked.
+    if (!login(flow) || flow.header_notice() != HeaderNotice::none) return false;
     while (flow.selection() != 3) if (!flow.press(LockKey::down)) return false;
     if (!flow.press(LockKey::enter) || flow.screen() != LockScreen::settings) return false;
     while (flow.settings_selection() != static_cast<int>(SettingsRow::battery))
@@ -625,12 +628,21 @@ bool check_battery_saver() {
         !flow.press(LockKey::enter) || !flow.press(LockKey::right)) return false;
     store.fail = true;
     if (!flow.press(LockKey::commands) || flow.battery_saver_active() ||
-        flow.settings_status() != SettingsStatus::failed) return false;
+        flow.settings_status() != SettingsStatus::failed || flow.header_notice() != HeaderNotice::none) return false;
     store.fail = false;
     if (!flow.press(LockKey::commands) || !flow.battery_saver_active() ||
         flow.effective_brightness() != 35 || flow.brightness() != 100 ||
         flow.effective_display_timeout() != DisplayTimeout::seconds30 ||
         !flow.press(LockKey::left) || !flow.press(LockKey::escape) || !flow.battery_saver_active()) return false;
+    if (flow.header_notice() != HeaderNotice::saver_enabled) return false;
+    clock_ms = 2099;
+    if (flow.header_notice() != HeaderNotice::saver_enabled) return false;
+    clock_ms = 2100;
+    if (flow.header_notice() != HeaderNotice::none || !flow.press(LockKey::commands) ||
+        flow.header_notice() != HeaderNotice::settings_saved) return false;
+    flow.post_header_notice(HeaderNotice::saver_disabled); // Replaces the prior notice.
+    if (flow.header_notice() != HeaderNotice::saver_disabled || !flow.press(LockKey::escape) ||
+        !flow.press(LockKey::escape) || !login(flow) || flow.header_notice() != HeaderNotice::none) return false;
     LockFlow restarted(verify, &password);
     restarted.load_settings(store);
     return restarted.battery_saver_active() && restarted.effective_brightness() == 35 &&

@@ -196,7 +196,10 @@ class Preview {
                 }
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
-                if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi()) refresh(window);
+                flow_.expire_header_notice();
+                if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi() ||
+                    (painted_state_ && painted_state_->header_notice != flow_.header_notice()))
+                    refresh(window);
             } else if (wparam == repeat_timer) {
                 if (!focused_ || display_.off() || flow_.screen() != repeat_screen_ ||
                     modifiers() != repeat_modifiers_ || !(GetKeyState(static_cast<int>(held_arrow_)) & 0x8000)) {
@@ -366,7 +369,7 @@ class Preview {
         const bool running = setup_ == Setup::none &&
             ((flow_.screen() == LockScreen::terminal && flow_.shell().utility_running()) ||
              (flow_.screen() == LockScreen::viewer && flow_.viewer().busy()) ||
-             flow_.screen() == LockScreen::wifi_inspector);
+             flow_.screen() == LockScreen::wifi_inspector || flow_.header_notice() != HeaderNotice::none);
         if (running && !utility_timer_active_)
             utility_timer_active_ = SetTimer(window, utility_timer, 16, nullptr) != 0;
         else if (!running && utility_timer_active_) {
@@ -379,6 +382,8 @@ class Preview {
             return;
         }
         const auto state = current_state();
+        if (painted_state_ && painted_state_->header_notice != state.header_notice)
+            invalidate(window, status_layout::notice);
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness ||
             painted_state_->accent_index != state.accent_index ||

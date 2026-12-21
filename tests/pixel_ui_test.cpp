@@ -283,6 +283,25 @@ bool check_menu() {
            bounded_change(menu, demo, {190, 2, 236, 11});
 }
 
+bool check_floating_notice() {
+    UiState base{};
+    base.screen = Screen::battery_settings;
+    base.battery_percent = 40;
+    base.battery_saver_active = true;
+    std::array<std::uint16_t, screen_width> row{};
+    for (int accent = 0; accent < system_accent_count; ++accent) {
+        base.accent_index = accent;
+        auto event = base;
+        for (auto notice : {HeaderNotice::settings_saved, HeaderNotice::saver_enabled, HeaderNotice::saver_disabled}) {
+            event.header_notice = notice;
+            if (!bounded_change(base, event, status_layout::notice)) return false;
+            render_row(event, status_layout::notice.top, row.data());
+            if (row[120] != basalt_dark.accent(accent)) return false;
+        }
+    }
+    return true;
+}
+
 bool check_status_icons() {
     UiState state;
     state.screen = Screen::battery_settings;
@@ -472,7 +491,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

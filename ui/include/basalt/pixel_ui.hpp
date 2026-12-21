@@ -7,6 +7,7 @@
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
 #include "basalt/settings_store.hpp"
+#include "basalt/header_notice.hpp"
 #include "basalt/wifi_inspector.hpp"
 
 #include <cstdint>
@@ -123,6 +124,10 @@ constexpr lock_layout::Bounds card(int slot) noexcept {
 }
 } // namespace menu_layout
 
+namespace status_layout {
+inline constexpr lock_layout::Bounds notice{76, 1, 164, 12};
+}
+
 namespace app_clock_layout {
 inline constexpr int top = 57, height = 14;
 }
@@ -146,6 +151,7 @@ struct UiState {
     int battery_percent = -1; // Unknown; only a validated provider may supply 0–100.
     bool battery_saver_active = false;
     bool battery_saver_pending = false;
+    HeaderNotice header_notice = HeaderNotice::none;
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;

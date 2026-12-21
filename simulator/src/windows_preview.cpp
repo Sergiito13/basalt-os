@@ -140,7 +140,7 @@ class Preview {
         if (!down) return false;
         const auto was = display_.state();
         const auto now = GetTickCount64();
-        display_.update(now, setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
+        display_.update(now, setup_ == Setup::none ? flow_.effective_display_timeout() : DisplayTimeout::never,
                         flow_.dim_before_off());
         if (display_.off() && setup_ == Setup::none && message.wParam == VK_F9 &&
             !(message.lParam & (1L << 30)) && modifiers() == 0 &&
@@ -178,7 +178,7 @@ class Preview {
         case WM_TIMER:
             if (wparam == clock_timer) {
                 const bool changed = display_.update(GetTickCount64(),
-                    setup_ == Setup::none ? flow_.display_timeout() : DisplayTimeout::never,
+                    setup_ == Setup::none ? flow_.effective_display_timeout() : DisplayTimeout::never,
                     flow_.dim_before_off());
                 const bool locked = flow_.poll_auto_lock();
                 if (locked) { overlay_ = LockOverlay::none; stop_arrow(window); }
@@ -383,6 +383,10 @@ class Preview {
             painted_state_->brightness != state.brightness ||
             painted_state_->accent_index != state.accent_index ||
             (state.screen == Screen::system_info && painted_state_->reset_settings_notice != state.reset_settings_notice) ||
+            painted_state_->battery_saver_active != state.battery_saver_active ||
+            (state.screen == Screen::battery_settings &&
+             (painted_state_->battery_saver_pending != state.battery_saver_pending ||
+              painted_state_->settings_status != state.settings_status)) ||
             (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
                 painted_state_->settings_status != state.settings_status ||
                 painted_state_->settings_brightness != state.settings_brightness ||

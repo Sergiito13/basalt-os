@@ -15,7 +15,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class Screen { lock, menu, settings, system_info, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 inline constexpr int footer_top = 119;
@@ -143,6 +143,9 @@ struct UiState {
     const char* date = "S\xc3\xa1" "b, 12 Dic 2026";
     LockOverlay overlay = LockOverlay::none;
     bool menu_demo_status = false;
+    int battery_percent = -1; // Unknown; only a validated provider may supply 0–100.
+    bool battery_saver_active = false;
+    bool battery_saver_pending = false;
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;

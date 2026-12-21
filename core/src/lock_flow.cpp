@@ -22,6 +22,7 @@ bool strong_local_key(std::u16string_view value) noexcept {
 bool LockFlow::in_settings() const noexcept {
     return screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
+        screen_ == LockScreen::battery_settings ||
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key ||
         (screen_ == LockScreen::monitor && utility_return_ == LockScreen::system_info);
 }
@@ -237,6 +238,7 @@ void LockFlow::open_apps() noexcept {
 void LockFlow::power_off() noexcept {
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
+        screen_ == LockScreen::battery_settings ||
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key)
         apply_settings(settings_at_entry_);
     reset_key_change();
@@ -781,6 +783,24 @@ bool LockFlow::press(LockKey key) noexcept {
         screen_ = LockScreen::settings;
         return true;
     }
+    if (screen_ == LockScreen::battery_settings) {
+        if (key == LockKey::escape) {
+            battery_saver_ = settings_at_entry_.battery_saver;
+            settings_failed_ = false;
+            screen_ = LockScreen::settings;
+            return true;
+        }
+        if (key == LockKey::commands) return save_settings();
+        if (key == LockKey::left || key == LockKey::right || key == LockKey::enter) {
+            const bool enabled = key == LockKey::enter ? !battery_saver_ : key == LockKey::right;
+            if (enabled == battery_saver_) return false;
+            battery_saver_ = enabled;
+            settings_saved_ = settings_failed_ = false;
+            return true;
+        }
+        return false;
+    }
+
     if (screen_ == LockScreen::settings) {
         const auto row = static_cast<SettingsRow>(settings_selection_);
         switch (key) {
@@ -830,6 +850,10 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         case LockKey::commands: return save_settings();
         case LockKey::enter:
+            if (row == SettingsRow::battery) {
+                screen_ = LockScreen::battery_settings;
+                return true;
+            }
             if (row == SettingsRow::security) {
                 security_selection_ = 0;
                 security_notice_ = SecurityNotice::none;

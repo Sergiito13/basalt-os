@@ -58,6 +58,8 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     state.settings_selection = flow.settings_selection();
+    state.battery_saver_active = flow.battery_saver_active();
+    state.battery_saver_pending = flow.battery_saver();
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();
     state.key_repeat = flow.key_repeat_mode();
@@ -87,6 +89,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
     case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
     case LockScreen::settings: state.screen = Screen::settings; break;
+    case LockScreen::battery_settings: state.screen = Screen::battery_settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
     case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; state.menu_demo_status = true; break;
     case LockScreen::apps: state.screen = Screen::apps; state.menu_demo_status = true; break;
@@ -123,6 +126,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
         break;
     case LockScreen::lock:
         state.screen = Screen::lock;
+        state.menu_demo_status = true;
         break;
     case LockScreen::menu:
         state.screen = Screen::menu;
@@ -132,10 +136,10 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
         state.screen = Screen::unavailable;
         break;
     }
-    state.brightness = flow.brightness();
-    state.settings_brightness = state.brightness;
+    state.brightness = flow.effective_brightness();
+    state.settings_brightness = flow.brightness();
     state.settings_sd_available = state.screen == Screen::system_info && flow.files().available();
-    if (state.screen == Screen::settings || state.screen == Screen::system_info || state.screen == Screen::keyboard_test || state.screen == Screen::terminal_settings)
+    if (state.screen == Screen::settings || state.screen == Screen::battery_settings || state.screen == Screen::system_info || state.screen == Screen::keyboard_test || state.screen == Screen::terminal_settings)
         state.menu_demo_status = true;
     state.selection = flow.selection();
     state.password_length = flow.password_length();

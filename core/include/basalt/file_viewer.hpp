@@ -25,7 +25,6 @@ class FileViewer {
     bool find() noexcept;
     bool next() noexcept;
     bool cancel_input() noexcept;
-    void media_changed() noexcept;
 
     const char *path() const noexcept { return path_.data(); }
     const char *row(int i) const noexcept { return lines_[i].text.data(); }

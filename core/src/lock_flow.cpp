@@ -149,6 +149,29 @@ void LockInput::clear() noexcept {
     pending_high_surrogate_ = 0;
 }
 
+bool LockFlow::poll_viewer() noexcept {
+    if (screen_ != LockScreen::viewer) return false;
+    const bool changed = viewer_.poll();
+    const auto error = viewer_.error();
+    if (error != Card::Error::missing && error != Card::Error::io) return changed;
+    shell_.storage_lost();
+    viewer_.close();
+    screen_ = LockScreen::terminal;
+    return true;
+}
+
+void LockFlow::storage_changed(bool mounted) noexcept {
+    if (!mounted) {
+        if (screen_ != LockScreen::lock && screen_ != LockScreen::powered_off) shell_.storage_lost();
+        if (screen_ == LockScreen::viewer) {
+            viewer_.close();
+            screen_ = LockScreen::terminal;
+        }
+        if (screen_ == LockScreen::editor) editor_.detach_storage();
+    }
+    if (screen_ == LockScreen::files) files_.open();
+}
+
 bool LockFlow::type(char16_t character) noexcept {
     if (note_activity()) return true;
     if (screen_ == LockScreen::change_key) {

@@ -17,6 +17,7 @@ class SdCard final : public Card::Provider {
     // SdCard owns SPI2. The display uses SPI3.
     esp_err_t mount() noexcept;
     void unmount() noexcept;
+    bool io_fault() const noexcept { return io_fault_; }
     bool mounted() const noexcept override { return card_ != nullptr; }
     Card::Error stat(const char *, Card::Info &) const noexcept override;
     Card::Error list(const char *, Card::Visit, void *) const noexcept override;
@@ -25,6 +26,11 @@ class SdCard final : public Card::Provider {
     Card::Error space(Card::Space &) const noexcept override;
 
   private:
+    Card::Error track(Card::Error result) const noexcept {
+        if (result == Card::Error::io) io_fault_ = true;
+        return result;
+    }
+    mutable bool io_fault_ = false;
     sdmmc_card_t *card_ = nullptr;
 };
 

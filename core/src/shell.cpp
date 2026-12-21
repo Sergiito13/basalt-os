@@ -890,6 +890,14 @@ bool Shell::complete() noexcept {
 }
 
 
+void Shell::storage_lost() noexcept {
+    cwd_ = Card::Path{'/'};
+    page_path_ = {};
+    modal_path_ = {};
+    show(ShellOutput::error);
+    print("SD no disponible. Ruta: /");
+}
+
 void Shell::reset() noexcept {
     // Reconstruct in place: do not put another entire scrollback ring on the embedded stack.
     const auto card = card_;

@@ -84,8 +84,8 @@ class LockFlow {
     const FileBrowser &files() const noexcept { return files_; }
     const TextEditor &editor() const noexcept { return editor_; }
     const FileViewer &viewer() const noexcept { return viewer_; }
-    bool poll_viewer() noexcept { return screen_ == LockScreen::viewer && viewer_.poll(); }
-    void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
+    bool poll_viewer() noexcept;
+    void storage_changed(bool mounted) noexcept;
     int brightness() const noexcept { return system_.brightness; }
     BatterySaver battery_saver() const noexcept { return battery_saver_; }
     int battery_percent() const noexcept { return battery_percent_; }

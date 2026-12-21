@@ -266,7 +266,7 @@ class Preview {
                 return 0;
             }
             stop_arrow(window);
-            if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2 || wparam == VK_F9) &&
+            if ((wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_F2 || wparam == VK_F8 || wparam == VK_F9) &&
                 (lparam & (1L << 30))) {
                 return 0;
             }
@@ -497,6 +497,14 @@ class Preview {
             case PanelAction::pass:
                 break;
             }
+        }
+        // Preview-only hotplug: in-memory demo media, no host files or real SD.
+        if (key == VK_F8 && modifiers() == 1 && flow_.screen() != LockScreen::lock &&
+            flow_.screen() != LockScreen::powered_off) {
+            card_.set_present(!card_.mounted());
+            flow_.storage_changed(card_.mounted());
+            InvalidateRect(window, nullptr, FALSE);
+            return;
         }
         if (key == VK_F2 && flow_.open_security_settings()) {
             refresh(window);

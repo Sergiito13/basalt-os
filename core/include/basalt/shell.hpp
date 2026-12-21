@@ -71,6 +71,7 @@ class Shell {
     HistoryStore::Read restore_saved_history() noexcept;
     bool has_history_store() const noexcept { return history_store_ != nullptr; }
     bool clear_saved_history() noexcept { return history_store_ && erase_persistence(); }
+    void storage_lost() noexcept;
     const char *cwd() const noexcept { return cwd_.data(); }
     bool paging() const noexcept { return utility_more_ || interface_page_ || (paging_ && (!catalogue() || !length_)); }
     void cancel_page() noexcept;

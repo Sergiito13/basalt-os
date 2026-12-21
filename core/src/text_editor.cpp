@@ -487,11 +487,18 @@ bool TextEditor::enter() noexcept {
     return false;
 }
 
+void TextEditor::detach_storage() noexcept {
+    storage_detached_ = true;
+    if (mode_ == Mode::confirm_save) mode_ = Mode::edit;
+    message_ = "SD retirada: copia en RAM";
+}
+
 bool TextEditor::save() noexcept {
     if (!ready_) return false;
     if (mode_ == Mode::confirm_save) return write();
     if (mode_ != Mode::edit) return false;
     if (!dirty()) { message_ = "Sin cambios"; return true; }
+    if (storage_detached_) { message_ = "SD retirada: copia en RAM"; return true; }
     mode_ = Mode::confirm_save;
     message_ = "Enter/F2: guardar  Esc: cancelar";
     return true;

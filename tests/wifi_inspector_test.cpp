@@ -108,11 +108,11 @@ bool model() {
 }
 
 struct Settings final : SettingsStore {
-    bool read(Record &record) noexcept override {
+    Read read(Record &record) noexcept override {
         auto prefs = SettingsValues{};
         prefs.quick_lock = true;
         record = encode(prefs);
-        return true;
+        return Read::ready;
     }
     bool write(const Record &) noexcept override { return false; }
 };
@@ -173,6 +173,40 @@ bool beacon_metadata() {
     return true;
 }
 
+
+bool wifi_launch_recovery() {
+    using K = LockKey;
+    using S = LockScreen;
+    LockFlow flow(verify, nullptr);
+    WifiInspector inspector;
+    Survey radio;
+    flow.set_wifi_inspector(inspector, radio);
+    flow.set_clocks(now, nullptr);
+    CHECK(flow.type(u'o') && flow.type(u'k') && flow.press(K::enter));
+    CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.screen() == S::net_diag && flow.wifi_from_red());
+    for (const auto error : {WifiSurvey::Result::error, WifiSurvey::Result::unavailable}) {
+        radio.response = error;
+        CHECK(flow.press(K::commands) && flow.screen() == S::wifi_inspector);
+        CHECK(flow.poll_wifi() && flow.wifi()->scanning());
+        CHECK(flow.poll_wifi() && flow.screen() == S::recovery &&
+              flow.recovery_fault() == RecoveryFault::wifi && !flow.wifi()->available());
+        CHECK(!flow.press(K::commands)); // No SettingsStore wired in this fixture.
+        CHECK(flow.press(K::enter) && flow.screen() == S::monitor);
+        CHECK(flow.press(K::escape) && flow.screen() == S::recovery);
+        CHECK(flow.press(K::escape) && flow.screen() == S::net_diag && flow.wifi_from_red());
+    }
+    radio.response = WifiSurvey::Result::ready;
+    CHECK(flow.press(K::commands) && flow.poll_wifi() && flow.poll_wifi() &&
+          flow.screen() == S::wifi_inspector && flow.wifi()->measured() && !flow.wifi()->scan().count);
+    // A subsequent transient error is handled in the inspector, not as a launch failure.
+    radio.response = WifiSurvey::Result::error;
+    CHECK(flow.press(K::enter) && flow.poll_wifi() && flow.poll_wifi() &&
+          flow.screen() == S::wifi_inspector && flow.wifi()->failed());
+    return true;
+}
+
 bool launcher_and_pixels() {
     preview::DemoWifi demo;
     LockFlow flow(verify, nullptr);
@@ -213,4 +247,4 @@ bool launcher_and_pixels() {
     return true;
 }
 }
-int main() { return model() && cancellation() && beacon_metadata() && launcher_and_pixels() ? 0 : 1; }
+int main() { return model() && cancellation() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() ? 0 : 1; }

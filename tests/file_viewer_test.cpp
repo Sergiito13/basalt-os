@@ -223,11 +223,11 @@ int main(int argc, char **argv) {
     LockFlow reader([](const void *, std::u16string_view pin) noexcept { return pin == u"qa"; },
                     nullptr, Card{long_file}, true);
     struct Settings final : SettingsStore {
-        bool read(Record &record) noexcept override {
+        Read read(Record &record) noexcept override {
             auto prefs = SettingsValues{};
             prefs.quick_lock = true;
             record = encode(prefs);
-            return true;
+            return Read::ready;
         }
         bool write(const Record &) noexcept override { return false; }
     } settings;

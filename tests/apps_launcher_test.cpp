@@ -187,7 +187,7 @@ struct AppSettings final : SettingsStore {
     Record record{};
     bool writes_fail = false;
     int writes = 0;
-    bool read(Record &result) noexcept override { result = record; return true; }
+    Read read(Record &result) noexcept override { result = record; return Read::ready; }
     bool write(const Record &next) noexcept override {
         if (writes_fail) return false;
         record = next;

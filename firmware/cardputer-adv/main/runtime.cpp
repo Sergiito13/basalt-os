@@ -105,6 +105,8 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.reset_settings_notice = flow.reset_settings_notice();
+    state.recovery_fault = flow.recovery_fault();
+    state.recovery_can_reset = flow.recovery_can_reset();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
     case LockScreen::security_settings: state.screen = Screen::security_settings; break;
@@ -114,6 +116,7 @@ UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::battery_settings: state.screen = Screen::battery_settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
+    case LockScreen::recovery: state.screen = Screen::recovery; break;
     case LockScreen::lock: state.screen = Screen::lock; break;
     case LockScreen::menu: state.screen = Screen::menu; break;
     case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; break;

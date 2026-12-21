@@ -29,6 +29,32 @@ bool bounded_change(UiState before, UiState after, lock_layout::Bounds bounds,
 }
 
 
+
+bool check_recovery_layout() {
+    UiState normal{};
+    normal.screen = Screen::recovery;
+    normal.recovery_can_reset = true;
+    auto failure = normal;
+    auto confirm = normal;
+    failure.reset_settings_notice = ResetSettingsNotice::failed;
+    confirm.reset_settings_notice = ResetSettingsNotice::confirm;
+    for (bool physical : {false, true}) {
+        normal.physical_keyboard = failure.physical_keyboard = confirm.physical_keyboard = physical;
+        for (int accent = 0; accent < system_accent_count; ++accent) {
+            normal.accent_index = failure.accent_index = confirm.accent_index = accent;
+            for (const auto code : {RecoveryFault::settings_invalid, RecoveryFault::settings_io,
+                                   RecoveryFault::stopwatch, RecoveryFault::wifi}) {
+                normal.recovery_fault = failure.recovery_fault = confirm.recovery_fault = code;
+                if (!bounded_change(normal, failure, {0, 91, screen_width, 98}) ||
+                    !bounded_change(normal, confirm, {0, 48, screen_width, 91},
+                                                  {0, 122, screen_width, 132}))
+                    return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool check_reset_settings_layout() {
     UiState system{};
     system.screen = Screen::system_info;
@@ -491,7 +517,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_recovery_layout() || !check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

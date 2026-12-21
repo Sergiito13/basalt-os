@@ -79,6 +79,7 @@ struct Controller {
 UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
     UiState state{};
     state.settings_selection = flow.settings_selection();
+    state.battery_percent = flow.battery_percent();
     state.battery_saver_active = flow.battery_saver_active();
     state.battery_saver_pending = flow.battery_saver();
     state.header_notice = flow.header_notice();

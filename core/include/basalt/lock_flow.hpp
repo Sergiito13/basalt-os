@@ -87,7 +87,10 @@ class LockFlow {
     bool poll_viewer() noexcept { return screen_ == LockScreen::viewer && viewer_.poll(); }
     void viewer_media_changed() noexcept { if (screen_ == LockScreen::viewer) viewer_.media_changed(); }
     int brightness() const noexcept { return system_.brightness; }
-    bool battery_saver() const noexcept { return battery_saver_; }
+    BatterySaver battery_saver() const noexcept { return battery_saver_; }
+    int battery_percent() const noexcept { return battery_percent_; }
+    // Accept only a trustworthy, already-filtered percentage; -1 means unavailable.
+    bool update_battery_percent(int percent) noexcept;
     void post_header_notice(HeaderNotice notice) noexcept {
         if (screen_ != LockScreen::lock && screen_ != LockScreen::powered_off && system_.monotonic_ms)
             header_notices_.post(notice, system_.monotonic_ms());
@@ -100,7 +103,7 @@ class LockFlow {
             ? header_notices_.active(system_.monotonic_ms()) : HeaderNotice::none;
     }
     bool battery_saver_active() const noexcept {
-        return in_settings() ? settings_at_entry_.battery_saver : battery_saver_;
+        return battery_saver_active_;
     }
     static constexpr int battery_saver_brightness = 35;
     int effective_brightness() const noexcept {
@@ -179,7 +182,13 @@ class LockFlow {
         battery_saver_ = values.battery_saver;
     }
     DisplayTimeout display_timeout_ = DisplayTimeout::never;
-    bool battery_saver_ = false;
+    BatterySaver battery_saver_ = BatterySaver::auto20;
+    BatterySaver effective_battery_mode() const noexcept {
+        return in_settings() ? settings_at_entry_.battery_saver : battery_saver_;
+    }
+    void refresh_battery_saver(bool mode_changed = false) noexcept;
+    int battery_percent_ = -1;
+    bool battery_saver_active_ = false;
     HeaderNotices header_notices_{};
     bool dim_before_off_ = true;
     KeyRepeatMode key_repeat_mode_ = KeyRepeatMode::normal;

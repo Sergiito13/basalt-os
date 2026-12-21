@@ -150,7 +150,7 @@ struct UiState {
     bool menu_demo_status = false;
     int battery_percent = -1; // Unknown; only a validated provider may supply 0–100.
     bool battery_saver_active = false;
-    bool battery_saver_pending = false;
+    BatterySaver battery_saver_pending = BatterySaver::auto20;
     HeaderNotice header_notice = HeaderNotice::none;
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;

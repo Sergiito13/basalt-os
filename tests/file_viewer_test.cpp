@@ -216,6 +216,62 @@ int main(int argc, char **argv) {
     settle(viewer);
     CHECK(viewer.error() == Card::Error::io);
 
+    // A long search is cooperative. Esc stops it while keeping the open page.
+    Storage long_file;
+    for (int i = 0; i < 2048; ++i) long_file.bytes += "line " + std::to_string(i) + "\n";
+    long_file.bytes += "needle\n";
+    LockFlow reader([](const void *, std::u16string_view pin) noexcept { return pin == u"qa"; },
+                    nullptr, Card{long_file}, true);
+    struct Settings final : SettingsStore {
+        bool read(Record &record) noexcept override {
+            auto prefs = SettingsValues{};
+            prefs.quick_lock = true;
+            record = encode(prefs);
+            return true;
+        }
+        bool write(const Record &) noexcept override { return false; }
+    } settings;
+    reader.load_settings(settings);
+    write_command(reader, u"qa");
+    CHECK(reader.press(LockKey::enter));
+    write_command(reader, u"ver \"/sd/log grande.txt\"");
+    while (reader.viewer().busy()) reader.poll_viewer();
+    CHECK(reader.press(LockKey::down));
+    while (reader.viewer().busy()) reader.poll_viewer();
+    const auto origin = reader.viewer().offset();
+    const auto begin = [&] {
+        CHECK(reader.type(u'/'));
+        for (auto ch : std::u16string_view(u"needle")) CHECK(reader.type(ch));
+        CHECK(reader.press(LockKey::enter) && reader.viewer().searching());
+        const auto transferred = long_file.transferred;
+        reader.poll_viewer();
+        CHECK(reader.viewer().searching() && long_file.transferred > transferred &&
+              long_file.transferred - transferred <= 768);
+    };
+    begin();
+    const auto before_cancel = long_file.transferred;
+    device::Keyboard board;
+    board.apply(raw(28) | 128, reader);
+    tap(board, reader, 0); // Fn+backtick Esc cancels the active search only.
+    board.apply(raw(28), reader);
+    CHECK(reader.screen() == LockScreen::viewer && !reader.viewer().busy());
+    CHECK(reader.viewer().offset() == origin && std::string_view(reader.viewer().row(0)) == "line 1");
+    CHECK(std::string_view(reader.viewer().status()) == "Busqueda cancelada");
+    CHECK(!reader.poll_viewer() && long_file.transferred == before_cancel);
+
+    begin();
+    const auto before_lock = long_file.transferred;
+    CHECK(reader.press(LockKey::quick_lock));
+    CHECK(reader.screen() == LockScreen::lock && !reader.poll_viewer());
+    write_command(reader, u"qa");
+    CHECK(reader.screen() == LockScreen::viewer && !reader.poll_viewer());
+    CHECK(!reader.viewer().busy() && long_file.transferred == before_lock);
+    CHECK(reader.viewer().offset() == origin && std::string_view(reader.viewer().row(0)) == "line 1");
+    begin();
+    while (reader.viewer().busy()) reader.poll_viewer();
+    CHECK(reader.viewer().marked(0) && std::string_view(reader.viewer().row(0)) == "needle");
+    CHECK(reader.press(LockKey::escape) && reader.screen() == LockScreen::terminal && !long_file.writes);
+
     // Desktop state and the physical keyboard both use the same flow and renderer.
     preview::SimCard sim;
     LockFlow flow{[](const void *, std::u16string_view pin) noexcept { return pin == u"qa"; },

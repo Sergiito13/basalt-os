@@ -83,6 +83,16 @@ int main() {
 
     LogCard log;
     LockFlow search([](const void *, std::u16string_view) noexcept { return true; }, nullptr, Card{log});
+    struct Settings final : SettingsStore {
+        bool read(Record &record) noexcept override {
+            auto prefs = SettingsValues{};
+            prefs.quick_lock = true;
+            record = encode(prefs);
+            return true;
+        }
+        bool write(const Record &) noexcept override { return false; }
+    } settings;
+    search.load_settings(settings);
     CHECK(search.type(u'p') && search.press(LockKey::enter) && search.press(LockKey::enter));
     const auto submit = [&](std::u16string_view cmd) {
         if (cmd.size() > Shell::capacity) return false;
@@ -111,6 +121,23 @@ int main() {
     CHECK(grep());
     for (int page = 0; page < 195; ++page) CHECK(search.press(LockKey::enter));
     CHECK(!search.shell().searching() && grep_line() == "100000: abcdefghijklmnopqrstuvwx");
+
+    CHECK(grep() && search.shell().searching());
+    before = log.bytes_read;
+    CHECK(search.press(LockKey::output_older) && search.shell().viewing_output());
+    for (auto ch : std::u16string_view(u"pwd")) CHECK(search.type(ch));
+    CHECK(search.press(LockKey::escape) && search.screen() == LockScreen::terminal);
+    CHECK(!search.shell().searching() && !search.shell().viewing_output() && grep_line() == "Busqueda cancelada");
+    CHECK(!search.poll_network() && log.bytes_read == before && std::string_view(search.shell().input()) == "pwd");
+    CHECK(search.press(LockKey::enter) && grep_line() == "/");
+
+    CHECK(submit(u"wc -l /sd/LOG.TXT") && search.shell().searching());
+    before = log.bytes_read;
+    CHECK(search.press(LockKey::quick_lock) && search.screen() == LockScreen::lock);
+    CHECK(!search.poll_network() && log.bytes_read == before);
+    CHECK(search.type(u'p') && search.press(LockKey::enter) && search.screen() == LockScreen::terminal);
+    CHECK(!search.poll_network() && !search.shell().searching() && log.bytes_read == before);
+    CHECK(grep_line() == "Busqueda cancelada");
 
     const auto stats = log.stats;
     before = log.bytes_read;

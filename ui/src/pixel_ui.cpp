@@ -1322,8 +1322,8 @@ void viewer_screen(const Row &row, const UiState &state) noexcept {
         key_hint(row, x, cap, label, colors.prompt, colors.text_color);
     };
     const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
-    if (viewer->finding()) {
-        key(8, "ENTER", "Buscar");
+    if (viewer->finding() || viewer->searching()) {
+        if (viewer->finding()) key(8, "ENTER", "Buscar");
         key(125, back, "Cancelar");
     } else {
         key(8, "/", "Buscar");
@@ -1870,7 +1870,8 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
     const char *f2 = state.physical_keyboard ? "Fn+2" : "F2";
     const char *back = state.physical_keyboard ? "Fn+`" : "ESC";
     row.fill(8, 117, 224, 1, row.theme.text);
-    key_hint(row, 179, back, "Volver", row.highlight, row.theme.text, 122, 6);
+    key_hint(row, wifi->cancelable() ? 165 : 179, back, wifi->cancelable() ? "Cancelar" : "Volver",
+             row.highlight, row.theme.text, 122, 6);
     if (!wifi->available()) {
         text(row, 8, 17, "Inspector Wi-Fi", row.theme.text, 2);
         text(row, 120, 63, "Wi-Fi no disponible", row.theme.muted, 1, true);
@@ -1883,6 +1884,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
         text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", row.theme.muted);
         if (!scan.count) {
             text(row, 120, 65, wifi->scanning() ? "Escaneando..." : wifi->failed() ? "Error de escaneo" :
+                 wifi->cancelled() ? "Escaneo cancelado" :
                  wifi->measured() ? "No se ven redes" : "Preparando Wi-Fi...", row.theme.muted, 1, true);
         } else {
             for (int i = 0; i < WifiInspector::visible && wifi->first() + i < scan.count; ++i) {
@@ -1907,6 +1909,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
                          2, thumb, row.highlight);
             }
         }
+        if (scan.count && wifi->cancelled()) description(row, 8, 109, "Escaneo cancelado", row.theme.muted);
         key_hint(row, 10, "OK", scan.count ? "Medir" : "Actualizar", row.highlight, row.theme.text, 122, 6);
         key_hint(row, 89, f2, "Canales", row.highlight, row.theme.text, 122, 6);
     } else if (wifi->view() == View::coverage) {
@@ -1918,7 +1921,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
         std::snprintf(signal, sizeof signal, "%d dBm", wifi->signal());
         text(row, 8, 34, name, aqua);
         text(row, 146, 34, wifi->signal() == WifiInspector::missing ? "Sin senal" : signal, row.highlight);
-        const char *message = wifi->paused() ? "En pausa" : wifi->failed() ? "Error de escaneo" :
+        const char *message = wifi->cancelled() ? "Escaneo cancelado" : wifi->paused() ? "En pausa" : wifi->failed() ? "Error de escaneo" :
                               wifi->scanning() ? "Actualizando..." : "Lecturas por escaneo";
         description(row, 8, 47, message, row.theme.muted);
         row.fill(9, 58, 222, 49, panel);
@@ -1945,8 +1948,9 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
         text(row, 8, 17, "Canales Wi-Fi", row.theme.text, 2);
         text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", row.theme.muted);
         text(row, 8, 34, "Solapamiento estimado", row.theme.text);
-        if (wifi->scanning() || wifi->failed())
-            description(row, 190, 36, wifi->scanning() ? "ESCANEO" : "ERROR", row.theme.muted);
+        if (wifi->scanning() || wifi->failed() || wifi->cancelled())
+            description(row, 172, 36, wifi->scanning() ? "ESCANEO" : wifi->failed() ? "ERROR" : "Cancelado",
+                        row.theme.muted);
         row.fill(9, 46, 222, 37, panel);
         outline(row, {8, 45, 232, 84}, row.theme.border);
         int peak = 1;

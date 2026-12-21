@@ -146,6 +146,13 @@ bool FileViewer::cancel_input() noexcept {
     return true;
 }
 
+bool FileViewer::cancel_search() noexcept {
+    if (!searching()) return false;
+    task_ = Task::idle;
+    status_ = "Busqueda cancelada";
+    return true;
+}
+
 void FileViewer::start_search(std::uint64_t at, std::uint64_t line) noexcept {
     cursor_ = at;
     line_start_ = line;

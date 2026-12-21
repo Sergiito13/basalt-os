@@ -51,7 +51,8 @@ class TextEditor {
     Mode mode() const noexcept { return mode_; }
     Format format() const noexcept { return format_; }
     bool ready() const noexcept { return ready_; }
-    bool writable() const noexcept { return card_.writable_editor(); }
+    void detach_storage() noexcept;
+    bool writable() const noexcept { return !storage_detached_ && card_.writable_editor(); }
     bool dirty() const noexcept { return revision_ != saved_; }
 
   private:
@@ -80,6 +81,7 @@ class TextEditor {
     int line_end(int at) const noexcept;
     int at_column(int start, int want) const noexcept;
     Card card_;
+    bool storage_detached_ = false;
     Card::Path path_{};
     std::array<char, capacity> text_{};
     std::array<Patch, history_limit> history_{};

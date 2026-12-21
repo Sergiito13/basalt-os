@@ -25,6 +25,7 @@ Error io_error() noexcept {
 
 esp_err_t SdCard::mount() noexcept {
     if (mounted()) return ESP_OK;
+    io_fault_ = false;
     spi_bus_config_t bus{};
     bus.mosi_io_num = 14;
     bus.miso_io_num = 39;
@@ -63,7 +64,8 @@ void SdCard::unmount() noexcept {
 Error SdCard::stat(const char *path, Card::Info &info) const noexcept {
     if (!mounted()) return Error::missing;
     struct stat value{};
-    if (::stat(path, &value) != 0) return io_error();
+    if (io_fault_) return Error::io;
+    if (::stat(path, &value) != 0) return track(io_error());
     if (!S_ISDIR(value.st_mode) && !S_ISREG(value.st_mode)) return Error::invalid;
     const bool directory = S_ISDIR(value.st_mode) != 0;
     if (!directory && value.st_size < 0) return Error::too_large;
@@ -73,8 +75,9 @@ Error SdCard::stat(const char *path, Card::Info &info) const noexcept {
 
 Error SdCard::list(const char *path, Card::Visit visit, void *ctx) const noexcept {
     if (!mounted()) return Error::missing;
+    if (io_fault_) return Error::io;
     DIR *dir = opendir(path);
-    if (!dir) return io_error();
+    if (!dir) return track(io_error());
     Error result = Error::none;
     const auto base = std::strlen(path);
     while (true) {
@@ -102,7 +105,7 @@ Error SdCard::list(const char *path, Card::Visit visit, void *ctx) const noexcep
         if (result != Error::none || !visit(ctx, name, info)) break;
     }
     closedir(dir);
-    return result;
+    return track(result);
 }
 
 Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_t capacity,
@@ -110,8 +113,9 @@ Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_
     size = 0;
     if (!mounted()) return Error::missing;
     if (offset > static_cast<std::uint64_t>(std::numeric_limits<long>::max())) return Error::too_large;
+    if (io_fault_) return Error::io;
     auto *file = std::fopen(path, "rb");
-    if (!file) return io_error();
+    if (!file) return track(io_error());
     Error result = Error::none;
     if (std::fseek(file, static_cast<long>(offset), SEEK_SET) != 0) result = io_error();
     else {
@@ -119,7 +123,8 @@ Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_
         if (std::ferror(file)) result = Error::io;
     }
     std::fclose(file);
-    return result;
+    if (result != Error::none) size = 0;
+    return track(result);
 }
 
 Error SdCard::space(Card::Space &out) const noexcept {

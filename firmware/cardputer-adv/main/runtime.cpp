@@ -235,8 +235,8 @@ void session(Access &gate) {
         dirty |= flow.poll_auto_lock();
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;
-        const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS);
-        if (media_changed) flow.viewer_media_changed();
+        const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS, sd.io_fault());
+        if (media_changed) flow.storage_changed(sd.mounted());
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
@@ -248,6 +248,10 @@ void session(Access &gate) {
         dirty |= result == Poll::changed;
         dirty |= flow.poll_network();
         dirty |= flow.poll_viewer();
+        if (sd.io_fault() && media.update(sd, unlocked, now * portTICK_PERIOD_MS, true)) {
+            flow.storage_changed(sd.mounted());
+            dirty = true;
+        }
         dirty |= flow.poll_wifi();
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();

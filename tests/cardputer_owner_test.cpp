@@ -156,6 +156,11 @@ int main() {
     CHECK(poll.update(media, true, 5010) && media.present);
     CHECK(poll.update(media, true, 10010) && !media.present);
     CHECK(poll.update(media, true, 15010) && media.present);
+    CHECK(poll.update(media, true, 15011, true) && !media.present);
+    const auto attempts_after_fault = media.attempts;
+    CHECK(!poll.update(media, true, 15012, true) && media.attempts == attempts_after_fault);
+    CHECK(!poll.update(media, true, 20010, true) && media.attempts == attempts_after_fault);
+    CHECK(poll.update(media, true, 20011, true) && media.present);
     LockFlow flow(Gate::verify, &boot, Card{media});
     flow.disable_power_control();
     for (int i = 0; i < 8; ++i) {

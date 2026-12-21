@@ -36,14 +36,6 @@ void FileViewer::fail(Card::Error error) noexcept {
               error == Card::Error::missing ? "Sin tarjeta SD" : "No se puede leer";
 }
 
-void FileViewer::media_changed() noexcept {
-    Card::Path path;
-    Card::Info info;
-    const auto error = card_.locate(path_, path_.data(), path, info);
-    if (error != Card::Error::none) fail(error);
-    else if (info.directory || info.bytes != size_) fail(Card::Error::io);
-}
-
 void FileViewer::load(std::uint64_t at) noexcept {
     top_ = cursor_ = line_start_ = at;
     count_ = used_ = 0;

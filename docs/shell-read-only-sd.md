@@ -29,3 +29,20 @@ del resultado de la comprobación de metadatos. No imprime nombres ni contenido.
 Queda pendiente comprobar la extracción y reinserción con una tarjeta de prueba
 prescindible. El editor solo modifica su copia en RAM. Se mantienen los límites
 de 34 caracteres ASCII por nombre y 48 por ruta.
+
+### Extracción y reinserción
+
+En el Cardputer ADV, la sesión desbloqueada comprueba la presencia cada cinco
+segundos. Un fallo de E/S del lector fuerza la recuperación al terminar el
+lote de teclado o lectura actual. Se desmonta y se vuelve a intentar montar
+sin reiniciar ni formatear. El acceso desde Basalt sigue siendo de solo lectura.
+El terminal vuelve a `/` y avisa; el explorador se restablece y el visor vuelve
+al terminal sin conservar el contenido ni la búsqueda. Hay que volver a abrir el archivo, aunque la nueva
+tarjeta tenga otro con el mismo nombre y tamaño. El editor conserva su copia
+y sus cambios en RAM, pero no permite guardar esa copia tras el cambio de
+tarjeta. El bloqueo normal sigue borrando los datos de sesión.
+
+En el simulador de Windows, **Ctrl+F8** alterna la presencia de la microSD de
+demostración después de desbloquear. No toca una tarjeta real ni archivos
+del equipo. En la placa, la extracción y reinserción físicas requieren
+validación con una tarjeta de prueba.

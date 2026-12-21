@@ -208,7 +208,7 @@ int main(int argc, char **argv) {
     storage.bytes = "hello";
     viewer.open(path);
     storage.present = false;
-    viewer.media_changed();
+    settle(viewer);
     CHECK(viewer.error() == Card::Error::missing);
     storage.present = true;
     storage.read_error = true;
@@ -268,6 +268,56 @@ int main(int argc, char **argv) {
         tap(board, flow, 0); // Same key exits the viewer.
         CHECK(flow.screen() == LockScreen::terminal);
     }
+    write_command(flow, u"cd /sd/docs");
+    write_command(flow, u"less nota.txt");
+    CHECK(flow.screen() == LockScreen::viewer);
+    while (flow.viewer().busy()) flow.poll_viewer();
+    CHECK(*flow.viewer().row(0) && flow.type(u'/') && flow.type(u's'));
+    sim.set_present(false);
+    flow.storage_changed(false);
+    CHECK(flow.screen() == LockScreen::terminal && !*flow.viewer().row(0));
+    CHECK(!flow.viewer().finding() && !*flow.viewer().query() && !flow.viewer().busy());
+    CHECK(std::string_view(flow.shell().cwd()) == "/");
+    CHECK(std::string_view(flow.shell().lines()[0].value.data()) == "SD no disponible. Ruta: /");
+    sim.set_present(true);
+    flow.storage_changed(true);
+    CHECK(flow.screen() == LockScreen::terminal && !*flow.viewer().row(0));
+    write_command(flow, u"ver /sd/docs/nota.txt");
+    while (flow.viewer().busy()) flow.poll_viewer();
+    CHECK(*flow.viewer().row(0) && flow.press(LockKey::escape));
+    write_command(flow, u"edit /sd/docs/nota.txt");
+    CHECK(flow.editor().ready() && flow.type(u'Q') && flow.press(LockKey::commands));
+    sim.set_present(false);
+    flow.storage_changed(false);
+    CHECK(flow.editor().dirty() && !flow.editor().writable() && flow.editor().content().front() == 'Q');
+    CHECK(flow.editor().mode() == TextEditor::Mode::edit);
+    sim.set_present(true);
+    flow.storage_changed(true);
+    CHECK(flow.editor().dirty() && !flow.editor().writable() && flow.press(LockKey::commands));
+    CHECK(flow.editor().dirty() && !flow.editor().writable() && flow.editor().content().front() == 'Q');
+    CHECK(flow.press(LockKey::escape) && flow.press(LockKey::escape));
+    write_command(flow, u"ver /sd/docs/nota.txt");
+    while (flow.viewer().busy()) flow.poll_viewer();
+    CHECK(std::string_view(flow.viewer().row(0)).find("Basalt") != std::string_view::npos);
+    CHECK(flow.viewer().row(0)[0] != 'Q');
+    LockFlow failed{[](const void *, std::u16string_view pin) noexcept { return pin == u"qa"; },
+                    nullptr, Card{storage}, true};
+    storage.present = true;
+    storage.read_error = false;
+    write_command(failed, u"qa");
+    CHECK(failed.press(LockKey::enter));
+    write_command(failed, u"ver \"/sd/log grande.txt\"");
+    CHECK(failed.screen() == LockScreen::viewer && failed.viewer().busy());
+    storage.read_error = true;
+    CHECK(failed.poll_viewer() && failed.screen() == LockScreen::terminal);
+    CHECK(!*failed.viewer().row(0) && !failed.viewer().busy());
+    CHECK(std::string_view(failed.shell().cwd()) == "/");
+    CHECK(std::string_view(failed.shell().lines()[0].value.data()) == "SD no disponible. Ruta: /");
+    storage.read_error = false;
+    write_command(failed, u"ver \"/sd/log grande.txt\"");
+    CHECK(failed.screen() == LockScreen::viewer);
+    while (failed.viewer().busy()) failed.poll_viewer();
+    CHECK(*failed.viewer().row(0));
     CHECK(!storage.writes);
     if (argc == 2 || argc == 3) {
         Storage sample;

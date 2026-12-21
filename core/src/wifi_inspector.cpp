@@ -37,7 +37,7 @@ void WifiInspector::close() noexcept {
     selected_ = first_ = size_ = head_ = 0;
     channel_ = 1;
     signal_ = missing;
-    scanning_ = full_ = paused_ = failed_ = discarded_ = measured_ = false;
+    scanning_ = full_ = paused_ = failed_ = cancelled_ = measured_ = false;
     due_ = 0;
 }
 
@@ -91,13 +91,13 @@ bool WifiInspector::poll(std::uint64_t now) noexcept {
         case WifiSurvey::Result::unavailable:
             close(); return true;
         case WifiSurvey::Result::error:
-            failed_ = !discarded_; break;
+            failed_ = true; break;
         case WifiSurvey::Result::ready:
             failed_ = false;
             if (job_channel_ == 0) {
                 install_scan();
                 measured_ = true;
-            } else if (view_ == View::coverage && !paused_ && !discarded_) {
+            } else if (view_ == View::coverage && !paused_) {
                 int found = missing;
                 const auto n = std::clamp(incoming_.count, 0, WifiScan::limit);
                 for (int i = 0; i < n; ++i) {
@@ -109,7 +109,7 @@ bool WifiInspector::poll(std::uint64_t now) noexcept {
             }
             break;
         }
-        scanning_ = discarded_ = false;
+        scanning_ = false;
         due_ = now + 2000;
         return true;
     }
@@ -118,17 +118,32 @@ bool WifiInspector::poll(std::uint64_t now) noexcept {
     const auto channel = full_ ? 0 : target_.channel;
     if (!survey_->start(channel, channel ? &target_.bssid : nullptr)) return false; // an older, discarded request may still be draining
     full_ = false;
-    failed_ = false;
+    failed_ = cancelled_ = false;
     job_channel_ = channel;
     scanning_ = true;
     return true;
 }
 
+void WifiInspector::stop_scan() noexcept {
+    if (survey_ && scanning_) survey_->cancel();
+    scanning_ = full_ = false;
+    incoming_.count = 0;
+}
+
+bool WifiInspector::cancel_task() noexcept {
+    if (!survey_ || !cancelable()) return false;
+    stop_scan();
+    if (view_ == View::coverage) paused_ = true;
+    failed_ = false;
+    cancelled_ = true;
+    return true;
+}
+
 bool WifiInspector::escape() noexcept {
+    if (cancel_task()) return true;
     if (view_ == View::networks) { close(); return false; }
-    if (scanning_ && job_channel_) discarded_ = true;
     view_ = View::networks;
-    paused_ = false;
+    paused_ = cancelled_ = false;
     return true;
 }
 
@@ -136,19 +151,21 @@ bool WifiInspector::activate() noexcept {
     if (!survey_) return false;
     if (view_ == View::coverage) {
         paused_ = !paused_;
-        if (paused_ && scanning_ && job_channel_) discarded_ = true;
-        if (!paused_) due_ = 0;
+        cancelled_ = false;
+        if (paused_) stop_scan();
+        else due_ = 0;
         return true;
     }
+    if (scanning_ || full_) return false;
     if (view_ == View::channels || scan_.count == 0) {
-        if (scanning_ || full_) return false;
         full_ = true;
+        cancelled_ = false;
         return true;
     }
     target_ = scan_.points[selected_];
     view_ = View::coverage;
     size_ = head_ = 0;
-    paused_ = failed_ = false;
+    paused_ = failed_ = cancelled_ = false;
     due_ = 0;
     add_reading(target_.rssi);
     return true;
@@ -160,9 +177,9 @@ bool WifiInspector::secondary() noexcept {
     if (view_ == View::coverage) {
         size_ = head_ = 0;
         signal_ = missing;
-        failed_ = false;
+        failed_ = cancelled_ = false;
         due_ = 0;
-        if (scanning_ && job_channel_) discarded_ = true;
+        stop_scan();
     } else {
         view_ = View::channels;
         channel_ = scan_.count ? scan_.points[selected_].channel : 1;

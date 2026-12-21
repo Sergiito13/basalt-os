@@ -24,18 +24,22 @@ int raw_for(int pos, bool down) {
 class Survey final : public WifiSurvey {
 public:
     bool start(int channel, const WifiAccessPoint::Address *bssid) noexcept override {
+        if (draining) return false;
+        ++starts;
         requested = channel;
         target = bssid ? bssid->back() : 0;
         return true;
     }
     Result poll(WifiScan &out) noexcept override {
+        ++polls;
         out = scan;
         return response;
     }
     void cancel() noexcept override { ++cancels; }
     WifiScan scan{};
     Result response = Result::ready;
-    int requested = -1, target = 0, cancels = 0;
+    int requested = -1, target = 0, cancels = 0, starts = 0, polls = 0;
+    bool draining = false;
 };
 
 WifiAccessPoint ap(int id, int channel, int dbm, int busy = -1) {
@@ -85,8 +89,8 @@ bool model() {
     CHECK(wifi.poll(251) && wifi.signal() == WifiInspector::missing);
     CHECK(!wifi.poll(2250) && wifi.poll(2251));
     radio.scan.points[0] = ap(1, 6, -80);
-    CHECK(wifi.activate() && wifi.paused());
-    CHECK(wifi.poll(2252) && wifi.reading_count() == 2);
+    CHECK(wifi.activate() && wifi.paused() && !wifi.scanning() && radio.cancels == 1);
+    CHECK(!wifi.poll(2252) && wifi.reading_count() == 2);
     CHECK(!wifi.poll(4900));
     CHECK(wifi.activate() && wifi.poll(4900) && wifi.poll(4901) && wifi.signal() == -80);
     auto time = 4901u;
@@ -98,7 +102,57 @@ bool model() {
     }
     CHECK(wifi.reading_count() == 32 && wifi.reading(0) == -87 && wifi.reading(31) == -56);
     CHECK(wifi.secondary() && wifi.reading_count() == 0);
-    CHECK(wifi.escape() && !wifi.escape() && radio.cancels == 1);
+    CHECK(wifi.escape() && wifi.cancelled() && wifi.view() == WifiInspector::View::coverage);
+    CHECK(wifi.escape() && !wifi.escape() && radio.cancels == 2);
+    return true;
+}
+
+struct Settings final : SettingsStore {
+    bool read(Record &record) noexcept override {
+        auto prefs = SettingsValues{};
+        prefs.quick_lock = true;
+        record = encode(prefs);
+        return true;
+    }
+    bool write(const Record &) noexcept override { return false; }
+};
+
+bool cancellation() {
+    using K = LockKey;
+    using S = LockScreen;
+    Settings settings;
+    Survey radio;
+    WifiInspector wifi;
+    LockFlow flow(verify, nullptr);
+    flow.set_wifi_inspector(wifi, radio);
+    flow.load_settings(settings);
+    const auto unlock = [&] { return flow.type(u'o') && flow.type(u'k') && flow.press(K::enter); };
+    CHECK(unlock() && flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::commands) && flow.screen() == S::wifi_inspector);
+    CHECK(flow.press(K::escape) && wifi.cancelled() && !flow.poll_wifi() && radio.starts == 0);
+    CHECK(flow.press(K::enter) && flow.poll_wifi() && wifi.scanning());
+    radio.response = WifiSurvey::Result::pending;
+    CHECK(!flow.poll_wifi() && radio.polls == 1);
+    CHECK(flow.press(K::escape) && flow.screen() == S::wifi_inspector);
+    CHECK(!wifi.scanning() && wifi.cancelled() && radio.cancels == 1);
+    radio.response = WifiSurvey::Result::ready;
+    radio.scan.count = 1;
+    radio.scan.points[0] = ap(1, 6, -52);
+    radio.draining = true;
+    CHECK(flow.press(K::enter) && !flow.poll_wifi() && radio.starts == 1 && radio.polls == 1);
+    CHECK(!wifi.measured() && wifi.scan().count == 0);
+    radio.draining = false;
+    radio.scan.points[0] = ap(2, 9, -64);
+    CHECK(flow.poll_wifi() && flow.poll_wifi() && radio.starts == 2 && wifi.measured());
+    CHECK(wifi.scan().count == 1 && wifi.scan().points[0].bssid.back() == 2);
+    CHECK(flow.press(K::enter) && wifi.view() == WifiInspector::View::coverage && flow.poll_wifi());
+    CHECK(flow.press(K::quick_lock) && flow.screen() == S::lock && radio.cancels == 2);
+    CHECK(!flow.poll_wifi() && unlock() && flow.screen() == S::wifi_inspector);
+    CHECK(wifi.paused() && wifi.cancelled() && !wifi.scanning() && !flow.poll_wifi());
+    CHECK(wifi.signal() == -64 && wifi.reading_count() == 1);
+    CHECK(flow.press(K::escape) && wifi.view() == WifiInspector::View::networks);
+    CHECK(flow.press(K::escape) && flow.screen() == S::net_diag);
     return true;
 }
 
@@ -159,4 +213,4 @@ bool launcher_and_pixels() {
     return true;
 }
 }
-int main() { return model() && beacon_metadata() && launcher_and_pixels() ? 0 : 1; }
+int main() { return model() && cancellation() && beacon_metadata() && launcher_and_pixels() ? 0 : 1; }

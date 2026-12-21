@@ -84,6 +84,8 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.test_key_count = flow.test_key_count();
     state.settings_status = flow.settings_status();
     state.reset_settings_notice = flow.reset_settings_notice();
+    state.recovery_fault = flow.recovery_fault();
+    state.recovery_can_reset = flow.recovery_can_reset();
     state.accent_index = flow.accent_index();
     switch (flow.screen()) {
     case LockScreen::security_settings: state.screen = Screen::security_settings; break;
@@ -93,6 +95,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     case LockScreen::settings: state.screen = Screen::settings; break;
     case LockScreen::battery_settings: state.screen = Screen::battery_settings; break;
     case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
+    case LockScreen::recovery: state.screen = Screen::recovery; state.menu_demo_status = true; break;
     case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; state.menu_demo_status = true; break;
     case LockScreen::apps: state.screen = Screen::apps; state.menu_demo_status = true; break;
     case LockScreen::app_tool: state.screen = Screen::app_tool; state.menu_demo_status = true; break;

@@ -12,11 +12,13 @@ class FakeSettings final : public basalt::SettingsStore {
   public:
     Record record{};
     bool present = false, fail = false;
+    Read failure = Read::ready;
     int writes = 0;
-    bool read(Record &out) noexcept override {
-        if (!present) return false;
+    Read read(Record &out) noexcept override {
+        if (failure != Read::ready) return failure;
+        if (!present) return Read::missing;
         out = record;
-        return true;
+        return Read::ready;
     }
     bool write(const Record &next) noexcept override {
         ++writes;
@@ -184,7 +186,8 @@ bool check_quick_lock() {
     settings.record[15] = 2;
     LockFlow damaged(verify, &pin);
     damaged.load_settings(settings);
-    return !damaged.quick_lock() && enter(damaged, pin) && damaged.screen() == S::menu;
+    return !damaged.quick_lock() && enter(damaged, pin) && damaged.screen() == S::recovery &&
+           damaged.recovery_fault() == RecoveryFault::settings_invalid;
 }
 
 bool check_unlock_destination() {
@@ -254,7 +257,8 @@ bool check_unlock_destination() {
     store.record[14] = 255;
     LockFlow damaged(verify, &pin);
     damaged.load_settings(store);
-    return enter(damaged, pin) && damaged.screen() == S::menu && store.writes == 2;
+    return enter(damaged, pin) && damaged.screen() == S::recovery &&
+           damaged.recovery_fault() == RecoveryFault::settings_invalid && store.writes == 2;
 }
 
 bool check_reading_font() {
@@ -475,6 +479,96 @@ bool check_reset_settings() {
            history.record == saved_history && !card.writes && !pin_changes;
 }
 
+
+bool check_recovery() {
+    using namespace basalt;
+    using K = LockKey;
+    using S = LockScreen;
+    using N = ResetSettingsNotice;
+    const std::u16string_view pin = u"Example9-Only";
+    const auto enter = [](LockFlow &f, std::u16string_view chars) {
+        for (auto c : chars) if (!f.type(c)) return false;
+        return f.press(K::enter);
+    };
+    FakeSettings settings;
+    FakeHistory history;
+    LockFlow first(verify, &pin, Card{}, false, nullptr, nullptr, &history);
+    first.load_settings(settings);
+    if (!enter(first, pin) || first.screen() != S::menu || settings.writes) return false;
+    SettingsValues original;
+    original.quick_lock = true;
+    original.keep_history = true;
+    original.unlock_destination = UnlockDestination::terminal;
+    settings.present = true;
+    settings.record = SettingsStore::encode(original);
+    LockFlow seeded(verify, &pin, Card{}, false, nullptr, nullptr, &history);
+    seeded.load_settings(settings);
+    if (!enter(seeded, pin) || seeded.screen() != S::terminal || !enter(seeded, u"pwd") ||
+        history.writes != 1) return false;
+    const auto saved_history = history.record;
+    settings.record[4] = SettingsStore::version + 1;
+    const auto damaged = settings.record;
+    LockFlow bad(verify, &pin, Card{}, false, nullptr, nullptr, &history);
+    bad.load_settings(settings);
+    // No action or recovery page is reachable until the real PIN verifies.
+    if (bad.screen() != S::lock || bad.press(K::commands) || !enter(bad, u"wrong") ||
+        bad.screen() != S::lock || !bad.invalid() || settings.writes ||
+        !enter(bad, pin) || bad.screen() != S::recovery ||
+        bad.recovery_fault() != RecoveryFault::settings_invalid || bad.brightness() != 100 ||
+        bad.quick_lock() || bad.keep_history()) return false;
+    if (!bad.press(K::enter) || bad.screen() != S::monitor || !bad.monitor().active() ||
+        !bad.press(K::escape) || bad.screen() != S::recovery || bad.monitor().active() ||
+        !bad.press(K::commands) || bad.reset_settings_notice() != N::confirm ||
+        !bad.press(K::escape) || bad.reset_settings_notice() != N::none ||
+        !bad.press(K::escape) || bad.screen() != S::menu || settings.writes ||
+        settings.record != damaged) return false;
+    // A canceled visit does not silently repair the underlying record.
+    if (!bad.press(K::escape) || bad.screen() != S::lock ||
+        !enter(bad, pin) || bad.screen() != S::recovery) return false;
+    settings.fail = true;
+    if (!bad.press(K::commands) || !bad.press(K::enter) ||
+        bad.reset_settings_notice() != N::failed || settings.record != damaged || settings.writes != 1)
+        return false;
+    settings.fail = false;
+    if (!bad.press(K::commands) || !bad.press(K::enter) ||
+        bad.reset_settings_notice() != N::restored || settings.record != SettingsStore::encode({}) ||
+        settings.writes != 2 || history.writes != 1 || history.erases || history.record != saved_history ||
+        !bad.press(K::escape) || bad.screen() != S::menu)
+        return false;
+    LockFlow rebooted(verify, &pin, Card{}, false, nullptr, nullptr, &history);
+    rebooted.load_settings(settings);
+    if (!enter(rebooted, pin) || rebooted.screen() != S::menu) return false;
+    // First boot lacks a record; bad file size and failed storage reads are not first boot.
+    for (const auto failed_read : {SettingsStore::Read::io, SettingsStore::Read::invalid}) {
+        settings.failure = failed_read;
+        LockFlow unreadable(verify, &pin);
+        unreadable.load_settings(settings);
+        if (!enter(unreadable, pin) || unreadable.screen() != S::recovery ||
+            unreadable.recovery_fault() != (failed_read == SettingsStore::Read::io ?
+                RecoveryFault::settings_io : RecoveryFault::settings_invalid) || settings.writes != 2)
+            return false;
+    }
+    settings.failure = SettingsStore::Read::ready;
+    settings.record = SettingsStore::encode(original);
+    LockFlow missing_clock(verify, &pin);
+    missing_clock.load_settings(settings);
+    if (!enter(missing_clock, pin) || !enter(missing_clock, u"exit") ||
+        !missing_clock.press(K::down) || !missing_clock.press(K::down) ||
+        !missing_clock.press(K::enter) || missing_clock.screen() != S::apps ||
+        !missing_clock.press(K::right) || !missing_clock.press(K::enter) ||
+        missing_clock.screen() != S::recovery || missing_clock.recovery_fault() != RecoveryFault::stopwatch ||
+        !missing_clock.press(K::commands) || missing_clock.reset_settings_notice() != N::confirm ||
+        !missing_clock.press(K::quick_lock) || missing_clock.screen() != S::lock ||
+        !enter(missing_clock, u"wrong") || missing_clock.screen() != S::lock ||
+        !enter(missing_clock, pin) || missing_clock.screen() != S::recovery ||
+        missing_clock.reset_settings_notice() != N::none ||
+        !missing_clock.press(K::escape) || missing_clock.screen() != S::apps ||
+        missing_clock.apps().selected() != AppId::stopwatch || settings.writes != 2)
+        return false;
+    missing_clock.set_clocks(mock_clock, nullptr);
+    return missing_clock.press(K::enter) && missing_clock.screen() == S::app_tool;
+}
+
 bool check_settings() {
     using namespace basalt;
     const std::u16string_view password = u"test";
@@ -592,8 +686,10 @@ bool check_settings() {
         store.record[invalid] = 255;
         LockFlow corrupt(verify, &password);
         corrupt.load_settings(store);
+        for (auto c : password) if (!corrupt.type(c)) return false;
         if (corrupt.brightness() != 100 || corrupt.accent_index() != 0 ||
-            !login(corrupt) || store.writes != 5) return false;
+            !corrupt.press(LockKey::enter) || corrupt.screen() != LockScreen::recovery || store.writes != 5)
+            return false;
     }
     return true;
 }
@@ -759,7 +855,7 @@ bool check_flow() {
 } // namespace
 
 int main() {
-    if (!check_flow() || !check_reset_settings() || !check_settings() || !check_terminal_settings() ||
+    if (!check_flow() || !check_recovery() || !check_reset_settings() || !check_settings() || !check_terminal_settings() ||
         !check_reading_font() || !check_unlock_destination() || !check_security_settings() || !check_quick_lock() || !check_battery_saver()) {
         std::cerr << "Lock flow state or input invariant failed\n";
         return 1;

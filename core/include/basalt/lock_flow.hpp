@@ -39,7 +39,7 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -74,7 +74,7 @@ class LockFlow {
     }
     bool wifi_from_red() const noexcept { return utility_return_ == LockScreen::apps && wifi_ != nullptr; }
     const WifiInspector *wifi() const noexcept { return wifi_; }
-    bool poll_wifi() noexcept { return screen_ == LockScreen::wifi_inspector && wifi_ && wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0); }
+    bool poll_wifi() noexcept;
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
@@ -142,6 +142,8 @@ class LockFlow {
     void load_settings(SettingsStore &store) noexcept;
     SettingsStatus settings_status() const noexcept;
     ResetSettingsNotice reset_settings_notice() const noexcept { return reset_settings_notice_; }
+    RecoveryFault recovery_fault() const noexcept { return recovery_fault_; }
+    bool recovery_can_reset() const noexcept { return settings_store_ != nullptr; }
     const char *firmware_version() const noexcept {
         return system_.firmware_version ? system_.firmware_version() : nullptr;
     }
@@ -220,6 +222,10 @@ class LockFlow {
     void *change_context_ = nullptr;
     bool save_settings() noexcept;
     bool persist_settings(SettingsValues values) noexcept;
+    bool handle_reset_confirmation(LockKey key) noexcept;
+    void open_recovery(RecoveryFault fault, LockScreen return_to) noexcept;
+    RecoveryFault settings_fault_ = RecoveryFault::none, recovery_fault_ = RecoveryFault::none;
+    LockScreen recovery_return_ = LockScreen::menu;
     ResetSettingsNotice reset_settings_notice_ = ResetSettingsNotice::none;
     SettingsStore *settings_store_ = nullptr;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};

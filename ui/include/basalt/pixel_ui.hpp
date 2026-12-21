@@ -16,7 +16,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
 
 namespace terminal_layout {
 inline constexpr int footer_top = 119;
@@ -187,6 +187,8 @@ struct UiState {
     unsigned test_key_count = 0;
     SettingsStatus settings_status = SettingsStatus::current;
     ResetSettingsNotice reset_settings_notice = ResetSettingsNotice::none;
+    RecoveryFault recovery_fault = RecoveryFault::none;
+    bool recovery_can_reset = false;
     int accent_index = 0;
     const UiTheme *theme = nullptr; // null uses Basalto dark
     bool settings_sd_available = false;

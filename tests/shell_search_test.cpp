@@ -84,11 +84,11 @@ int main() {
     LogCard log;
     LockFlow search([](const void *, std::u16string_view) noexcept { return true; }, nullptr, Card{log});
     struct Settings final : SettingsStore {
-        bool read(Record &record) noexcept override {
+        Read read(Record &record) noexcept override {
             auto prefs = SettingsValues{};
             prefs.quick_lock = true;
             record = encode(prefs);
-            return true;
+            return Read::ready;
         }
         bool write(const Record &) noexcept override { return false; }
     } settings;

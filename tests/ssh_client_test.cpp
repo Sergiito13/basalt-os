@@ -53,11 +53,11 @@ int main() {
     ssh.state = SshState::error;
     CHECK(run(u"ssh basalt@127.0.0.1") && flow.poll_network() && flow.shell().output() == ShellOutput::error);
     struct Settings final : SettingsStore {
-        bool read(Record &out) noexcept override {
+        Read read(Record &out) noexcept override {
             SettingsValues values;
             values.quick_lock = true;
             out = encode(values);
-            return true;
+            return Read::ready;
         }
         bool write(const Record &) noexcept override { return false; }
     } settings;

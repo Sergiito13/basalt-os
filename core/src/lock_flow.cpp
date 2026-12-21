@@ -54,6 +54,7 @@ bool LockFlow::lock_and_resume() noexcept {
         reset_settings_notice_ = ResetSettingsNotice::none;
         if (screen_ == LockScreen::monitor) monitor_.close();
     }
+    if (screen_ == LockScreen::recovery) reset_settings_notice_ = ResetSettingsNotice::none;
     reset_key_change();
     shell_.cancel_ssh();
     input_.clear();
@@ -186,7 +187,11 @@ void LockFlow::load_settings(SettingsStore &store) noexcept {
     settings_store_ = &store;
     SettingsStore::Record record{};
     SettingsValues values{};
-    settings_on_disk_known_ = store.read(record) && SettingsStore::decode(record, values);
+    const auto loaded = store.read(record);
+    settings_on_disk_known_ = loaded == SettingsStore::Read::ready && SettingsStore::decode(record, values);
+    settings_fault_ = loaded == SettingsStore::Read::io ? RecoveryFault::settings_io :
+        !settings_on_disk_known_ && loaded != SettingsStore::Read::missing ? RecoveryFault::settings_invalid :
+        RecoveryFault::none;
     if (settings_on_disk_known_) settings_on_disk_ = values;
     // Incomplete, unknown or invalid records never prevent the lock screen.
     apply_settings(settings_on_disk_known_ ? values : SettingsValues{});
@@ -208,7 +213,45 @@ bool LockFlow::persist_settings(SettingsValues pending) noexcept {
     }
     settings_on_disk_ = settings_at_entry_ = pending;
     settings_on_disk_known_ = settings_saved_ = true;
+    settings_fault_ = RecoveryFault::none;
     settings_failed_ = false;
+    return true;
+}
+
+bool LockFlow::handle_reset_confirmation(LockKey key) noexcept {
+    if (key == LockKey::escape) {
+        reset_settings_notice_ = ResetSettingsNotice::none;
+        return true;
+    }
+    if (key != LockKey::enter) return false;
+    const SettingsValues defaults{};
+    if (!persist_settings(defaults)) {
+        reset_settings_notice_ = ResetSettingsNotice::failed;
+        return true;
+    }
+    apply_settings(defaults);
+    if (screen_ == LockScreen::recovery) apps_.configure(app_order_, app_favorites_, true);
+    refresh_battery_saver(true);
+    reset_settings_notice_ = ResetSettingsNotice::restored;
+    return true;
+}
+
+void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept {
+    recovery_fault_ = fault;
+    recovery_return_ = return_to;
+    reset_settings_notice_ = ResetSettingsNotice::none;
+    screen_ = LockScreen::recovery;
+}
+
+bool LockFlow::poll_wifi() noexcept {
+    if (screen_ != LockScreen::wifi_inspector || !wifi_ ||
+        !wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0)) return false;
+    // No networks is a valid result. Only a provider failure before the first
+    // usable result prevents the app from opening. Later transient errors stay in Wi-Fi.
+    if (!wifi_->available() || (wifi_->failed() && !wifi_->measured())) {
+        if (wifi_->available()) wifi_->close();
+        open_recovery(RecoveryFault::wifi, LockScreen::net_diag);
+    }
     return true;
 }
 
@@ -331,6 +374,7 @@ bool LockFlow::press(LockKey key) noexcept {
             }
             settings_on_disk_ = pending;
             settings_on_disk_known_ = true;
+            settings_fault_ = RecoveryFault::none;
             app_favorites_ = pending.app_favorites;
             apps_.configure(app_order_, app_favorites_, true);
             return true;
@@ -345,6 +389,8 @@ bool LockFlow::press(LockKey key) noexcept {
                 net_diagnostic_ = shell_.net_snapshot();
                 net_help_ = false;
                 screen_ = LockScreen::net_diag;
+            } else if (apps_.selected() == AppId::stopwatch && !app_clock()) {
+                open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
             } else screen_ = LockScreen::app_tool;
             return true;
         default: return false;
@@ -501,7 +547,9 @@ bool LockFlow::press(LockKey key) noexcept {
                     screen_ = unlock_return_;
                 } else {
                     selection_ = 0;
-                    switch (unlock_destination_) {
+                    if (settings_fault_ != RecoveryFault::none) {
+                        open_recovery(settings_fault_, LockScreen::menu);
+                    } else switch (unlock_destination_) {
                     case UnlockDestination::terminal: open_terminal(); break;
                     case UnlockDestination::apps:
                         selection_ = 2;
@@ -785,23 +833,29 @@ bool LockFlow::press(LockKey key) noexcept {
         if (test_key_count_ < 9999) ++test_key_count_;
         return true;
     }
-    if (screen_ == LockScreen::system_info) {
-        if (reset_settings_notice_ == ResetSettingsNotice::confirm) {
-            if (key == LockKey::escape) {
-                reset_settings_notice_ = ResetSettingsNotice::none;
-                return true;
-            }
-            if (key != LockKey::enter) return false;
-            const SettingsValues defaults{};
-            if (!persist_settings(defaults)) {
-                reset_settings_notice_ = ResetSettingsNotice::failed;
-                return true;
-            }
-            apply_settings(defaults);
-            refresh_battery_saver(true);
-            reset_settings_notice_ = ResetSettingsNotice::restored;
+    if (screen_ == LockScreen::recovery) {
+        if (reset_settings_notice_ == ResetSettingsNotice::confirm)
+            return handle_reset_confirmation(key);
+        if (key == LockKey::commands && recovery_can_reset()) {
+            reset_settings_notice_ = ResetSettingsNotice::confirm;
             return true;
         }
+        if (key == LockKey::enter) {
+            utility_return_ = LockScreen::recovery;
+            monitor_.open(monitor_source_);
+            screen_ = LockScreen::monitor;
+            return true;
+        }
+        if (key != LockKey::escape) return false;
+        screen_ = recovery_return_;
+        if (screen_ == LockScreen::net_diag) utility_return_ = LockScreen::apps;
+        recovery_fault_ = RecoveryFault::none;
+        reset_settings_notice_ = ResetSettingsNotice::none;
+        return true;
+    }
+    if (screen_ == LockScreen::system_info) {
+        if (reset_settings_notice_ == ResetSettingsNotice::confirm)
+            return handle_reset_confirmation(key);
         if (key == LockKey::commands) {
             reset_settings_notice_ = ResetSettingsNotice::confirm;
             return true;

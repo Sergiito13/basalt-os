@@ -148,3 +148,18 @@ momento, también en orden Original o A–Z. Si el guardado falla, el asterisco
 y el orden no cambian. Si la tarjeta se mueve, el foco sigue en esa app.
 La vista sigue mostrando todas las apps integradas. Restablecer los ajustes
 vuelve a Original y quita las marcas, sin eliminar aplicaciones.
+
+## Recuperación
+
+Si el registro de ajustes es ilegible o inválido, BasaltOS usa los valores
+de fábrica en RAM y muestra **Recuperación** después de verificar el PIN.
+Un primer arranque sin registro no es un fallo y abre el menú normal.
+Además, Recuperación aparece si Cronómetro no tiene reloj del sistema o
+si falla el primer escaneo del Inspector Wi-Fi; un escaneo sin redes
+sigue siendo válido. Este modo no captura fallos fatales del firmware.
+
+**OK Diagnóstico** abre el Monitor. **Volver** regresa al menú o a la app
+anterior y no cambia el disco. **Fn+2 Restablecer** (F2 en el simulador)
+pide **OK** otra vez antes de guardar valores de fábrica en el registro
+separado de Ajustes. Si falla la escritura, no aplica los cambios. Nunca
+borra el PIN, el historial guardado ni la microSD.

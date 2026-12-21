@@ -1554,19 +1554,69 @@ void apps_screen(const Row &row, const UiState &state) noexcept {
     apps_footer(row, state, "Abrir", apps.favorite(apps.selected()) ? "Desmarcar" : "Favorito");
 }
 
+void draw_reset_confirmation(const Row &row, const UiState &state) noexcept {
+    text(row, 120, 48, "Restablecer ajustes?", row.theme.text, 1, true);
+    text(row, 120, 68, "Vuelven los valores de fabrica.", row.theme.muted, 1, true);
+    text(row, 120, 84, "Conserva PIN, historial y microSD.", row.theme.muted, 1, true);
+    key_hint(row, 8, "OK", "Restablecer", row.highlight, row.theme.text, 122);
+    key_hint(row, 149, state.physical_keyboard ? "Fn+`" : "ESC", "Cancelar", row.highlight, row.theme.text, 122);
+}
+
+void recovery_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "Recuperacion", row.theme.text, 2);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    if (state.reset_settings_notice == ResetSettingsNotice::confirm) {
+        draw_reset_confirmation(row, state);
+        return;
+    }
+    const char *fault = "Diagnostico local";
+    const char *detail = "Vuelve para seguir usando BasaltOS.";
+    switch (state.recovery_fault) {
+    case RecoveryFault::settings_invalid:
+        fault = "Ajustes no validos";
+        detail = "Usando ajustes de fabrica en RAM.";
+        break;
+    case RecoveryFault::settings_io:
+        fault = "No se pudo leer Ajustes";
+        detail = "Usando ajustes de fabrica en RAM.";
+        break;
+    case RecoveryFault::stopwatch:
+        fault = "No se puede abrir Cronometro";
+        detail = "Reloj del sistema no disponible.";
+        break;
+    case RecoveryFault::wifi:
+        fault = "No se puede abrir Wi-Fi";
+        detail = "No se pudo iniciar el escaneo.";
+        break;
+    case RecoveryFault::none: break;
+    }
+    if (state.reset_settings_notice == ResetSettingsNotice::restored &&
+        (state.recovery_fault == RecoveryFault::settings_invalid || state.recovery_fault == RecoveryFault::settings_io)) {
+        fault = "Ajustes restablecidos";
+        detail = "Guardados en el dispositivo.";
+    }
+    text(row, 120, 48, fault, row.theme.text, 1, true);
+    text(row, 120, 69, detail, row.theme.muted, 1, true);
+    if (state.reset_settings_notice == ResetSettingsNotice::failed)
+        text(row, 120, 91, "No se pudo guardar. Sin cambios.", row.theme.danger, 1, true);
+    if (state.reset_settings_notice == ResetSettingsNotice::restored &&
+        (state.recovery_fault == RecoveryFault::stopwatch || state.recovery_fault == RecoveryFault::wifi))
+        text(row, 120, 91, "Ajustes restablecidos.", row.theme.muted, 1, true);
+    key_hint(row, 8, "OK", "Diagnostico", row.highlight, row.theme.text, 122);
+    if (state.recovery_can_reset)
+        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Restablecer", row.highlight, row.theme.text, 122);
+    key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text, 122);
+}
+
 void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
     const auto highlight = row.highlight;
     launcher_header(row, state.menu_demo_status);
     text(row, 10, 21, info ? "Sistema" : "Ajustes", row.theme.text, 2);
     row.fill(8, 117, 224, 1, row.theme.text);
     if (info) {
-        const auto back = state.physical_keyboard ? "Fn+`" : "ESC";
         if (state.reset_settings_notice == ResetSettingsNotice::confirm) {
-            text(row, 120, 48, "Restablecer ajustes?", row.theme.text, 1, true);
-            text(row, 120, 68, "Vuelven los valores de fabrica.", row.theme.muted, 1, true);
-            text(row, 120, 84, "Conserva PIN, historial y microSD.", row.theme.muted, 1, true);
-            key_hint(row, 8, "OK", "Restablecer", highlight, row.theme.text, 122);
-            key_hint(row, 149, back, "Cancelar", highlight, row.theme.text, 122);
+            draw_reset_confirmation(row, state);
             return;
         }
         char version[24]{};
@@ -2032,6 +2082,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::settings: settings_screen(row, state, false); break;
     case Screen::battery_settings: battery_settings_screen(row, state); break;
     case Screen::system_info: settings_screen(row, state, true); break;
+    case Screen::recovery: recovery_screen(row, state); break;
     case Screen::security_settings: security_screen(row, state, false); break;
     case Screen::change_key: security_screen(row, state, true); break;
     case Screen::terminal_settings: terminal_settings_screen(row, state); break;

@@ -9,9 +9,15 @@ class WindowsSettingsStore final : public SettingsStore {
   public:
     explicit WindowsSettingsStore(const std::filesystem::path &directory)
         : raw_(directory.empty() ? std::filesystem::path{} : directory / L"preview-settings.bin") {}
-    bool read(Record &record) noexcept override {
+    Read read(Record &record) noexcept override {
         static_assert(SettingsStore::bytes == HistoryStore::bytes);
-        return raw_.read(record) == HistoryStore::Read::ready;
+        switch (raw_.read(record)) {
+        case HistoryStore::Read::ready: return Read::ready;
+        case HistoryStore::Read::missing: return Read::missing;
+        case HistoryStore::Read::invalid: return Read::invalid;
+        case HistoryStore::Read::io: return Read::io;
+        }
+        return Read::io;
     }
     bool write(const Record &record) noexcept override { return raw_.write(record); }
 

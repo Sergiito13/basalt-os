@@ -387,7 +387,8 @@ class Preview {
         if (!painted_state_ || painted_state_->screen != state.screen ||
             painted_state_->brightness != state.brightness ||
             painted_state_->accent_index != state.accent_index ||
-            (state.screen == Screen::system_info && painted_state_->reset_settings_notice != state.reset_settings_notice) ||
+            ((state.screen == Screen::system_info || state.screen == Screen::recovery) &&
+             painted_state_->reset_settings_notice != state.reset_settings_notice) ||
             painted_state_->battery_saver_active != state.battery_saver_active ||
             painted_state_->battery_percent != state.battery_percent ||
             (state.screen == Screen::battery_settings &&

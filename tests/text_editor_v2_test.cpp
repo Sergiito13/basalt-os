@@ -174,11 +174,11 @@ int main() {
     CHECK(std::any_of(line.begin(), line.end(), [](auto color) { return color != 0; }));
     // A real editor draft remains in RAM, inaccessible until the same PIN succeeds.
     struct QuickLockSettings final : SettingsStore {
-        bool read(Record &out) noexcept override {
+        Read read(Record &out) noexcept override {
             SettingsValues values;
             values.quick_lock = true;
             out = encode(values);
-            return true;
+            return Read::ready;
         }
         bool write(const Record &) noexcept override { return false; }
     } settings;

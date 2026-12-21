@@ -25,6 +25,8 @@ class FileViewer {
     bool find() noexcept;
     bool next() noexcept;
     bool cancel_input() noexcept;
+    bool searching() const noexcept { return task_ == Task::search; }
+    bool cancel_search() noexcept;
     void media_changed() noexcept;
 
     const char *path() const noexcept { return path_.data(); }

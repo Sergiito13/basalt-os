@@ -56,6 +56,12 @@ bool LockFlow::lock_and_resume() noexcept {
     }
     reset_key_change();
     shell_.cancel_ssh();
+    if (shell_.searching()) shell_.cancel_search();
+    if (screen_ == LockScreen::viewer) {
+        viewer_.cancel_input();
+        viewer_.cancel_search();
+    }
+    if (screen_ == LockScreen::wifi_inspector && wifi_) wifi_->cancel_task();
     input_.clear();
     last_terminal_dir_ = {'/'};
     invalid_ = false;
@@ -368,7 +374,7 @@ bool LockFlow::press(LockKey key) noexcept {
     if (screen_ == LockScreen::viewer) {
         switch (key) {
         case LockKey::escape:
-            if (!viewer_.cancel_input()) {
+            if (!viewer_.cancel_input() && !viewer_.cancel_search()) {
                 viewer_.close();
                 screen_ = LockScreen::terminal;
             }
@@ -618,14 +624,16 @@ bool LockFlow::press(LockKey key) noexcept {
             break;
         }
         case LockKey::escape:
+            if (shell_.searching()) {
+                shell_.cancel_history_search();
+                shell_.dismiss_suggestions();
+                shell_.cancel_search();
+                return true;
+            }
             if (shell_.cancel_history_search() || shell_.dismiss_suggestions()) return true;
             if (shell_.follow_output()) return true;
             if (shell_.ping_pending()) {
                 shell_.cancel_ping();
-                return true;
-            }
-            if (shell_.searching()) {
-                shell_.cancel_search();
                 return true;
             }
             if (shell_.utility_pending()) {

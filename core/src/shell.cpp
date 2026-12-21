@@ -1422,7 +1422,9 @@ void Shell::tail_file(const Card::Path &path, std::uint64_t size) noexcept {
 
 void Shell::cancel_search() noexcept {
     archive_output();
-    reset_input_and_output();
+    search_.cancel();
+    follow_output();
+    lines_ = {};
     output_ = ShellOutput::text;
     print("Busqueda cancelada");
 }

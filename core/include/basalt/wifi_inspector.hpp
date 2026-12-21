@@ -41,6 +41,7 @@ public:
     void open(WifiSurvey *) noexcept;
     void close() noexcept;
     bool poll(std::uint64_t now) noexcept;
+    bool cancel_task() noexcept;
     bool escape() noexcept; // false means leave the inspector
     bool activate() noexcept;
     bool secondary() noexcept;
@@ -58,6 +59,10 @@ public:
     int overlap(int channel) const noexcept;
     int occupancy() const noexcept;
     bool scanning() const noexcept { return scanning_; }
+    bool cancelable() const noexcept {
+        return survey_ && (scanning_ || full_ || (view_ == View::coverage && !paused_));
+    }
+    bool cancelled() const noexcept { return cancelled_; }
     bool paused() const noexcept { return paused_; }
     bool failed() const noexcept { return failed_; }
     bool available() const noexcept { return survey_ != nullptr; }
@@ -74,8 +79,9 @@ private:
     int selected_ = 0, first_ = 0, channel_ = 1, signal_ = missing, size_ = 0, head_ = 0;
     int job_channel_ = 0;
     bool scanning_ = false, full_ = false, paused_ = false, failed_ = false, measured_ = false;
-    bool discarded_ = false;
+    bool cancelled_ = false;
     std::uint64_t due_ = 0;
+    void stop_scan() noexcept;
     void add_reading(int) noexcept;
     void install_scan() noexcept;
 };

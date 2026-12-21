@@ -605,9 +605,16 @@ bool check_battery_saver() {
     auto old = SettingsStore::encode({});
     old[4] = 9;
     SettingsValues decoded{};
-    if (!SettingsStore::decode(old, decoded) || decoded.battery_saver) return false;
+    if (!SettingsStore::decode(old, decoded) || decoded.battery_saver != BatterySaver::auto20) return false;
     old[16] = 1;
     if (SettingsStore::decode(old, decoded)) return false;
+    old[4] = 10;
+    if (!SettingsStore::decode(old, decoded) || decoded.battery_saver != BatterySaver::manual) return false;
+    old[16] = 0;
+    if (!SettingsStore::decode(old, decoded) || decoded.battery_saver != BatterySaver::auto20) return false;
+    auto bad = SettingsStore::encode({});
+    bad[20] = 255;
+    if (SettingsStore::decode(bad, decoded)) return false;
     const auto login = [&](LockFlow &f) {
         for (auto c : password) f.type(c);
         return f.press(LockKey::enter) && f.screen() == LockScreen::menu;
@@ -623,9 +630,9 @@ bool check_battery_saver() {
     while (flow.settings_selection() != static_cast<int>(SettingsRow::battery))
         if (!flow.press(LockKey::down)) return false;
     if (!flow.press(LockKey::enter) || flow.screen() != LockScreen::battery_settings ||
-        !flow.press(LockKey::right) || !flow.battery_saver() || flow.battery_saver_active() ||
-        !flow.press(LockKey::escape) || flow.battery_saver() || store.writes ||
-        !flow.press(LockKey::enter) || !flow.press(LockKey::right)) return false;
+        !flow.press(LockKey::left) || !flow.press(LockKey::left) || flow.battery_saver() != BatterySaver::manual || flow.battery_saver_active() ||
+        !flow.press(LockKey::escape) || flow.battery_saver() != BatterySaver::auto20 || store.writes ||
+        !flow.press(LockKey::enter) || !flow.press(LockKey::left) || !flow.press(LockKey::left)) return false;
     store.fail = true;
     if (!flow.press(LockKey::commands) || flow.battery_saver_active() ||
         flow.settings_status() != SettingsStatus::failed || flow.header_notice() != HeaderNotice::none) return false;
@@ -645,8 +652,58 @@ bool check_battery_saver() {
         !flow.press(LockKey::escape) || !login(flow) || flow.header_notice() != HeaderNotice::none) return false;
     LockFlow restarted(verify, &password);
     restarted.load_settings(store);
-    return restarted.battery_saver_active() && restarted.effective_brightness() == 35 &&
-           restarted.brightness() == 100;
+    if (!restarted.battery_saver_active() || restarted.effective_brightness() != 35 ||
+        restarted.brightness() != 100) return false;
+
+    for (auto mode : {BatterySaver::auto20, BatterySaver::auto40, BatterySaver::auto60, BatterySaver::off}) {
+        FakeSettings initial;
+        SettingsValues values;
+        values.battery_saver = mode;
+        initial.record = SettingsStore::encode(values);
+        initial.present = true;
+        LockFlow automatic(verify, &password);
+        automatic.load_settings(initial);
+        automatic.set_clocks(mock_clock, nullptr);
+        if (!login(automatic) || automatic.battery_saver() != mode || automatic.battery_saver_active() ||
+            automatic.update_battery_percent(101)) return false;
+        const int limit = battery_threshold(mode);
+        if (!limit) {
+            if (!automatic.update_battery_percent(0) || automatic.battery_saver_active() ||
+                automatic.header_notice() != HeaderNotice::none) return false;
+            continue;
+        }
+        if (!automatic.update_battery_percent(limit + 1) || automatic.battery_saver_active() ||
+            automatic.header_notice() != HeaderNotice::none ||
+            !automatic.update_battery_percent(limit) || !automatic.battery_saver_active() ||
+            automatic.effective_brightness() != 35 || automatic.header_notice() != HeaderNotice::saver_enabled ||
+            automatic.update_battery_percent(limit)) return false;
+        clock_ms += 2000;
+        if (automatic.header_notice() != HeaderNotice::none ||
+            !automatic.update_battery_percent(-1) || !automatic.battery_saver_active() ||
+            !automatic.update_battery_percent(limit + 4) || !automatic.battery_saver_active() ||
+            automatic.header_notice() != HeaderNotice::none ||
+            !automatic.update_battery_percent(limit + 5) || automatic.battery_saver_active() ||
+            automatic.header_notice() != HeaderNotice::saver_disabled || initial.writes) return false;
+    }
+
+    FakeSettings threshold_store;
+    LockFlow threshold_flow(verify, &password);
+    threshold_flow.load_settings(threshold_store);
+    threshold_flow.set_clocks(mock_clock, nullptr);
+    if (!login(threshold_flow) || !threshold_flow.update_battery_percent(39)) return false;
+    while (threshold_flow.selection() != 3) if (!threshold_flow.press(LockKey::down)) return false;
+    if (!threshold_flow.press(LockKey::enter)) return false;
+    while (threshold_flow.settings_selection() != static_cast<int>(SettingsRow::battery))
+        if (!threshold_flow.press(LockKey::down)) return false;
+    if (!threshold_flow.press(LockKey::enter) || !threshold_flow.press(LockKey::right) ||
+        threshold_flow.battery_saver_active() || !threshold_flow.press(LockKey::commands) ||
+        !threshold_flow.battery_saver_active() ||
+        threshold_flow.header_notice() != HeaderNotice::saver_enabled) return false;
+    LockFlow cold_start(verify, &password);
+    cold_start.load_settings(threshold_store);
+    return cold_start.battery_saver() == BatterySaver::auto40 &&
+        !cold_start.battery_saver_active() && cold_start.update_battery_percent(40) &&
+        cold_start.battery_saver_active() && cold_start.header_notice() == HeaderNotice::none;
 }
 
 bool check_flow() {

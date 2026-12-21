@@ -297,19 +297,19 @@ void status(const Row& row, bool demo = false) noexcept {
         return;
     }
     // Radio readings on this surface are not live.
-    row.line(189, 9, 192, 7, row.theme.subdued);
-    row.line(192, 7, 196, 7, row.theme.subdued);
-    row.line(196, 7, 199, 9, row.theme.subdued);
-    row.line(191, 11, 193, 10, row.theme.subdued);
-    row.line(193, 10, 195, 10, row.theme.subdued);
-    row.line(195, 10, 197, 11, row.theme.subdued);
-    row.fill(194, 13, 1, 1, row.theme.subdued);
+    row.line(186, 9, 189, 7, row.theme.subdued);
+    row.line(189, 7, 193, 7, row.theme.subdued);
+    row.line(193, 7, 196, 9, row.theme.subdued);
+    row.line(188, 11, 190, 10, row.theme.subdued);
+    row.line(190, 10, 192, 10, row.theme.subdued);
+    row.line(192, 10, 194, 11, row.theme.subdued);
+    row.fill(191, 13, 1, 1, row.theme.subdued);
 
-    row.line(207, 6, 207, 14, row.theme.subdued);
-    row.line(207, 6, 210, 8, row.theme.subdued);
-    row.line(210, 8, 204, 13, row.theme.subdued);
-    row.line(204, 7, 210, 12, row.theme.subdued);
-    row.line(210, 12, 207, 14, row.theme.subdued);
+    row.line(204, 6, 204, 14, row.theme.subdued);
+    row.line(204, 6, 207, 8, row.theme.subdued);
+    row.line(207, 8, 201, 13, row.theme.subdued);
+    row.line(201, 7, 207, 12, row.theme.subdued);
+    row.line(207, 12, 204, 14, row.theme.subdued);
 
     battery_icon(row, demo, 6);
 }
@@ -671,19 +671,19 @@ void key_hint(const Row& row, int x, const char* cap, const char* label,
 
 void launcher_status(const Row& row, bool demo, Color base, Color highlight) noexcept {
     const auto ink = demo ? base : row.theme.muted;
-    row.line(190, 6, 193, 3, ink);
-    row.line(193, 3, 197, 3, ink);
-    row.line(197, 3, 200, 6, ink);
-    row.line(192, 7, 194, 5, ink);
-    row.line(194, 5, 196, 5, ink);
-    row.line(196, 5, 198, 7, ink);
-    row.line(194, 8, 196, 8, ink);
-    row.fill(195, 9, 1, 1, ink);
-    row.line(206, 2, 206, 10, ink);
-    row.line(206, 2, 209, 5, ink);
-    row.line(209, 5, 204, 9, ink);
-    row.line(204, 3, 209, 7, ink);
-    row.line(209, 7, 206, 10, ink);
+    row.line(188, 6, 191, 3, ink);
+    row.line(191, 3, 195, 3, ink);
+    row.line(195, 3, 198, 6, ink);
+    row.line(190, 7, 192, 5, ink);
+    row.line(192, 5, 194, 5, ink);
+    row.line(194, 5, 196, 7, ink);
+    row.line(192, 8, 194, 8, ink);
+    row.fill(193, 9, 1, 1, ink);
+    row.line(204, 2, 204, 10, ink);
+    row.line(204, 2, 207, 5, ink);
+    row.line(207, 5, 202, 9, ink);
+    row.line(202, 3, 207, 7, ink);
+    row.line(207, 7, 204, 10, ink);
     battery_icon(row, demo, 2);
 }
 
@@ -1651,14 +1651,19 @@ void battery_settings_screen(const Row &row, const UiState &state) noexcept {
     text(row, 10, 21, "BATERIA", row.theme.text, 2);
     outline(row, {8, 41, 232, 60}, row.highlight);
     text(row, 15, 47, "Modo de ahorro", row.theme.text);
-    text(row, state.battery_saver_pending ? 180 : 145, 47,
-         state.battery_saver_pending ? "Manual" : "Desactivado", row.highlight);
-    text(row, 15, 72, "Brillo maximo", row.theme.muted);
-    text(row, state.battery_saver_pending ? 199 : 170, 72,
-         state.battery_saver_pending ? "35%" : "Normal", row.theme.text);
-    text(row, 15, 91, "Apagar pantalla", row.theme.muted);
-    text(row, state.battery_saver_pending ? 193 : 170, 91,
-         state.battery_saver_pending ? "30 s" : "Normal", row.theme.text);
+    const auto mode = state.battery_saver_pending;
+    const int threshold = battery_threshold(mode);
+    char automatic[18]{};
+    if (threshold) std::snprintf(automatic, sizeof automatic, "Auto al %d%%", threshold);
+    const char *label = threshold ? automatic : mode == BatterySaver::manual ? "Manual" : "Desactivado";
+    text(row, 221 - static_cast<int>(std::strlen(label)) * 6, 47, label, row.highlight);
+    if (threshold && state.battery_percent < 0)
+        text(row, 15, 66, "Nivel de bateria no disponible", row.theme.muted);
+    const bool enabled = mode != BatterySaver::off;
+    text(row, 15, 80, "Brillo max. con ahorro", row.theme.muted);
+    text(row, enabled ? 199 : 170, 80, enabled ? "35%" : "Normal", row.theme.text);
+    text(row, 15, 93, "Apagar pantalla", row.theme.muted);
+    text(row, enabled ? 193 : 170, 93, enabled ? "30 s" : "Normal", row.theme.text);
     const bool failed = state.settings_status == SettingsStatus::failed;
     const char *notice = failed ? "No se pudo guardar" : state.settings_status == SettingsStatus::saved
         ? "Ajustes guardados" : state.settings_status == SettingsStatus::dirty

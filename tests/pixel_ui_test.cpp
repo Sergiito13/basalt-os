@@ -280,7 +280,7 @@ bool check_menu() {
     }
     return bounded_change(menu, moved, menu_layout::card(0), menu_layout::card(1)) &&
            bounded_change(before_scroll, scrolled, menu_layout::list) &&
-           bounded_change(menu, demo, {190, 2, 236, 11});
+           bounded_change(menu, demo, {188, 2, 236, 11});
 }
 
 bool check_floating_notice() {
@@ -322,7 +322,7 @@ bool check_status_icons() {
         if (normal[215] != basalt_dark.text || saver[215] != basalt_dark.accent(accent) ||
             normal[231] != unknown[231] || saver[231] != unknown[231] ||
             empty[215] == saver[215] || full[231] != basalt_dark.accent(accent)) return false;
-        for (int x : {201,202,203,210,211,212}) {
+        for (int x : {199,200,201,208,209,210,211,212}) {
             if (saver[x] != basalt_dark.background) return false;
         }
         auto normal_state = state;

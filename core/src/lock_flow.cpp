@@ -190,6 +190,7 @@ void LockFlow::load_settings(SettingsStore &store) noexcept {
     if (settings_on_disk_known_) settings_on_disk_ = values;
     // Incomplete, unknown or invalid records never prevent the lock screen.
     apply_settings(settings_on_disk_known_ ? values : SettingsValues{});
+    refresh_battery_saver(true);
 }
 
 SettingsStatus LockFlow::settings_status() const noexcept {
@@ -211,12 +212,36 @@ bool LockFlow::persist_settings(SettingsValues pending) noexcept {
     return true;
 }
 
+void LockFlow::refresh_battery_saver(bool mode_changed) noexcept {
+    const auto mode = effective_battery_mode();
+    const int limit = battery_threshold(mode);
+    if (!limit) battery_saver_active_ = mode == BatterySaver::manual;
+    else if (battery_percent_ >= 0)
+        battery_saver_active_ = battery_percent_ <= limit ||
+            (!mode_changed && battery_saver_active_ && battery_percent_ < limit + 5);
+    else if (mode_changed) battery_saver_active_ = false;
+    // A missing sample does not start or interrupt an ongoing automatic session.
+}
+
+bool LockFlow::update_battery_percent(int percent) noexcept {
+    percent = percent >= 0 && percent <= 100 ? percent : -1;
+    if (battery_percent_ == percent) return false;
+    battery_percent_ = percent;
+    const bool previous = battery_saver_active_;
+    refresh_battery_saver();
+    if (previous != battery_saver_active_)
+        post_header_notice(battery_saver_active_ ? HeaderNotice::saver_enabled : HeaderNotice::saver_disabled);
+    return true;
+}
+
 bool LockFlow::save_settings() noexcept {
     // Even on I/O failure, the key was handled and the notice must be drawn.
     const bool previous_saver = battery_saver_active();
+    const auto previous_mode = effective_battery_mode();
     if (persist_settings(settings_values())) {
-        post_header_notice(previous_saver == battery_saver_ ? HeaderNotice::settings_saved :
-            battery_saver_ ? HeaderNotice::saver_enabled : HeaderNotice::saver_disabled);
+        refresh_battery_saver(previous_mode != effective_battery_mode());
+        post_header_notice(previous_saver == battery_saver_active_ ? HeaderNotice::settings_saved :
+            battery_saver_active_ ? HeaderNotice::saver_enabled : HeaderNotice::saver_disabled);
     }
     return true;
 }
@@ -773,6 +798,7 @@ bool LockFlow::press(LockKey key) noexcept {
                 return true;
             }
             apply_settings(defaults);
+            refresh_battery_saver(true);
             reset_settings_notice_ = ResetSettingsNotice::restored;
             return true;
         }
@@ -799,9 +825,9 @@ bool LockFlow::press(LockKey key) noexcept {
         }
         if (key == LockKey::commands) return save_settings();
         if (key == LockKey::left || key == LockKey::right || key == LockKey::enter) {
-            const bool enabled = key == LockKey::enter ? !battery_saver_ : key == LockKey::right;
-            if (enabled == battery_saver_) return false;
-            battery_saver_ = enabled;
+            constexpr int count = static_cast<int>(BatterySaver::count);
+            const int direction = key == LockKey::left ? -1 : 1;
+            battery_saver_ = static_cast<BatterySaver>((static_cast<int>(battery_saver_) + direction + count) % count);
             settings_saved_ = settings_failed_ = false;
             return true;
         }

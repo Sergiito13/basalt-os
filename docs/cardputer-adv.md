@@ -179,3 +179,18 @@ etiqueta corta en el renderizador y emítelo desde el controlador con
 `LockFlow::post_header_notice`. No pases texto dinámico: solo se muestran
 etiquetas predefinidas. El último aviso reemplaza al anterior; no hay cola.
 No se conservan avisos al bloquear o apagar.
+
+### Battery saver
+
+In Settings → Battery, use Left/Right or OK to cycle between automatic at
+20% (factory default), 40%, 60%, Manual, and Off. Save with Fn+2; going back
+without saving discards the change. When active, saver caps the backlight at
+35% and screen idle timeout at 30 seconds; existing lower settings are kept.
+
+Automatic mode turns on at or below the selected threshold and turns off at
+five percentage points above it. A missing reading cannot trigger automatic
+saver. The Cardputer ADV build does not provide a validated percentage yet:
+a calibrated voltage reading is not itself a percentage. Manual mode works
+without any reading. Tests inject validated percentages into the shared
+controller and verify transitions, persistence, and notices without assuming
+physical battery behavior.

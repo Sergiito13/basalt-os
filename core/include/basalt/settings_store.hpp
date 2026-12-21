@@ -25,6 +25,16 @@ enum class UnlockDestination : std::uint8_t { menu, terminal, apps, count };
 enum class TerminalStart : std::uint8_t { home, sd, last, count };
 enum class HistoryNotice : std::uint8_t { none, confirm, erased, error, load_error };
 
+enum class BatterySaver : std::uint8_t { auto20, auto40, auto60, manual, off, count };
+constexpr int battery_threshold(BatterySaver mode) noexcept {
+    switch (mode) {
+    case BatterySaver::auto20: return 20;
+    case BatterySaver::auto40: return 40;
+    case BatterySaver::auto60: return 60;
+    default: return 0;
+    }
+}
+
 struct SettingsValues {
     int brightness = 100;
     int accent = 0;
@@ -39,13 +49,13 @@ struct SettingsValues {
     bool quick_lock = false;
     AppOrder app_order = AppOrder::original;
     AppFavorites app_favorites = 0;
-    bool battery_saver = false;
+    BatterySaver battery_saver = BatterySaver::auto20;
     constexpr bool valid() const noexcept {
         return brightness >= 10 && brightness <= 100 && accent >= 0 && accent < system_accent_count &&
                static_cast<int>(display_timeout) < display_timeout_count &&
                static_cast<int>(key_repeat) < key_repeat_count && terminal_start < TerminalStart::count && auto_lock < AutoLock::count &&
                reading_font < ReadingFont::count && unlock_destination < UnlockDestination::count &&
-               app_order < AppOrder::count && (app_favorites & ~app_favorites_mask) == 0;
+               app_order < AppOrder::count && (app_favorites & ~app_favorites_mask) == 0 && battery_saver < BatterySaver::count;
     }
     constexpr bool operator==(SettingsValues other) const noexcept {
         return brightness == other.brightness && accent == other.accent &&
@@ -67,7 +77,7 @@ class SettingsStore {
   public:
     // The preview uses the existing bounded file transport with its own file.
     static constexpr int bytes = 25;
-    static constexpr std::uint8_t version = 10;
+    static constexpr std::uint8_t version = 11;
     using Record = std::array<std::uint8_t, bytes>;
     virtual bool read(Record &) noexcept = 0;
     virtual bool write(const Record &) noexcept = 0;
@@ -79,9 +89,9 @@ class SettingsStore {
                 static_cast<std::uint8_t>(values.terminal_start), static_cast<std::uint8_t>(values.keep_history),
                 static_cast<std::uint8_t>(values.auto_lock), static_cast<std::uint8_t>(values.reading_font),
                 static_cast<std::uint8_t>(values.unlock_destination), static_cast<std::uint8_t>(values.quick_lock),
-                static_cast<std::uint8_t>(values.battery_saver),
+                0,
                 static_cast<std::uint8_t>(values.app_order), static_cast<std::uint8_t>(values.app_favorites),
-                static_cast<std::uint8_t>(values.app_favorites >> 8)};
+                static_cast<std::uint8_t>(values.app_favorites >> 8), static_cast<std::uint8_t>(values.battery_saver)};
     }
     static constexpr bool decode(const Record &record, SettingsValues &out) noexcept {
         if (record[4] < 1 || record[4] > version) return false;
@@ -108,13 +118,18 @@ class SettingsStore {
             values.app_order = static_cast<AppOrder>(record[17]);
             values.app_favorites = static_cast<AppFavorites>(record[18] | (static_cast<unsigned>(record[19]) << 8));
         }
-        if (record[4] >= 10) {
+        if (record[4] == 10) {
             if (record[16] > 1) return false;
-            values.battery_saver = record[16] != 0;
+            if (record[16]) values.battery_saver = BatterySaver::manual;
         }
+        if (record[4] >= 11) values.battery_saver = static_cast<BatterySaver>(record[20]);
         if (!values.valid()) return false;
         auto expected = encode(values);
         expected[4] = record[4];
+        if (record[4] < 11) {
+            expected[20] = 0;
+            expected[16] = values.battery_saver == BatterySaver::manual ? 1 : 0;
+        }
         if (record[4] == 1) {
             expected[7] = expected[8] = 0;
         }

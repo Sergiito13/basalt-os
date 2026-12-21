@@ -58,6 +58,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     state.settings_selection = flow.settings_selection();
+    state.battery_percent = flow.battery_percent();
     state.battery_saver_active = flow.battery_saver_active();
     state.battery_saver_pending = flow.battery_saver();
     state.header_notice = flow.header_notice();

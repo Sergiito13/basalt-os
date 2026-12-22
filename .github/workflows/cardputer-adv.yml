@@ -20,6 +20,9 @@ jobs:
         with:
           persist-credentials: false
           set-safe-directory: false
+      - name: Test application budget guard
+        if: matrix.variant == 'interactive'
+        run: python3 tools/test-app-budget.py
       - name: Build and measure offline
         run: |
           docker pull espressif/idf:v5.5.4

@@ -52,14 +52,18 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
     const auto *monitor = state.monitor;
     if (!monitor) return;
     text(row, 8, 10, monitor->title(), row.highlight);
-    static_assert(ResourceMonitor::pages == 2);
-    text(row, 208, 10, monitor->page() == 0 ? "1/2" : "2/2", row.theme.muted);
+    static_assert(ResourceMonitor::pages == 3);
+    static constexpr const char *pages[]{"1/3", "2/3", "3/3"};
+    text(row, 208, 10, pages[monitor->page()], row.theme.muted);
     row.fill(4, 25, 232, 1, row.theme.border);
-    for (int i = 0; i < ResourceMonitor::rows; ++i) {
+    for (int i = 0; i < monitor->row_count(); ++i) {
         const int y = monitor_layout::row_top(i);
         text(row, 8, y, monitor->label(i), row.theme.muted);
         const auto *value = monitor->value(i);
-        text(row, 102, y, value, std::strcmp(value, "No disponible") == 0 ? row.theme.subdued : row.theme.text);
+        const auto color = std::strcmp(value, "Critico") == 0 ? row.theme.danger :
+            std::strcmp(value, "Bajo") == 0 ? row.highlight :
+            std::strcmp(value, "No disponible") == 0 ? row.theme.subdued : row.theme.text;
+        text(row, 102, y, value, color);
     }
     row.fill(4, 117, 232, 1, row.theme.border);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");

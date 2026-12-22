@@ -42,7 +42,7 @@ struct Media {
 };
 
 int main() {
-    static_assert(sizeof(ResourceMonitor) < 400);
+    static_assert(sizeof(ResourceMonitor) <= 480);
     static_assert(sizeof(LockFlow) < 12288);
     Probe probe;
     probe.sample.memory_total = 384 * 1024;
@@ -78,7 +78,7 @@ int main() {
           std::string_view(m.label(3)) == "Pila min libre");
     CHECK(!flow.poll_monitor(t0 + 1999) && probe.reads == 1);
     CHECK(!flow.poll_monitor(t0 + 2000) && probe.reads == 2); // sample equal => no redraw
-    CHECK(key(LockKey::down) && m.page() == 1 && !key(LockKey::down));
+    CHECK(key(LockKey::down) && m.page() == 1);
     CHECK(val(0) == "8.0 GiB" && val(1) == "No disponible" && val(2) == "No disponible");
     CHECK(val(3) == "No disponible" && val(4) == "No disponible" && val(5) == "Activa");
     uptime_ms = 86401234;
@@ -88,7 +88,9 @@ int main() {
     probe.sample.sd_mounted = State::no;
     CHECK(flow.poll_monitor(t0 + 4000) == ((1 << 0) | (1 << 1) | (1 << 4)));
     CHECK(val(0) == "No disponible" && val(1) == "3920 mV" && val(3) == "No disponible" && val(4) == "-2.5 C");
-    CHECK(key(LockKey::up) && val(4) == "1 d 00:00:01" && val(6) == "No montada");
+    CHECK(key(LockKey::down) && m.page() == 2 && m.row_count() == 4 && !key(LockKey::down));
+    CHECK(val(0) == "No disponible" && val(1) == "No disponible" && val(2) == "Sin aviso" && val(3) == "Critico");
+    CHECK(key(LockKey::up) && key(LockKey::up) && val(4) == "1 d 00:00:01" && val(6) == "No montada");
     probe.sample.memory_total = std::numeric_limits<std::uint64_t>::max();
     probe.sample.memory_free.reset();
     uptime_ms = std::numeric_limits<std::uint64_t>::max();
@@ -132,6 +134,51 @@ int main() {
           std::string_view(sim.label(0)) == "RAM host total" &&
           std::string_view(sim.label(6)) == "microSD demo");
     CHECK(sim.select(true) && std::string_view(sim.label(0)) == "SD demo libre");
+    CHECK(sim.select(true) && sim.row_count() == 4);
+    ResourceSample sample;
+    sample.memory_total = 384 * 1024;
+    sample.memory_free = 64 * 1024;
+    sample.largest_free_block = ResourceMonitor::heap_warn;
+    sample.heap_min_free = ResourceMonitor::heap_critical;
+    sample.stack_min_free = ResourceMonitor::stack_warn;
+    sim.update(0, sample);
+    for (int row = 0; row < sim.row_count(); ++row)
+        CHECK(std::string_view(sim.value(row)) == "No disponible");
+    ResourceMonitor health;
+    health.open(ResourceMonitor::Source::cardputer);
+    CHECK(health.select(true) && health.select(true));
+    CHECK(health.update(0, sample) == 15);
+    auto h = [&](int row) { return std::string_view(health.value(row)); };
+    CHECK(h(0) == "32.0 KiB" && h(1) == "Bajo" && h(2) == "Critico" && h(3) == "Bajo");
+    CHECK(!health.update(1999, sample));
+    sample.largest_free_block = ResourceMonitor::heap_warn + 1;
+    sample.heap_min_free = ResourceMonitor::heap_critical + 1;
+    sample.stack_min_free = ResourceMonitor::stack_critical;
+    CHECK(health.update(2000, sample) == 14 && h(1) == "Sin aviso" && h(2) == "Bajo" && h(3) == "Critico");
+    sample.largest_free_block = 0;
+    sample.heap_min_free = 0;
+    sample.stack_min_free = 0;
+    CHECK(health.update(4000, sample) == 7 && h(0) == "0 B" && h(1) == "Critico" && h(2) == "Critico" && h(3) == "Critico");
+    // The compact third page renders within the existing RGB565 row bounds.
+    UiState health_pixels{};
+    health_pixels.screen = Screen::monitor;
+    health_pixels.monitor = &health;
+    std::array<std::uint16_t, screen_width + 2> guarded{};
+    for (int y = 0; y < screen_height; ++y) {
+        guarded.fill(0x5a5a);
+        render_row(health_pixels, y, guarded.data() + 1);
+        CHECK(guarded.front() == 0x5a5a && guarded.back() == 0x5a5a);
+    }
+    sample.largest_free_block = *sample.memory_free + 1;
+    sample.heap_min_free = *sample.memory_total + 1;
+    sample.stack_min_free.reset();
+    CHECK(health.update(6000, sample) == 15);
+    for (int row = 0; row < health.row_count(); ++row) CHECK(h(row) == "No disponible");
+    health.close();
+    CHECK(!health.update(8000, sample));
+    health.open(ResourceMonitor::Source::cardputer);
+    CHECK(health.select(true) && health.select(true));
+    for (int row = 0; row < health.row_count(); ++row) CHECK(h(row) == "No disponible");
     Media media;
     MediaPoll cache;
     Card::Space info{};

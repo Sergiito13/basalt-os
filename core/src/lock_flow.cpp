@@ -230,6 +230,7 @@ void LockFlow::load_settings(SettingsStore &store) noexcept {
     SettingsValues values{};
     const auto loaded = store.read(record);
     settings_on_disk_known_ = loaded == SettingsStore::Read::ready && SettingsStore::decode(record, values);
+    settings_need_upgrade_ = settings_on_disk_known_ && record[4] < SettingsStore::version;
     settings_fault_ = loaded == SettingsStore::Read::io ? RecoveryFault::settings_io :
         !settings_on_disk_known_ && loaded != SettingsStore::Read::missing ? RecoveryFault::settings_invalid :
         RecoveryFault::none;
@@ -247,13 +248,14 @@ SettingsStatus LockFlow::settings_status() const noexcept {
 
 bool LockFlow::persist_settings(SettingsValues pending) noexcept {
     if (!settings_store_ || !pending.valid() ||
-        ((!settings_on_disk_known_ || !(pending == settings_on_disk_)) &&
+        ((!settings_on_disk_known_ || settings_need_upgrade_ || !(pending == settings_on_disk_)) &&
          !settings_store_->write(SettingsStore::encode(pending)))) {
         settings_failed_ = true;
         return false;
     }
     settings_on_disk_ = settings_at_entry_ = pending;
     settings_on_disk_known_ = settings_saved_ = true;
+    settings_need_upgrade_ = false;
     settings_fault_ = RecoveryFault::none;
     settings_failed_ = false;
     return true;
@@ -470,6 +472,7 @@ bool LockFlow::press(LockKey key) noexcept {
             }
             settings_on_disk_ = pending;
             settings_on_disk_known_ = true;
+            settings_need_upgrade_ = false;
             settings_fault_ = RecoveryFault::none;
             app_favorites_ = pending.app_favorites;
             apps_.configure(app_order_, app_favorites_, true);

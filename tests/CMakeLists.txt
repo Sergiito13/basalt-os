@@ -117,6 +117,11 @@ if(TARGET basalt_windows_history)
     target_link_libraries(basalt_windows_history_test PRIVATE basalt_windows_history basalt_core)
     add_test(NAME simulator.history_store COMMAND basalt_windows_history_test)
 
+    add_executable(basalt_windows_settings_test windows_settings_test.cpp)
+    target_compile_definitions(basalt_windows_settings_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(basalt_windows_settings_test PRIVATE basalt_windows_history basalt_core)
+    add_test(NAME simulator.settings_store COMMAND basalt_windows_settings_test)
+
     add_executable(basalt_windows_theme_test windows_theme_test.cpp)
     target_compile_definitions(basalt_windows_theme_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_link_libraries(basalt_windows_theme_test PRIVATE basalt_windows_history basalt_core)
@@ -216,3 +221,9 @@ target_link_libraries(basalt_system_stability_test PRIVATE basalt_core)
 add_test(NAME core.stability_locked_media COMMAND basalt_system_stability_test locked-media)
 add_test(NAME core.stability_soak COMMAND basalt_system_stability_test soak)
 set_tests_properties(core.stability_locked_media core.stability_soak PROPERTIES TIMEOUT 20)
+
+# Fixed-size settings integrity and reboot-boundary recovery tests.
+add_executable(basalt_settings_persistence_test settings_persistence_test.cpp)
+target_link_libraries(basalt_settings_persistence_test PRIVATE basalt_core)
+add_test(NAME core.settings_integrity COMMAND basalt_settings_persistence_test records)
+add_test(NAME core.settings_recovery COMMAND basalt_settings_persistence_test recovery)

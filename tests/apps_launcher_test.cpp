@@ -204,6 +204,7 @@ bool exercise_order(const char *image) {
     old.brightness = 40;
     old.keep_history = true;
     store.record = SettingsStore::encode(old);
+    for (int i = SettingsStore::bytes - 4; i < SettingsStore::bytes; ++i) store.record[i] = 0;
     store.record[4] = 7;
     SettingsValues migration{};
     CHECK(SettingsStore::decode(store.record, migration) && !migration.quick_lock &&

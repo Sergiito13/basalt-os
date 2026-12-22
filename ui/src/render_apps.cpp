@@ -1,0 +1,308 @@
+#include "render_internal.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+
+namespace basalt::render_detail {
+
+void app_icon(const Row &row, AppId id, int x, int y) noexcept {
+    constexpr Color colors[] {rgb(89, 180, 246), rgb(107, 218, 173), rgb(194, 155, 250),
+                             rgb(247, 151, 92), rgb(105, 206, 219), rgb(113, 199, 255)};
+    const auto ink = colors[static_cast<unsigned>(id)];
+    row.fill(x, y, 24, 24, rgb(19, 25, 34));
+    outline(row, {x, y, x + 24, y + 24}, ink);
+    switch (id) {
+    case AppId::subnet:
+        row.fill(x + 10, y + 5, 4, 4, ink);
+        row.line(x + 11, y + 9, x + 11, y + 12, row.theme.text);
+        row.line(x + 6, y + 12, x + 17, y + 12, row.theme.text);
+        for (const int dx : {6, 11, 17}) {
+            row.line(x + dx, y + 12, x + dx, y + 15, row.theme.text);
+            row.fill(x + dx - 1, y + 15, 3, 3, ink);
+        }
+        break;
+    case AppId::calculator:
+        row.box(x + 6, y + 5, 12, 14, ink);
+        row.fill(x + 8, y + 8, 8, 2, ink);
+        for (int dy : {12, 15}) for (int dx : {8, 11, 14})
+            row.fill(x + dx, y + dy, 2, 1, row.theme.text);
+        break;
+    case AppId::stopwatch:
+        row.box(x + 6, y + 7, 12, 12, ink);
+        row.fill(x + 10, y + 4, 4, 2, ink);
+        row.line(x + 12, y + 9, x + 12, y + 13, row.theme.text);
+        row.line(x + 12, y + 13, x + 15, y + 15, row.theme.text);
+        break;
+    case AppId::converter:
+        row.line(x + 5, y + 9, x + 18, y + 9, ink);
+        row.line(x + 15, y + 6, x + 18, y + 9, row.theme.text);
+        row.line(x + 18, y + 9, x + 15, y + 12, row.theme.text);
+        row.line(x + 5, y + 15, x + 18, y + 15, ink);
+        row.line(x + 8, y + 12, x + 5, y + 15, row.theme.text);
+        row.line(x + 5, y + 15, x + 8, y + 18, row.theme.text);
+        break;
+    case AppId::monitor:
+        row.fill(x + 6, y + 13, 3, 5, ink);
+        row.fill(x + 10, y + 9, 3, 9, ink);
+        row.fill(x + 14, y + 5, 3, 13, ink);
+        row.fill(x + 4, y + 19, 16, 1, row.theme.text);
+        break;
+    case AppId::network:
+        row.line(x + 5, y + 10, x + 9, y + 6, ink);
+        row.line(x + 9, y + 6, x + 14, y + 6, ink);
+        row.line(x + 14, y + 6, x + 18, y + 10, ink);
+        row.line(x + 8, y + 13, x + 11, y + 10, ink);
+        row.line(x + 11, y + 10, x + 15, y + 13, ink);
+        row.fill(x + 11, y + 15, 2, 2, row.theme.text);
+        break;
+    }
+}
+
+
+void apps_screen(const Row &row, const UiState &state) noexcept {
+    const auto highlight = row.highlight;
+    launcher_header(row, state.menu_demo_status);
+    static constexpr Apps fallback{};
+    const auto &apps = state.apps ? *state.apps : fallback;
+    text(row, 9, 19, apps.favorite_save_failed() ? "No se pudo guardar" : "Apps instaladas",
+         apps.favorite_save_failed() ? row.theme.danger : row.theme.text);
+    char count[32]{};
+    std::snprintf(count, sizeof count, "%d/%d", apps.selection() + 1, Apps::count);
+    text(row, 207, 19, count, row.theme.muted);
+    for (int slot = 0; slot < Apps::columns * Apps::visible_rows; ++slot) {
+        const int index = apps.first_row() * Apps::columns + slot;
+        if (index >= Apps::count) break;
+        const int x = 8 + (slot % Apps::columns) * 112;
+        const int y = 33 + (slot / Apps::columns) * 40;
+        const bool selected = index == apps.selection();
+        const auto &app = apps.at(index);
+        row.fill(x + 1, y + 1, 104, 35, selected && state.accent_index == 0 ? row.theme.selected_app_card : row.theme.app_card);
+        outline(row, {x, y, x + 107, y + 37}, selected ? highlight : row.theme.border);
+        app_icon(row, app.id, x + 6, y + 6);
+        text(row, x + 34, y + 8, app.name, row.theme.text);
+        description(row, x + 34, y + 22, app.category, row.theme.muted);
+        if (apps.favorite(app.id)) text(row, x + 95, y + 22, "*", highlight);
+    }
+    if (Apps::rows > Apps::visible_rows) {
+        constexpr int track = 77;
+        constexpr int thumb = track * Apps::visible_rows / Apps::rows;
+        row.fill(232, 33, 2, track, row.theme.border);
+        row.fill(232, 33 + (track - thumb) * apps.first_row() / (Apps::rows - Apps::visible_rows),
+                 2, thumb, highlight);
+    }
+    apps_footer(row, state, "Abrir", apps.favorite(apps.selected()) ? "Desmarcar" : "Favorito");
+}
+
+void format_ipv4(char (&out)[16], std::uint32_t address) noexcept {
+    std::snprintf(out, sizeof out, "%u.%u.%u.%u",
+                  static_cast<unsigned>((address >> 24) & 255), static_cast<unsigned>((address >> 16) & 255),
+                  static_cast<unsigned>((address >> 8) & 255), static_cast<unsigned>(address & 255));
+}
+
+void subnet_screen(const Row &row, const UiState &state, const Apps &apps) noexcept {
+    text(row, 200, 30, "IPv4", row.theme.muted);
+    row.box(10, 48, 220, 14, row.highlight);
+    const auto *input = apps.input();
+    if (*input) text(row, 15, 52, input, row.theme.text);
+    else text(row, 21, 52, "IP/prefijo", row.theme.muted);
+    row.fill(15 + static_cast<int>(std::strlen(input)) * 6, 52, 1, 7, row.highlight);
+
+    if (apps.result_error()) {
+        text(row, 120, 83, "IP/prefijo no vÃ¡lido", row.theme.danger, 1, true);
+        description(row, 15, 67, "Ej: 192.168.10.37/27", row.theme.muted);
+    } else if (const auto &subnet = apps.subnet()) {
+        char mask[16], network[16], broadcast[16], first[16], last[16], range[34], hosts[32];
+        format_ipv4(mask, subnet->mask);
+        format_ipv4(network, subnet->network);
+        format_ipv4(broadcast, subnet->broadcast);
+        format_ipv4(first, subnet->first);
+        format_ipv4(last, subnet->last);
+        if (subnet->first == subnet->last) std::snprintf(range, sizeof range, "%s", first);
+        else std::snprintf(range, sizeof range, "%s - %s", first, last);
+        if (subnet->prefix == 31) std::snprintf(hosts, sizeof hosts, "2 endpoints (P2P)");
+        else if (subnet->prefix == 32) std::snprintf(hosts, sizeof hosts, "1 IP");
+        else std::snprintf(hosts, sizeof hosts, "%llu IPs Ãºtiles", static_cast<unsigned long long>(subnet->address_count));
+
+        text(row, 12, 66, "MÃ¡scara", row.theme.muted);
+        text(row, 12, 75, "Red", row.theme.muted);
+        text(row, 12, 84, "Broadcast", row.theme.muted);
+        text(row, 12, 93, "Rango", row.theme.muted);
+        text(row, 12, 102, "Hosts", row.theme.muted);
+        text(row, 72, 66, mask, row.theme.text);
+        text(row, 72, 75, network, row.theme.text);
+        text(row, 72, 84, subnet->has_broadcast() ? broadcast : "No aplica", row.theme.text);
+        if (std::strlen(range) <= 29) text(row, 62, 93, range, row.theme.text);
+        else description(row, 72, 94, range, row.theme.text);
+        text(row, 72, 102, hosts, row.highlight);
+    } else {
+        description(row, 15, 67, "Ej: 192.168.10.37/27", row.theme.muted);
+        text(row, 120, 94, "Pulsa OK para calcular", row.theme.text, 1, true);
+    }
+    apps_footer(row, state, "Calcular", "Limpiar");
+}
+
+void app_tool_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    if (!state.apps) return;
+    const auto &apps = *state.apps;
+    const auto &app = apps.at(apps.selection());
+    app_icon(row, app.id, 12, 22);
+    text(row, 44, 27, app.name, row.theme.text, 2);
+    if (app.id == AppId::subnet) {
+        subnet_screen(row, state, apps);
+        return;
+    }
+    if (app.id == AppId::stopwatch) {
+        const auto seconds = apps.seconds();
+        char clock[24]{};
+        std::snprintf(clock, sizeof clock, "%02llu:%02u:%02u", static_cast<unsigned long long>(seconds / 3600),
+                      static_cast<unsigned>(seconds / 60 % 60), static_cast<unsigned>(seconds % 60));
+        text(row, 120, app_clock_layout::top, clock, row.theme.text, 2, true);
+        text(row, 120, 84, !state.app_clock ? "Reloj no disponible" : apps.running() ? "En marcha" : "En pausa",
+             row.theme.muted, 1, true);
+        apps_footer(row, state, state.app_clock ? (apps.running() ? "Pausar" : "Iniciar") : nullptr,
+                    state.app_clock && !apps.running() ? "Cero" : nullptr);
+    } else {
+        const bool convert = app.id == AppId::converter;
+        text(row, 12, 52, convert ? (apps.to_fahrenheit() ? "Celsius a Fahrenheit" : "Fahrenheit a Celsius")
+                                  : "Operacion con enteros", row.theme.muted);
+        row.box(10, 64, 220, 18, row.theme.border);
+        text(row, 15, 70, apps.input()[0] ? apps.input() : "Escribe aqui", apps.input()[0] ? row.theme.text : row.theme.muted);
+        text(row, 15, 94, apps.result()[0] ? apps.result() : "-", apps.result_error() ? row.theme.danger : row.highlight);
+        apps_footer(row, state, convert ? "Convertir" : "Calcular", convert ? "Cambiar" : "Limpiar");
+    }
+}
+
+void wifi_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *wifi = state.wifi;
+    if (!wifi) return;
+    constexpr auto aqua = rgb(105, 206, 219);
+    const auto panel = row.theme.app_card;
+    const auto selected_panel = row.custom_accent ? panel : row.theme.selected_app_card;
+    const char *f2 = state.physical_keyboard ? "Fn+2" : "F2";
+    const char *back = state.physical_keyboard ? "Fn+`" : "ESC";
+    row.fill(8, 117, 224, 1, row.theme.text);
+    key_hint(row, wifi->cancelable() ? 165 : 179, back, wifi->cancelable() ? "Cancelar" : "Volver",
+             row.highlight, row.theme.text, 122, 6);
+    if (!wifi->available()) {
+        text(row, 8, 17, "Inspector Wi-Fi", row.theme.text, 2);
+        text(row, 120, 63, "Wi-Fi no disponible", row.theme.muted, 1, true);
+        return;
+    }
+    const auto &scan = wifi->scan();
+    using View = WifiInspector::View;
+    if (wifi->view() == View::networks) {
+        text(row, 8, 17, "Inspector Wi-Fi", row.theme.text, 2);
+        text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", row.theme.muted);
+        if (!scan.count) {
+            text(row, 120, 65, wifi->scanning() ? "Escaneando..." : wifi->failed() ? "Error de escaneo" :
+                 wifi->cancelled() ? "Escaneo cancelado" :
+                 wifi->measured() ? "No se ven redes" : "Preparando Wi-Fi...", row.theme.muted, 1, true);
+        } else {
+            for (int i = 0; i < WifiInspector::visible && wifi->first() + i < scan.count; ++i) {
+                const auto n = wifi->first() + i;
+                const auto &ap = scan.points[n];
+                const int y = 33 + i * 25;
+                const bool selected = wifi->selected() == n;
+                row.fill(9, y + 1, 222, 20, selected ? selected_panel : panel);
+                outline(row, {8, y, 232, y + 22}, selected ? row.highlight : row.theme.border);
+                char label[25]{}, rssi[16]{}, info[25]{};
+                std::snprintf(label, sizeof label, "%.24s", ap.name[0] ? ap.name.data() : "(Sin nombre)");
+                std::snprintf(rssi, sizeof rssi, "%d dBm", ap.rssi);
+                std::snprintf(info, sizeof info, "%s  C%d", ap.security, ap.channel);
+                text(row, 15, y + 3, label, row.theme.text);
+                text(row, 15, y + 12, info, row.theme.muted);
+                text(row, 174, y + 7, rssi, selected ? aqua : row.theme.text);
+            }
+            if (scan.count > WifiInspector::visible) {
+                const int thumb = std::max(5, 72 * WifiInspector::visible / scan.count);
+                row.fill(235, 33, 2, 72, row.theme.border);
+                row.fill(235, 33 + (72 - thumb) * wifi->first() / (scan.count - WifiInspector::visible),
+                         2, thumb, row.highlight);
+            }
+        }
+        if (scan.count && wifi->cancelled()) description(row, 8, 109, "Escaneo cancelado", row.theme.muted);
+        key_hint(row, 10, "OK", scan.count ? "Medir" : "Actualizar", row.highlight, row.theme.text, 122, 6);
+        key_hint(row, 89, f2, "Canales", row.highlight, row.theme.text, 122, 6);
+    } else if (wifi->view() == View::coverage) {
+        text(row, 8, 17, "Medir cobertura", row.theme.text, 2);
+        if (state.menu_demo_status) text(row, 200, 20, "DEMO", row.theme.muted);
+        const auto &ap = wifi->target();
+        char name[21]{}, signal[15]{};
+        std::snprintf(name, sizeof name, "%.20s", ap.name[0] ? ap.name.data() : "(Sin nombre)");
+        std::snprintf(signal, sizeof signal, "%d dBm", wifi->signal());
+        text(row, 8, 34, name, aqua);
+        text(row, 146, 34, wifi->signal() == WifiInspector::missing ? "Sin senal" : signal, row.highlight);
+        const char *message = wifi->cancelled() ? "Escaneo cancelado" : wifi->paused() ? "En pausa" : wifi->failed() ? "Error de escaneo" :
+                              wifi->scanning() ? "Actualizando..." : "Lecturas por escaneo";
+        description(row, 8, 47, message, row.theme.muted);
+        row.fill(9, 58, 222, 49, panel);
+        outline(row, {8, 57, 232, 108}, row.theme.border);
+        const auto position = [](int strength) { return 64 + (0 - strength) * 38 / 100; };
+        for (const int value : {-25, -50, -75, -100}) {
+            const int y = position(value);
+            char scale[8]{};
+            std::snprintf(scale, sizeof scale, "%d", value);
+            text(row, 11, y - 3, scale, row.theme.muted);
+            row.fill(38, y, 188, 1, row.theme.border);
+        }
+        for (int i = 0; i < wifi->reading_count(); ++i) {
+            const int reading = wifi->reading(i);
+            if (reading == WifiInspector::missing) continue;
+            const int x = 225 - (wifi->reading_count() - 1 - i) * 6;
+            row.fill(x - 1, position(reading), 3, 2, row.highlight);
+            if (i > 0 && wifi->reading(i - 1) != WifiInspector::missing)
+                row.line(x - 6, position(wifi->reading(i - 1)), x, position(reading), row.highlight);
+        }
+        key_hint(row, 10, "OK", wifi->paused() ? "Seguir" : "Pausar", row.highlight, row.theme.text, 122, 6);
+        key_hint(row, 83, f2, "Reiniciar", row.highlight, row.theme.text, 122, 6);
+    } else {
+        text(row, 8, 17, "Canales Wi-Fi", row.theme.text, 2);
+        text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", row.theme.muted);
+        text(row, 8, 34, "Solapamiento estimado", row.theme.text);
+        if (wifi->scanning() || wifi->failed() || wifi->cancelled())
+            description(row, 172, 36, wifi->scanning() ? "ESCANEO" : wifi->failed() ? "ERROR" : "Cancelado",
+                        row.theme.muted);
+        row.fill(9, 46, 222, 37, panel);
+        outline(row, {8, 45, 232, 84}, row.theme.border);
+        int peak = 1;
+        for (int ch = 1; ch <= 13; ++ch) peak = std::max(peak, wifi->overlap(ch));
+        row.fill(13, 73, 213, 1, row.theme.border);
+        static constexpr const char *numbers[] = {"1", "2", "3", "4", "5", "6", "7",
+                                                   "8", "9", "10", "11", "12", "13"};
+        for (int ch = 1; ch <= 13; ++ch) {
+            const int x = 17 + (ch - 1) * 16;
+            const auto ink = ch == wifi->channel() ? row.highlight : aqua;
+            const int height = wifi->overlap(ch) * 23 / peak;
+            if (height) row.fill(x - 3, 73 - height, 7, height, ink);
+            text(row, x - (ch < 10 ? 2 : 5), 75, numbers[ch - 1],
+                 ch == wifi->channel() ? row.highlight : row.theme.muted);
+        }
+        char channel[24]{}, busy[12]{};
+        std::snprintf(channel, sizeof channel, "Ocupacion: canal %d", wifi->channel());
+        const int percent = wifi->occupancy();
+        std::snprintf(busy, sizeof busy, "%d%%", percent);
+        row.fill(9, 90, 222, 22, selected_panel);
+        outline(row, {8, 89, 232, 113}, row.theme.border);
+        text(row, 14, 93, channel, row.theme.text);
+        description(row, 14, 104, percent >= 0 ? "Dato del router" : "Sin dato del router", row.theme.muted);
+        text(row, percent >= 0 ? 191 : 147, 94, percent >= 0 ? busy : "No disponible", row.highlight);
+        constexpr int x = 10, top = 122;
+        const int prefix = state.physical_keyboard ? 12 : 0;
+        outline(row, {x, top, x + prefix + 24, top + 9}, row.highlight);
+        if (prefix) description(row, x + 3, top + 2, "Fn+", row.highlight);
+        const int arrow = x + 4 + prefix;
+        row.line(arrow + 2, top + 2, arrow, top + 4, row.highlight);
+        row.line(arrow, top + 4, arrow + 2, top + 6, row.highlight);
+        row.line(arrow, top + 4, arrow + 5, top + 4, row.highlight);
+        row.line(arrow + 13, top + 2, arrow + 15, top + 4, row.highlight);
+        row.line(arrow + 15, top + 4, arrow + 13, top + 6, row.highlight);
+        row.line(arrow + 10, top + 4, arrow + 15, top + 4, row.highlight);
+        description(row, x + prefix + 30, top + 2, "Canal", row.theme.text);
+        key_hint(row, 91, "OK", "Actualizar", row.highlight, row.theme.text, 122, 6);
+    }
+}
+
+} // namespace basalt::render_detail

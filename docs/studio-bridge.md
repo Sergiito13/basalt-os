@@ -1,0 +1,33 @@
+# Local Studio desktop bridge (BSF1)
+
+Build the optional host target after configuring the existing desktop-debug
+preset:
+
+```sh
+cmake --preset desktop-debug
+cmake --build --preset desktop-debug --target basalt_studio_bridge
+```
+
+This console executable is separate from the native Windows preview and
+ordinary console target. It links the real BasaltOS core, shared RGB565 renderer
+and bounded in-memory demo Card. The first screen is the actual simulated menu.
+If the demo is locked, its public demo key is `studio`; it is not a real PIN.
+No host credential, history, file, network, SSH or hardware provider is loaded.
+All simulated data disappear when the process exits.
+
+Protocol: stdin is **one byte per request**; stdout is one 64808-byte frame on
+startup and exactly one frame for each valid request. No listening socket,
+configuration, path, command string or log channel. Binary stdout is used on
+Windows. Frames have 8-byte magic/dimension header (ASCII BSF1, width 240 and
+height 135 as unsigned little-endian 16-bit integers), then 64800 bytes of RGB565
+in row-major little-endian order. Send the next request only after receiving a
+complete frame. EOF ends the process. Reserved input terminates status 2.
+
+Requests: 1 clock tick, 8 backspace, 9 tab, 13 enter, 27 escape, 32–126 printable
+ASCII, 128 left, 129 right, 130 up, 131 down, 132 help, 133 command palette,
+134 quick lock. No arbitrary terminal, host process or remote-session messages.
+Input belongs only to the simulated UI; unavailable providers remain unavailable.
+
+The extension owns process lifetime and sends bounded periodic ticks only while
+running. The genuine rendered frame is the source of truth; no physical
+validation is implied. CTest validates framing, navigation and invalid input.

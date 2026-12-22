@@ -1,5 +1,6 @@
 #include "basalt/lock_flow.hpp"
 
+#include <algorithm>
 #include <iostream>
 
 namespace {
@@ -123,6 +124,7 @@ bool check_quick_lock() {
     SettingsValues base{};
     base.unlock_destination = UnlockDestination::terminal;
     settings.record = SettingsStore::encode(base);
+    std::fill(settings.record.end() - 4, settings.record.end(), 0);
     settings.record[4] = 7; // v7 expects byte 15 to remain zero.
     settings.present = true;
     const auto enter = [](LockFlow &flow, std::u16string_view input) {
@@ -204,6 +206,7 @@ bool check_unlock_destination() {
     base.auto_lock = AutoLock::minute1;
     store.record = SettingsStore::encode(base);
     // Old records keep appearance and use the main menu without writing.
+    std::fill(store.record.end() - 4, store.record.end(), 0);
     store.record[4] = 6;
     store.present = true;
     const auto enter = [](LockFlow &f, std::u16string_view keys) {
@@ -269,6 +272,7 @@ bool check_reading_font() {
     FakeSettings store;
     // Load the previous format and preserve brightness and accent.
     store.record = SettingsStore::encode({40, 2});
+    std::fill(store.record.end() - 4, store.record.end(), 0);
     store.record[4] = 5;
     store.present = true;
     LockFlow flow(verify, &pin);
@@ -660,6 +664,7 @@ bool check_settings() {
 
     // v2 documents carry the idle setting but no keyboard preference.
     auto v2 = store.record;
+    std::fill(v2.end() - 4, v2.end(), 0);
     v2[4] = 2;
     SettingsValues migrated{};
     if (!SettingsStore::decode(v2, migrated) || migrated.display_timeout != DisplayTimeout::seconds30 ||
@@ -699,6 +704,7 @@ bool check_battery_saver() {
     const std::u16string_view password = u"test";
     FakeSettings store;
     auto old = SettingsStore::encode({});
+    std::fill(old.end() - 4, old.end(), 0);
     old[4] = 9;
     SettingsValues decoded{};
     if (!SettingsStore::decode(old, decoded) || decoded.battery_saver != BatterySaver::auto20) return false;

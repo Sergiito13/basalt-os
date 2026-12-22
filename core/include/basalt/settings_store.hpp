@@ -78,14 +78,14 @@ class SettingsStore {
   public:
     // The preview uses the existing bounded file transport with its own file.
     static constexpr int bytes = 25;
-    static constexpr std::uint8_t version = 11;
+    static constexpr std::uint8_t version = 12;
     using Record = std::array<std::uint8_t, bytes>;
     enum class Read { ready, missing, invalid, io };
     virtual Read read(Record &) noexcept = 0;
     virtual bool write(const Record &) noexcept = 0;
 
     static constexpr Record encode(SettingsValues values) noexcept {
-        return {'B', 'S', 'E', 'T', version, static_cast<std::uint8_t>(values.brightness),
+        Record record{'B', 'S', 'E', 'T', version, static_cast<std::uint8_t>(values.brightness),
                 static_cast<std::uint8_t>(values.accent), static_cast<std::uint8_t>(values.display_timeout),
                 static_cast<std::uint8_t>(values.dim_before_off), static_cast<std::uint8_t>(values.key_repeat),
                 static_cast<std::uint8_t>(values.terminal_start), static_cast<std::uint8_t>(values.keep_history),
@@ -94,6 +94,9 @@ class SettingsStore {
                 0,
                 static_cast<std::uint8_t>(values.app_order), static_cast<std::uint8_t>(values.app_favorites),
                 static_cast<std::uint8_t>(values.app_favorites >> 8), static_cast<std::uint8_t>(values.battery_saver)};
+        const auto crc = checksum(record);
+        for (unsigned i = 0; i < 4; ++i) record[bytes - 4 + i] = static_cast<std::uint8_t>(crc >> (8 * i));
+        return record;
     }
     static constexpr bool decode(const Record &record, SettingsValues &out) noexcept {
         if (record[4] < 1 || record[4] > version) return false;
@@ -128,6 +131,8 @@ class SettingsStore {
         if (!values.valid()) return false;
         auto expected = encode(values);
         expected[4] = record[4];
+        // Legacy v1-v11 records used the last four bytes as zero padding.
+        if (record[4] < 12) for (int i = bytes - 4; i < bytes; ++i) expected[i] = 0;
         if (record[4] < 11) {
             expected[20] = 0;
             expected[16] = values.battery_saver == BatterySaver::manual ? 1 : 0;
@@ -141,6 +146,18 @@ class SettingsStore {
     }
   protected:
     ~SettingsStore() = default;
+
+  private:
+    // CRC32 detects accidental/torn data, not malicious tampering. No table or extra storage.
+    static constexpr std::uint32_t checksum(const Record &record) noexcept {
+        std::uint32_t crc = 0xffffffffu;
+        for (int i = 0; i < bytes - 4; ++i) {
+            crc ^= record[i];
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+        }
+        return crc ^ 0xffffffffu;
+    }
 };
 
 } // namespace basalt

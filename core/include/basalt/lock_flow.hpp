@@ -231,7 +231,7 @@ class LockFlow {
     ResetSettingsNotice reset_settings_notice_ = ResetSettingsNotice::none;
     SettingsStore *settings_store_ = nullptr;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};
-    bool settings_on_disk_known_ = false, settings_saved_ = false, settings_failed_ = false;
+    bool settings_on_disk_known_ = false, settings_need_upgrade_ = false, settings_saved_ = false, settings_failed_ = false;
     Verify verify_;
     const void *credential_;
     LockInput input_;

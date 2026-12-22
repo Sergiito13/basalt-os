@@ -60,3 +60,28 @@ per-screen RGB565 digests captured on the original renderer at
 `device.runtime_snapshot` verifies the device display state mapping for a
 synthetic locked session. Existing screen and lifecycle tests remain in place.
 This is simulator/host evidence, not physical hardware validation.
+## Ciclo de vida de aplicaciones incluidas (fase 1)
+
+`AppLifecycle` mantiene un propietario único en el núcleo compartido C++17:
+reposo, primer plano, suspendida por bloqueo o recuperación. El estado no
+persiste, no crea procesos ni carga binarios. Abrir establece el propietario;
+cerrar libera la sesión una sola vez (vuelta al catálogo, fallo de arranque,
+fallo de reloj o apagado). La selección, el orden y las favoritas permanecen
+separados de los datos transitorios de calculadora, cronómetro, conversor y
+subredes. Estos datos se limpian al finalizar. Monitor cierra y descarta su
+muestra; Red libera su inspector y la instantánea temporal. Los buffers de
+capacidad fija se reutilizan, no se afirma liberar SRAM estática ni aislar
+fallos de memoria nativa.
+
+El bloqueo suspende la sesión mientras conserva pantalla y estado; el PIN
+correcto la reanuda. No se sondean apps en segundo plano. El cronómetro
+monotónico conserva el tiempo transcurrido; un reloj ausente abre la vista
+existente de recuperación y cierra su sesión. Un fallo inicial del inspector
+lleva a recuperación de su subvista, sin destruir la sesión Red; Esc vuelve
+a Red y permite intentarlo otra vez de forma explícita. No se cambia la
+política de radio, la cancelación existente ni las credenciales/SD. Los
+monitores abiertos desde terminal o ajustes mantienen su flujo anterior.
+
+`core.app_lifecycle` prueba transiciones, 32 ciclos de apertura/bloqueo/cierre,
+fallo y recuperación de reloj, monitor, y cancelación/recuperación del
+inspector mediante proveedor sintético; no hay validación en placa aún.

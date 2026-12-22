@@ -67,6 +67,7 @@ public:
     void reset() noexcept { *this = Apps{}; }
     bool move(int dx, int dy) noexcept;
     void open() noexcept;
+    void clear_session() noexcept;
     bool type(char16_t ch) noexcept;
     bool erase() noexcept;
     bool activate(std::uint64_t now) noexcept;

@@ -199,3 +199,7 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_runtime_snapshot_test PRIVATE basalt_pixel_ui)
     add_test(NAME device.runtime_snapshot COMMAND basalt_runtime_snapshot_test)
 endif()
+
+add_executable(basalt_app_lifecycle_test app_lifecycle_test.cpp)
+target_link_libraries(basalt_app_lifecycle_test PRIVATE basalt_core)
+add_test(NAME core.app_lifecycle COMMAND basalt_app_lifecycle_test)

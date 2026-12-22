@@ -6,6 +6,7 @@
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
+#include "basalt/app_lifecycle.hpp"
 #include "basalt/wifi_inspector.hpp"
 
 #include <array>
@@ -66,13 +67,12 @@ class LockFlow {
     bool app_clock() const noexcept { return system_.monotonic_ms != nullptr; }
     AppOrder app_order() const noexcept { return app_order_; }
     const Apps &apps() const noexcept { return apps_; }
-    bool poll_app() noexcept {
-        return screen_ == LockScreen::app_tool && system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
-    }
+    const AppLifecycle &app_lifecycle() const noexcept { return app_lifecycle_; }
+    bool poll_app() noexcept;
     void set_wifi_inspector(WifiInspector &inspector, WifiSurvey &survey) noexcept {
         wifi_ = &inspector; wifi_survey_ = &survey;
     }
-    bool wifi_from_red() const noexcept { return utility_return_ == LockScreen::apps && wifi_ != nullptr; }
+    bool wifi_from_red() const noexcept { return app_lifecycle_.foreground(AppId::network) && wifi_ != nullptr; }
     const WifiInspector *wifi() const noexcept { return wifi_; }
     bool poll_wifi() noexcept;
     int selection() const noexcept { return selection_; }
@@ -166,6 +166,8 @@ class LockFlow {
   private:
     void open_terminal() noexcept;
     void open_apps() noexcept;
+    bool launch_selected_app() noexcept;
+    void close_app(AppExit reason) noexcept;
     SettingsValues settings_values() const noexcept { return {system_.brightness, accent_index_, display_timeout_, dim_before_off_, key_repeat_mode_, terminal_start_, keep_history_, auto_lock_, reading_font_, unlock_destination_, quick_lock_, app_order_, app_favorites_, battery_saver_}; }
     void apply_settings(SettingsValues values) noexcept {
         system_.brightness = values.brightness;
@@ -245,6 +247,7 @@ class LockFlow {
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;
     Apps apps_{};
+    AppLifecycle app_lifecycle_{};
     AppOrder app_order_ = AppOrder::original;
     AppFavorites app_favorites_ = 0;
     WifiInspector *wifi_ = nullptr;

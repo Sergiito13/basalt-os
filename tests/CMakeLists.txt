@@ -185,3 +185,17 @@ endif()
 add_executable(basalt_ipv4_subnet_test ipv4_subnet_test.cpp)
 target_link_libraries(basalt_ipv4_subnet_test PRIVATE basalt_core)
 add_test(NAME apps.ipv4_subnet COMMAND basalt_ipv4_subnet_test)
+
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_render_equivalence_test render_equivalence_test.cpp)
+    target_link_libraries(basalt_render_equivalence_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.render_equivalence COMMAND basalt_render_equivalence_test)
+endif()
+
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_runtime_snapshot_test runtime_snapshot_test.cpp
+        ../firmware/cardputer-adv/main/runtime_snapshot.cpp)
+    target_include_directories(basalt_runtime_snapshot_test PRIVATE ../firmware/cardputer-adv/main)
+    target_link_libraries(basalt_runtime_snapshot_test PRIVATE basalt_pixel_ui)
+    add_test(NAME device.runtime_snapshot COMMAND basalt_runtime_snapshot_test)
+endif()

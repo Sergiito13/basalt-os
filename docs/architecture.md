@@ -13,13 +13,13 @@ project version. It supplies the version to the core at build time.
 - `tests/` uses CTest to check the core identity directly and to verify the
   simulator's exit status and output.
 
-## Future device build
+## Device build
 
 The M5Stack Cardputer ADV uses an ESP32-S3FN8 in its Stamp-S3A module.
 [Official M5Stack Cardputer ADV documentation](https://docs.m5stack.com/en/core/Cardputer-Adv).
 
-A future ESP-IDF project will have its own entry point and register the
-shared core sources as an ESP-IDF component. That build will supply the
+The ESP-IDF project has its own entry point and registers the
+shared core sources as an ESP-IDF component. That build supplies the
 core with the same project version. Device-specific code and FreeRTOS
 belong to the device build. The desktop entry point uses the host
 toolchain and the core stays free of ESP-IDF and FreeRTOS dependencies.
@@ -29,3 +29,34 @@ available heap are separate figures. Static instruction and data
 allocations consume some of that SRAM. Measure free heap on the device
 with the actual firmware configuration.
 [Espressif ESP32-S3 memory types](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/memory-types.html).
+
+## Shared pixel renderer (architecture phase 1)
+
+The public interface remains `basalt/pixel_ui.hpp`: each call renders one
+240-pixel RGB565 row, with the existing brightness scaling and screen dispatch.
+The private renderer files separate responsibilities:
+
+- `pixel_ui.cpp`: public row dispatch and final brightness scaling.
+- `render_primitives.cpp`: glyphs, text, outline and key hints.
+- `render_chrome.cpp`: lock screen, menu, common header and footer.
+- `render_terminal.cpp`: terminal, editor and file viewer.
+- `render_system.cpp`: settings, file browser, monitor and recovery presentation.
+- `render_apps.cpp`: application cards and utility presentation.
+
+The shared source manifest `ui/render_sources.cmake` is used by the desktop
+and the non-smoke ESP-IDF build. Private helpers remain outside the public UI
+header. No new framebuffer, allocation, hardware operation or runtime behavior
+was introduced.
+
+On Cardputer ADV, the session loop and its cleanup ordering remain in
+`runtime.cpp`. The keyboard bus controller is in `keyboard_controller.hpp`;
+the read-only projection of session state into a display snapshot is in
+`runtime_snapshot.cpp`. It can be exercised on the host without ESP-IDF.
+
+`ui.render_equivalence` verifies 21 screens, four themes, desktop and physical
+keyboard presentation, and three deterministic state variants (504 frames) by
+per-screen RGB565 digests captured on the original renderer at
+`771d8ee`; each row also checks its surrounding buffer sentinels.
+`device.runtime_snapshot` verifies the device display state mapping for a
+synthetic locked session. Existing screen and lifecycle tests remain in place.
+This is simulator/host evidence, not physical hardware validation.

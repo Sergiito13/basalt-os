@@ -13,7 +13,8 @@
 #include "media_poll.hpp"
 #include "basalt/pixel_ui.hpp"
 
-#include "driver/i2c_master.h"
+#include "keyboard_controller.hpp"
+#include "runtime_snapshot.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -29,134 +30,6 @@ int read_pin_mv() noexcept;
 namespace {
 constexpr char tag[] = "Basalt ADV";
 
-struct Controller {
-    i2c_master_bus_handle_t bus{};
-    i2c_master_dev_handle_t chip{};
-
-    bool read(std::uint8_t reg, std::uint8_t &value) {
-        return i2c_master_transmit_receive(chip, &reg, 1, &value, 1, 50) == ESP_OK;
-    }
-
-    bool write(std::uint8_t reg, std::uint8_t value) {
-        const std::uint8_t data[] = {reg, value};
-        return i2c_master_transmit(chip, data, sizeof data, 50) == ESP_OK;
-    }
-
-    bool configure(std::uint8_t reg, std::uint8_t value) {
-        std::uint8_t actual{};
-        return write(reg, value) && read(reg, actual) && actual == value;
-    }
-
-    bool start() {
-        i2c_master_bus_config_t config{};
-        config.i2c_port = I2C_NUM_0;
-        config.clk_source = I2C_CLK_SRC_DEFAULT;
-        config.sda_io_num = GPIO_NUM_8;
-        config.scl_io_num = GPIO_NUM_9;
-        config.glitch_ignore_cnt = 7;
-        config.flags.enable_internal_pullup = true;
-        if (i2c_new_master_bus(&config, &bus) != ESP_OK) return false;
-        i2c_device_config_t dev{};
-        dev.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        dev.device_address = 0x34;
-        dev.scl_speed_hz = 100000;
-        if (i2c_master_bus_add_device(bus, &dev, &chip) != ESP_OK) return false;
-        // KP_GPIO1..3, then CFG with key and overflow reporting enabled.
-        if (!configure(0x1d, 0x7f) || !configure(0x1e, 0xff) ||
-            !configure(0x1f, 0) || !configure(1, 9)) return false;
-        std::uint8_t n{}, ignored{};
-        if (!read(3, n) || n > 10) return false;
-        while (n--) if (!read(4, ignored)) return false;
-        return write(2, 9);
-    }
-
-    ~Controller() {
-        if (chip) i2c_master_bus_rm_device(chip);
-        if (bus) i2c_del_master_bus(bus);
-    }
-};
-
-UiState snapshot(const LockFlow &flow, bool cursor, const char *notice) {
-    UiState state{};
-    state.settings_selection = flow.settings_selection();
-    state.battery_percent = flow.battery_percent();
-    state.battery_saver_active = flow.battery_saver_active();
-    state.battery_saver_pending = flow.battery_saver();
-    state.header_notice = flow.header_notice();
-    state.display_timeout = flow.display_timeout();
-    state.dim_before_off = flow.dim_before_off();
-    state.key_repeat = flow.key_repeat_mode();
-    state.auto_lock = flow.auto_lock();
-    state.quick_lock = flow.quick_lock();
-    state.key_change_stage = flow.key_change_stage();
-    state.security_notice = flow.security_notice();
-    state.security_selection = flow.security_selection();
-    state.key_change_length = flow.key_change_length();
-    state.can_change_key = flow.can_change_key();
-    state.terminal_start = flow.terminal_start();
-    state.reading_font = flow.reading_font();
-    state.unlock_destination = flow.unlock_destination();
-    state.app_order = flow.app_order();
-    state.history_notice = flow.history_notice();
-    state.terminal_settings_selection = flow.terminal_settings_selection();
-    state.keep_history = flow.keep_history();
-    state.history_store_available = flow.shell().has_history_store();
-    state.last_test_key = flow.last_test_key();
-    state.test_key_count = flow.test_key_count();
-    state.settings_status = flow.settings_status();
-    state.reset_settings_notice = flow.reset_settings_notice();
-    state.recovery_fault = flow.recovery_fault();
-    state.recovery_can_reset = flow.recovery_can_reset();
-    state.accent_index = flow.accent_index();
-    switch (flow.screen()) {
-    case LockScreen::security_settings: state.screen = Screen::security_settings; break;
-    case LockScreen::change_key: state.screen = Screen::change_key; break;
-    case LockScreen::terminal_settings: state.screen = Screen::terminal_settings; break;
-    case LockScreen::keyboard_test: state.screen = Screen::keyboard_test; break;
-    case LockScreen::settings: state.screen = Screen::settings; break;
-    case LockScreen::battery_settings: state.screen = Screen::battery_settings; break;
-    case LockScreen::system_info: state.screen = Screen::system_info; state.firmware_version = flow.firmware_version(); break;
-    case LockScreen::recovery: state.screen = Screen::recovery; break;
-    case LockScreen::lock: state.screen = Screen::lock; break;
-    case LockScreen::menu: state.screen = Screen::menu; break;
-    case LockScreen::wifi_inspector: state.screen = Screen::wifi_inspector; break;
-    case LockScreen::apps: state.screen = Screen::apps; break;
-    case LockScreen::app_tool: state.screen = Screen::app_tool; break;
-    case LockScreen::unavailable: state.screen = Screen::unavailable; break;
-    case LockScreen::terminal: state.screen = Screen::terminal; break;
-    case LockScreen::files: state.screen = Screen::files; break;
-    case LockScreen::editor: state.screen = Screen::editor; break;
-    case LockScreen::viewer: state.screen = Screen::viewer; break;
-    case LockScreen::net_diag:
-        state.screen = Screen::net_diag;
-        state.net_diagnostic = &flow.net_diagnostic();
-        state.net_help = flow.net_help();
-        break;
-    case LockScreen::monitor: state.screen = Screen::monitor; break;
-    case LockScreen::powered_off: state.screen = Screen::powered_off; break;
-    }
-    state.selection = flow.selection();
-    state.password_length = flow.password_length();
-    state.invalid = flow.invalid();
-    state.cursor = cursor;
-    state.physical_keyboard = true;
-    state.clock = nullptr;
-    state.date = "";
-    state.lock_notice = notice;
-    state.terminal = &flow.shell();
-    state.files = &flow.files();
-    state.editor = &flow.editor();
-    state.viewer = &flow.viewer();
-    state.appearance = &flow.appearance();
-    if (state.screen == Screen::settings) state.settings_brightness = flow.brightness();
-    state.monitor = &flow.monitor();
-    state.apps = &flow.apps();
-    state.wifi = flow.wifi();
-    state.wifi_from_red = flow.wifi_from_red();
-    state.app_clock = flow.app_clock();
-    // Hardware PWM replaces simulator pixel dimming.
-    return state;
-}
 
 using Access = Owner<LocalStore>;
 
@@ -194,7 +67,7 @@ void session(Access &gate) {
             sd.unmount();
         }
     } cleanup{gate};
-    Controller controller;
+    KeyboardController controller;
     if (!controller.start()) {
         ESP_LOGW(tag, "Keyboard unavailable");
         if (paint(snapshot(flow, false, "Teclado no disponible")))

@@ -45,15 +45,17 @@ bool Apps::move(int dx, int dy) noexcept {
     return true;
 }
 
-void Apps::open() noexcept {
-    const int selection = selection_, first = first_row_;
-    const auto order = order_;
-    const auto favorites = favorites_;
-    reset();
-    order_ = order;
-    favorites_ = favorites;
-    selection_ = selection;
-    first_row_ = first;
+void Apps::open() noexcept { clear_session(); }
+
+void Apps::clear_session() noexcept {
+    // Catalog, favorites and selection belong to the launcher, not to an app session.
+    length_ = 0;
+    text_.fill(0);
+    result_.fill(0);
+    subnet_.reset();
+    error_ = running_ = favorite_save_failed_ = false;
+    to_fahrenheit_ = true;
+    started_ = accumulated_ = seconds_ = 0;
 }
 
 bool Apps::type(char16_t ch) noexcept {

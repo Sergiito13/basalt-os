@@ -169,15 +169,26 @@ bool LockFlow::poll_viewer() noexcept {
 }
 
 void LockFlow::storage_changed(bool mounted) noexcept {
+    if (screen_ == LockScreen::powered_off) return;
+    const bool locked = screen_ == LockScreen::lock;
+    if (locked && !resume_after_unlock_) return;
+    // Invalidate suspended work without reading media or leaving the lock screen.
+    auto &session_screen = locked ? unlock_return_ : screen_;
     if (!mounted) {
-        if (screen_ != LockScreen::lock && screen_ != LockScreen::powered_off) shell_.storage_lost();
-        if (screen_ == LockScreen::viewer) {
+        shell_.storage_lost();
+        last_terminal_dir_ = {'/'};
+        if (session_screen == LockScreen::viewer) {
             viewer_.close();
-            screen_ = LockScreen::terminal;
+            session_screen = LockScreen::terminal;
         }
-        if (screen_ == LockScreen::editor) editor_.detach_storage();
+        if (session_screen == LockScreen::editor) editor_.detach_storage();
     }
-    if (screen_ == LockScreen::files) files_.open();
+    if (session_screen == LockScreen::files) {
+        if (locked) {
+            files_.close();
+            refresh_files_after_unlock_ = true;
+        } else files_.open();
+    }
 }
 
 bool LockFlow::type(char16_t character) noexcept {
@@ -399,7 +410,7 @@ void LockFlow::power_off() noexcept {
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key)
         apply_settings(settings_at_entry_);
     reset_key_change();
-    resume_after_unlock_ = false;
+    resume_after_unlock_ = refresh_files_after_unlock_ = false;
     last_terminal_dir_ = {'/'};
     last_test_key_.fill(0);
     test_key_count_ = 0;
@@ -621,6 +632,10 @@ bool LockFlow::press(LockKey key) noexcept {
                     // Resume work in progress instead of applying the landing preference.
                     screen_ = unlock_return_;
                     app_lifecycle_.resume();
+                    if (refresh_files_after_unlock_) {
+                        refresh_files_after_unlock_ = false;
+                        files_.open();
+                    }
                 } else {
                     selection_ = 0;
                     if (settings_fault_ != RecoveryFault::none) {

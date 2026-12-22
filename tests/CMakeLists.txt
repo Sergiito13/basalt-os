@@ -209,3 +209,10 @@ endif()
 add_executable(basalt_app_lifecycle_test app_lifecycle_test.cpp)
 target_link_libraries(basalt_app_lifecycle_test PRIVATE basalt_core)
 add_test(NAME core.app_lifecycle COMMAND basalt_app_lifecycle_test)
+
+# Bounded deterministic mixed-session stress and media-removal regression.
+add_executable(basalt_system_stability_test system_stability_test.cpp)
+target_link_libraries(basalt_system_stability_test PRIVATE basalt_core)
+add_test(NAME core.stability_locked_media COMMAND basalt_system_stability_test locked-media)
+add_test(NAME core.stability_soak COMMAND basalt_system_stability_test soak)
+set_tests_properties(core.stability_locked_media core.stability_soak PROPERTIES TIMEOUT 20)

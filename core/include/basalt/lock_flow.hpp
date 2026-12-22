@@ -214,7 +214,7 @@ class LockFlow {
     bool quick_lock_ = false;
     AutoLock auto_lock_ = AutoLock::never;
     std::uint64_t last_input_ms_ = 0;
-    bool input_clock_started_ = false, resume_after_unlock_ = false;
+    bool input_clock_started_ = false, resume_after_unlock_ = false, refresh_files_after_unlock_ = false;
     LockScreen unlock_return_ = LockScreen::menu;
     int security_selection_ = 0;
     SecurityNotice security_notice_ = SecurityNotice::none;

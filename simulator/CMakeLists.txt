@@ -5,6 +5,11 @@ add_library(basalt_sim_card STATIC src/sim_card.cpp)
 target_include_directories(basalt_sim_card PUBLIC src)
 target_link_libraries(basalt_sim_card PUBLIC basalt_core)
 
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_studio_bridge src/studio_bridge.cpp)
+    target_link_libraries(basalt_studio_bridge PRIVATE basalt_pixel_ui basalt_sim_card)
+endif()
+
 if(WIN32 AND TARGET basalt_pixel_ui)
     add_library(basalt_preview_credentials STATIC src/windows_credential.cpp)
     target_include_directories(basalt_preview_credentials PUBLIC src)

@@ -393,7 +393,7 @@ Head publicado `a61ecd9`, merge `b2f9fe7` a `develop` y CI 7/7.
 
 ## Fase 6: monitor de recursos
 
-`monitor` / `recursos` abre Caldera. El monitor tiene dos páginas en la
+`monitor` / `recursos` abre Caldera. El monitor tiene tres páginas en la
 pantalla de 240×135. Flechas cambia de página y Esc vuelve al prompt;
 en Cardputer se usa Fn+flechas y Fn+tecla Esc. El alias de identidad
 `caldera` no se añade en esta fase.

@@ -9,7 +9,7 @@ namespace basalt {
 
 struct ResourceSample {
     enum class State { unknown, no, yes };
-    std::optional<std::uint64_t> memory_total{}, memory_free{}, heap_min_free{}, stack_min_free{},
+    std::optional<std::uint64_t> memory_total{}, memory_free{}, heap_min_free{}, largest_free_block{}, stack_min_free{},
                                  uptime_ms{}, sd_free{};
     std::optional<int> battery_mv{}, battery_percent{}, temperature_tenths{};
     State sd_mounted = State::unknown, charging = State::unknown,
@@ -22,7 +22,10 @@ class ResourceMonitor {
     enum class Source { unknown, windows, cardputer };
     using Probe = void (*)(void *, ResourceSample &) noexcept;
     using Mask = std::uint8_t;
-    static constexpr int rows = 7, pages = 2, value_columns = 23;
+    static constexpr int rows = 7, pages = 3, margin_rows = 4, value_columns = 23;
+    // Conservative diagnostic review thresholds, not allocation guarantees.
+    static constexpr std::uint64_t heap_warn = 32 * 1024, heap_critical = 16 * 1024;
+    static constexpr std::uint64_t stack_warn = 2 * 1024, stack_critical = 1024;
     static constexpr std::uint32_t interval_ms = 2000;
     using Value = std::array<char, value_columns + 1>;
 
@@ -37,10 +40,14 @@ class ResourceMonitor {
     int page() const noexcept { return page_; }
     const char* title() const noexcept;
     const char* label(int row) const noexcept;
-    const char* value(int row) const noexcept { return lines_[page_][row].data(); }
+    int row_count() const noexcept { return page_ == pages - 1 ? margin_rows : rows; }
+    const char* value(int row) const noexcept {
+        return page_ == pages - 1 ? margins_[row].data() : lines_[page_][row].data();
+    }
 
   private:
-    std::array<std::array<Value, rows>, pages> lines_{};
+    std::array<std::array<Value, rows>, pages - 1> lines_{};
+    std::array<Value, margin_rows> margins_{};
     std::uint32_t last_ = 0;
     int page_ = 0;
     Source source_ = Source::unknown;

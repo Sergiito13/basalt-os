@@ -79,6 +79,7 @@ std::uint64_t digest(Screen screen) {
 
 int main() {
     // Captured from the pre-refactor renderer at develop 771d8ee, before extraction.
+    // Monitor alone is updated for the deliberate 1/3 page indicator.
     constexpr std::uint64_t expected[] = {
         0x13a3b032550e9ed5ull,
         0xc0302f64f7ce3765ull,
@@ -95,7 +96,7 @@ int main() {
         0xd878d5dff3d03fcbull,
         0x9aa1f8f06147283full,
         0xcde2d0b27784c92bull,
-        0x89654d87a87ebd05ull,
+        0xeb4dc4e50643994dull,
         0xbb84bd030d686835ull,
         0x59107f12bf32979dull,
         0xa8309f65fd3328edull,

@@ -93,6 +93,7 @@ void session(Access &gate) {
                 heap_caps_get_info(&info, caps);
                 out.memory_total = total;
                 out.memory_free = info.total_free_bytes;
+                out.largest_free_block = info.largest_free_block;
                 out.heap_min_free = info.minimum_free_bytes;
             }
             // IDF returns historical minimum free stack in bytes for this task.

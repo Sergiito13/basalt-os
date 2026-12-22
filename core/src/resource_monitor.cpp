@@ -43,6 +43,15 @@ void uptime(Value &line, Number ms) noexcept {
 void state(Value &line, State item, const char* on, const char* off) noexcept {
     put(line, item == State::unknown ? "No disponible" : item == State::yes ? on : off);
 }
+// Reject missing or internally inconsistent readings. Zero is a valid critical margin.
+Number valid_heap(Number value, Number total) noexcept {
+    if (!value || !total || !*total || *value > *total) return {};
+    return value;
+}
+void margin(Value &line, Number value, std::uint64_t warn, std::uint64_t critical) noexcept {
+    if (!value) return put(line, "No disponible");
+    put(line, *value <= critical ? "Critico" : *value <= warn ? "Bajo" : "Sin aviso");
+}
 } // namespace
 
 void ResourceMonitor::open(Source source) noexcept {
@@ -51,6 +60,10 @@ void ResourceMonitor::open(Source source) noexcept {
     sampled_ = false;
     active_ = true;
     for (auto &page : lines_) for (auto &line : page) {
+        line = {};
+        put(line, "No disponible");
+    }
+    for (auto &line : margins_) {
         line = {};
         put(line, "No disponible");
     }
@@ -72,8 +85,9 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     const auto set = [&](int page, int row, auto format) {
         Value text{};
         format(text);
-        if (lines_[page][row] != text) {
-            lines_[page][row] = text;
+        auto &target = page == pages - 1 ? margins_[row] : lines_[page][row];
+        if (target != text) {
+            target = text;
             if (page == page_) dirty |= static_cast<Mask>(1u << row);
         }
     };
@@ -105,6 +119,17 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     });
     set(1, 5, [&](auto &line) { state(line, s.display, "Activa", "Inactiva"); });
     set(1, 6, [&](auto &line) { state(line, s.keyboard, "Activo", "Inactivo"); });
+    // Host RAM is not the ADV allocator. Do not apply device thresholds to it.
+    const auto free = source_ == Source::cardputer ? valid_heap(s.memory_free, s.memory_total) : Number{};
+    const auto largest = free && s.largest_free_block && *s.largest_free_block <= *free
+        ? s.largest_free_block : Number{};
+    const auto minimum = source_ == Source::cardputer ? valid_heap(s.heap_min_free, s.memory_total) : Number{};
+    const auto stack = source_ == Source::cardputer ? s.stack_min_free : Number{};
+    set(2, 0, [&](auto &line) { bytes(line, largest); });
+    // A warning on available contiguous memory is not a prediction of every allocation.
+    set(2, 1, [&](auto &line) { margin(line, largest, heap_warn, heap_critical); });
+    set(2, 2, [&](auto &line) { margin(line, minimum, heap_warn, heap_critical); });
+    set(2, 3, [&](auto &line) { margin(line, stack, stack_warn, stack_critical); });
     return dirty;
 }
 
@@ -121,6 +146,8 @@ const char* ResourceMonitor::label(int row) const noexcept {
         "Pila min libre", "Actividad", "Version", "microSD"};
     static constexpr const char* second[] = {"SD libre", "Bateria", "Carga", "Bateria %",
         "Temp. interna", "Pantalla", "Teclado"};
+    static constexpr const char* health[] = {"Bloque max.", "Margen bloque", "Heap min margen", "Pila min margen"};
+    if (page_ == pages - 1) return health[row];
     if (page_ == 0) {
         if (source_ == Source::windows) {
             switch (row) {

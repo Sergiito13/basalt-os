@@ -3,6 +3,12 @@ name: Basalt Shell CI
 on:
   pull_request:
     branches: [develop]
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -50,3 +56,72 @@ jobs:
           cmake -S . -B build/no-ui -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DBASALT_BUILD_PIXEL_UI=OFF -DBASALT_REVIEW_WARNINGS=ON
           cmake --build build/no-ui --parallel 2 --target basalt_shell_commands_test basalt_local_documents_test
           ctest --test-dir build/no-ui --output-on-failure --no-tests=error -R '^(build[.]source_manifest|shell[.](catalogue|local_documents))$'
+
+  instrumented-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Configure and build GCC 13 host quality profile
+        run: |
+          g++-13 --version
+          gcov-13 --version
+          python3 -m venv "$RUNNER_TEMP/basalt-gcovr"
+          "$RUNNER_TEMP/basalt-gcovr/bin/pip" install gcovr==8.6
+          echo "$RUNNER_TEMP/basalt-gcovr/bin" >> "$GITHUB_PATH"
+          cmake --preset desktop-instrumented -DCMAKE_CXX_COMPILER=g++-13
+          cmake --build --preset desktop-instrumented
+      - name: Establish or reuse the reviewed coverage baseline
+        run: |
+          mkdir -p build/qa-reports
+          if [[ -f tools/coverage-baseline.json ]]; then
+            cp tools/coverage-baseline.json build/qa-reports/baseline.json
+          else
+            # One-time bootstrap: collect real counters with the same compiler,
+            # test scope and flags from the pre-QA merge. No invented percentages.
+            base="$RUNNER_TEMP/basalt-baseline"
+            git worktree add --detach "$base" 0f94a484ed1e5ba114d2c782c7bac82782281685
+            cmake -S "$base" -B "$base/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_CXX_COMPILER=g++-13 -DBUILD_TESTING=ON -DBASALT_BUILD_PIXEL_UI=ON \
+              "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer --coverage"
+            cmake --build "$base/build" --parallel 2
+            python3 -B tools/measure-coverage.py "$base/build" --suite \
+              --gcov gcov-13 > build/qa-reports/baseline.json
+          fi
+      - name: Full host suite with ASan, UBSan and coverage regression guard
+        run: |
+          python3 -B tools/test-coverage.py
+          python3 -B tools/measure-coverage.py build/desktop-instrumented --suite \
+            --gcov gcov-13 \
+            --baseline build/qa-reports/baseline.json > build/qa-reports/coverage.json
+          python3 -B tools/coverage-summary.py build/qa-reports/baseline.json build/qa-reports/coverage.json
+      - name: High-signal clang-tidy diagnostics (review)
+        run: |
+          set -o pipefail
+          find core/src ui/src -name '*.cpp' -print0 | sort -z | xargs -0 -n1 -P2 \
+            clang-tidy-18 -p build/desktop-instrumented \
+            --checks=-*,clang-analyzer-core.*,clang-analyzer-cplusplus.*,bugprone-sizeof-expression,bugprone-suspicious-memset-usage,bugprone-use-after-move \
+            --header-filter='(^|/)(core|ui)/' 2>&1 | tee build/qa-reports/clang-tidy.txt
+      - name: Format diagnostics on changed C++ lines (review)
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$PUSH_BASE}"
+          python3 -B tools/check-changed-format.py "$base" --formatter clang-format-18 \
+            > build/qa-reports/format.diff
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: host-quality-${{ github.run_attempt }}
+          path: build/qa-reports/
+          if-no-files-found: warn
+          retention-days: 14

@@ -42,7 +42,7 @@ struct Refresh {
 };
 
 bool open_display();
-void close_display();
+bool close_display();
 bool paint(const UiState &, int brightness = 100, Redraw redraw = Redraw::full);
 
 constexpr unsigned duty(int percent) {

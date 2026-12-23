@@ -50,17 +50,18 @@ bool done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *cont
 } // namespace
 
 // Called only by app_main. Deleting the IO drains any pending DMA before reuse.
-void close_display() {
+bool close_display() {
     if (pwm) ledc_stop(mode, channel, 0);
     pwm = false;
     gpio_set_level(GPIO_NUM_38, 0);
-    if (panel && esp_lcd_panel_del(panel) != ESP_OK) return;
+    if (panel && esp_lcd_panel_del(panel) != ESP_OK) return false;
     panel = nullptr;
-    if (io && esp_lcd_panel_io_del(io) != ESP_OK) return;
+    if (io && esp_lcd_panel_io_del(io) != ESP_OK) return false;
     io = nullptr;
-    if (owns_bus && spi_bus_free(SPI3_HOST) != ESP_OK) return;
+    if (owns_bus && spi_bus_free(SPI3_HOST) != ESP_OK) return false;
     owns_bus = false;
     ulTaskNotifyTake(pdTRUE, 0);
+    return true;
 }
 
 bool open_display() {

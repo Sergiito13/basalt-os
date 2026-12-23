@@ -70,6 +70,8 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
         }
     } cleanup{gate};
     const bool keyboard_ready = controller.start();
+    diagnostics.keyboard_started(keyboard_ready);
+    diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
         diagnostics.record_memory(read_memory());
         diagnostics.record_flash(read_flash());
@@ -80,11 +82,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
         state.boot = &boot;
         show_boot = false;
         for (; boot.visible <= BootTrace::lines; ++boot.visible) {
-            if (!paint(state, flow.effective_brightness()))
-                return {PeripheralFault::lcd_transfer};
+            const bool painted = paint(state, flow.effective_brightness());
+            diagnostics.display_transferred(painted);
+            if (!painted) return {PeripheralFault::lcd_transfer};
             vTaskDelay(pdMS_TO_TICKS(190) + 1);
-            if (keyboard_ready && !controller.discard_pending())
+            if (keyboard_ready && !controller.discard_pending()) {
+                diagnostics.keyboard_started(false);
                 return {PeripheralFault::keyboard_io};
+            }
         }
     }
     if (!keyboard_ready) {
@@ -129,6 +134,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
         const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
+            diagnostics.keyboard_started(false);
             return fail(result == Poll::lost ? PeripheralFault::keyboard_lost : PeripheralFault::keyboard_io);
         }
         dirty |= result == Poll::changed;
@@ -157,9 +163,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
             state.cursor = refresh.cursor;
             state.lock_hint = gate.hint();
             if (state.lock_hint) state.password_length = gate.length();
-            if (!paint(state, effective, redraw)) {
-                return fail(PeripheralFault::lcd_transfer);
-            }
+            const bool painted = paint(state, effective, redraw);
+            if (redraw != Redraw::none) diagnostics.display_transferred(painted);
+            if (!painted) return fail(PeripheralFault::lcd_transfer);
             if (!first_paint) first_paint = ms;
             light = effective;
             if (redraw != Redraw::none) dirty = false;
@@ -179,8 +185,11 @@ void run() {
     PeripheralRetry retry;
     bool show_boot = true;
     BootDiagnostics diagnostics{};
+    diagnostics.nvs = nvs_ready ? CheckState::ok : CheckState::failed;
     for (;;) {
-        const auto outcome = open_display() ? session(gate, controller, nvs_ready, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const bool display_ready = open_display();
+        diagnostics.display_opened(display_ready);
+        const auto outcome = display_ready ? session(gate, controller, nvs_ready, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
         const auto delay = retry.next(outcome.healthy_ms);

@@ -59,6 +59,15 @@ constexpr CheckState configuration_status(ConfigurationIntegrity value) noexcept
 }
 
 struct BootDiagnostics {
+    CheckState display = CheckState::unknown;
+    CheckState keyboard = CheckState::unknown;
+    CheckState nvs = CheckState::unknown;
+    CheckState access = CheckState::deferred;
+    // A successful LCD init alone is not evidence that a transfer succeeded.
+    void display_opened(bool ok) noexcept { display = ok ? CheckState::deferred : CheckState::failed; }
+    void display_transferred(bool ok) noexcept { display = ok ? CheckState::ok : CheckState::failed; }
+    void keyboard_started(bool ok) noexcept { keyboard = ok ? CheckState::ok : CheckState::failed; }
+
     ConfigurationIntegrity configuration = ConfigurationIntegrity::unknown;
     CheckState flash = CheckState::unknown;
     Bytes flash_reserve{};

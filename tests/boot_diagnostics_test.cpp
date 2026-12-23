@@ -34,4 +34,16 @@ int main() {
     if (report.flash != CheckState::failed || report.flash_reserve) return 13;
     report.record_flash({});
     if (report.flash != CheckState::unknown || report.flash_reserve) return 14;
+    report.display_opened(true);
+    if (report.display != CheckState::deferred) return 15;
+    report.display_transferred(true);
+    if (report.display != CheckState::ok) return 16;
+    report.display_transferred(false);
+    if (report.display != CheckState::failed) return 17;
+    report.display_opened(false);
+    if (report.display != CheckState::failed) return 18;
+    report.keyboard_started(false);
+    if (report.keyboard != CheckState::failed) return 19;
+    report.keyboard_started(true);
+    if (report.keyboard != CheckState::ok) return 20;
 }

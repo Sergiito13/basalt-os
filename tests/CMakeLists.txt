@@ -244,3 +244,12 @@ add_test(NAME device.peripheral_recovery COMMAND basalt_peripheral_recovery_test
 get_target_property(desktop_sources basalt_core SOURCES)
 add_test(NAME build.source_manifest COMMAND "${CMAKE_COMMAND}"
     "-DDESKTOP_SOURCES=${desktop_sources}" -P "${CMAKE_CURRENT_SOURCE_DIR}/source_manifest_test.cmake")
+
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_ui_projection_test ui_projection_test.cpp
+        ../firmware/cardputer-adv/main/runtime_snapshot.cpp)
+    target_include_directories(basalt_ui_projection_test PRIVATE
+        ../firmware/cardputer-adv/main ../simulator/src)
+    target_link_libraries(basalt_ui_projection_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.session_projection COMMAND basalt_ui_projection_test)
+endif()

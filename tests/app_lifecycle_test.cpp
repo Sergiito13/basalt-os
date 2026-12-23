@@ -125,6 +125,7 @@ bool resource_owners() {
     CHECK(flow.press(K::commands) && flow.poll_wifi() && flow.poll_wifi());
     CHECK(flow.screen() == S::recovery && flow.app_lifecycle().state() == AppState::recovering &&
           !inspector.available());
+    CHECK(flow.degraded_mode().has(DegradedCause::wifi));
     CHECK(flow.press(K::quick_lock) && flow.app_lifecycle().state() == AppState::suspended);
     CHECK(unlock(flow) && flow.screen() == S::recovery && flow.app_lifecycle().state() == AppState::recovering);
     CHECK(flow.press(K::enter) && flow.screen() == S::monitor && flow.monitor().active());

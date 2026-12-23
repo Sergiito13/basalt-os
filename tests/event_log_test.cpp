@@ -48,7 +48,7 @@ int main() {
     observed.observe_memory(CheckState::failed, CheckState::unknown, 9000);
     CHECK(observed.size() == 8 && observed.newest(0)->code == EventCode::memory_failed);
     CHECK(observed.newest(1)->code == EventCode::memory_warning);
-    for (unsigned i = 0; i <= static_cast<unsigned>(EventCode::sd_failed); ++i) {
+    for (unsigned i = 0; i <= static_cast<unsigned>(EventCode::recovered_wifi); ++i) {
         const auto d = describe(static_cast<EventCode>(i));
         CHECK(std::string_view(d.text).size() <= 19);
         CHECK(d.level == EventLevel::info || d.level == EventLevel::warning || d.level == EventLevel::error);

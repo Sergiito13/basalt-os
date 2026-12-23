@@ -12,6 +12,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
         return true;
     case LockKey::enter:
         if (selection_ == 1) {
+            if (!system_.degraded.documents_allowed()) return true;
             file_return_ = LockScreen::menu;
             files_.open();
             screen_ = LockScreen::files;

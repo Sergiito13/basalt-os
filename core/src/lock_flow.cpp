@@ -167,6 +167,25 @@ bool LockFlow::poll_viewer() noexcept {
     return true;
 }
 
+bool LockFlow::record_degradation(DegradedChange change, EventCode enter, EventCode recover) noexcept {
+    if (change == DegradedChange::unchanged) return false;
+    if (journal_ && system_.monotonic_ms)
+        journal_->record(change == DegradedChange::entered ? enter : recover, system_.monotonic_ms());
+    return true;
+}
+
+bool LockFlow::observe_media_health(MediaDiagnostic state) noexcept {
+    return record_degradation(system_.degraded.media(state), EventCode::degraded_sd, EventCode::recovered_sd);
+}
+
+bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
+    return record_degradation(system_.degraded.memory(largest), EventCode::degraded_ram, EventCode::recovered_ram);
+}
+
+bool LockFlow::observe_wifi_health(bool failed) noexcept {
+    return record_degradation(system_.degraded.wifi(failed), EventCode::degraded_wifi, EventCode::recovered_wifi);
+}
+
 void LockFlow::storage_changed(bool mounted) noexcept {
     if (screen_ == LockScreen::powered_off) return;
     const bool locked = screen_ == LockScreen::lock;
@@ -296,6 +315,8 @@ void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept
 bool LockFlow::poll_wifi() noexcept {
     if (screen_ != LockScreen::wifi_inspector || !app_lifecycle_.foreground(AppId::network) || !wifi_ ||
         !wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0)) return false;
+    if (wifi_->failed()) observe_wifi_health(true);
+    else if (wifi_->measured()) observe_wifi_health(false);
     // No networks is a valid result. Only a provider failure before the first
     // usable result prevents the app from opening. Later transient errors stay in Wi-Fi.
     if (!wifi_->available() || (wifi_->failed() && !wifi_->measured())) {

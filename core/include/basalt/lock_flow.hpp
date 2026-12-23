@@ -175,6 +175,14 @@ class LockFlow {
     bool adjust_setting(SettingsRow row, int direction) noexcept;
     bool activate_setting(SettingsRow row) noexcept;
 
+    bool press_terminal(LockKey key) noexcept;
+    bool press_files(LockKey key) noexcept;
+    bool press_editor(LockKey key) noexcept;
+    bool press_viewer(LockKey key) noexcept;
+    bool submit_terminal() noexcept;
+    bool cancel_terminal_action() noexcept;
+    bool leave_terminal() noexcept;
+
     void open_terminal() noexcept;
     void open_apps() noexcept;
     bool launch_selected_app() noexcept;

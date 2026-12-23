@@ -1,3 +1,7 @@
+add_executable(basalt_boot_diagnostics_test boot_diagnostics_test.cpp)
+target_link_libraries(basalt_boot_diagnostics_test PRIVATE basalt_core)
+add_test(NAME core.boot_diagnostics COMMAND basalt_boot_diagnostics_test)
+
 add_executable(basalt_network_test network_diagnostics_test.cpp)
 target_link_libraries(basalt_network_test PRIVATE basalt_core)
 add_test(NAME core.network_diagnostics COMMAND basalt_network_test)
@@ -33,6 +37,9 @@ add_test(
         -P "${CMAKE_CURRENT_SOURCE_DIR}/simulator_smoke.cmake"
 )
 if(TARGET basalt_studio_bridge)
+    add_executable(basalt_boot_trace_test boot_trace_test.cpp)
+    target_link_libraries(basalt_boot_trace_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.boot_trace COMMAND basalt_boot_trace_test)
     add_test(NAME simulator.studio_bridge COMMAND ${CMAKE_COMMAND}
         -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_bridge_test.cmake)

@@ -24,6 +24,13 @@ struct KeyboardController {
         return write(reg, value) && read(reg, actual) && actual == value;
     }
 
+    bool discard_pending() {
+        std::uint8_t n{}, ignored{};
+        if (!read(3, n) || n > 10) return false;
+        while (n--) if (!read(4, ignored)) return false;
+        return write(2, 9);
+    }
+
     bool start() {
         if (lease.pending() && !close()) return false;
         i2c_master_bus_config_t config{};
@@ -48,10 +55,7 @@ struct KeyboardController {
         // KP_GPIO1..3, then CFG with key and overflow reporting enabled.
         if (!configure(0x1d, 0x7f) || !configure(0x1e, 0xff) ||
             !configure(0x1f, 0) || !configure(1, 9)) return false;
-        std::uint8_t n{}, ignored{};
-        if (!read(3, n) || n > 10) return false;
-        while (n--) if (!read(4, ignored)) return false;
-        if (!write(2, 9)) return false;
+        if (!discard_pending()) return false;
         lease.enable();
         return true;
     }

@@ -240,6 +240,14 @@ void LockFlow::load_settings(SettingsStore &store) noexcept {
     refresh_battery_saver(true);
 }
 
+ConfigurationIntegrity LockFlow::settings_integrity() const noexcept {
+    if (!settings_store_) return ConfigurationIntegrity::unknown;
+    if (settings_fault_ == RecoveryFault::settings_io) return ConfigurationIntegrity::unreadable;
+    if (settings_fault_ == RecoveryFault::settings_invalid) return ConfigurationIntegrity::invalid;
+    if (!settings_on_disk_known_) return ConfigurationIntegrity::defaults;
+    return settings_need_upgrade_ ? ConfigurationIntegrity::legacy : ConfigurationIntegrity::crc_valid;
+}
+
 SettingsStatus LockFlow::settings_status() const noexcept {
     if (settings_failed_) return SettingsStatus::failed;
     if (!(settings_values() == settings_at_entry_)) return SettingsStatus::dirty;

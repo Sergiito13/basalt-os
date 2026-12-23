@@ -171,12 +171,12 @@ a microSD. Consulta los [controles y límites](docs/shell-v2-roadmap.md#fase-5-e
 
 #### Monitor del sistema
 
-`monitor/recursos` abre tres páginas con memoria, actividad, almacenamiento y
+`monitor/recursos` abre cuatro páginas con memoria, actividad, almacenamiento y
 estado disponible de los periféricos. Flechas cambia de página y Esc
 vuelve a la terminal (con Fn en ADV). Se actualiza solo mientras está
 abierto. El simulador distingue métricas del anfitrión de su microSD demo;
 una métrica sin fuente fiable se muestra como «No disponible».
-[Fuentes y límites](docs/shell-v2-roadmap.md#fase-6-monitor-de-recursos). [Presupuestos de recursos](docs/resource-budgets.md).
+[Fuentes y límites](docs/shell-v2-roadmap.md#fase-6-monitor-de-recursos). [Presupuestos de recursos](docs/resource-budgets.md). La cuarta página muestra el informe de [diagnósticos del sistema](docs/verbose-boot.md), incluida la reserva de la partición de firmware y los resultados observados durante el arranque.
 
 
 #### Identidad canaria y temas

@@ -51,19 +51,26 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
     if (!monitor) return;
-    text(row, 8, 10, monitor->title(), row.highlight);
-    static_assert(ResourceMonitor::pages == 3);
-    static constexpr const char *pages[]{"1/3", "2/3", "3/3"};
+    text(row, 8, 10, monitor->page() == 3 ? "Diagnosticos del sistema" : monitor->title(), row.highlight);
+    static_assert(ResourceMonitor::pages == 4);
+    static constexpr const char *pages[]{"1/4", "2/4", "3/4", "4/4"};
     text(row, 208, 10, pages[monitor->page()], row.theme.muted);
     row.fill(4, 25, 232, 1, row.theme.border);
     for (int i = 0; i < monitor->row_count(); ++i) {
         const int y = monitor_layout::row_top(i);
         text(row, 8, y, monitor->label(i), row.theme.muted);
         const auto *value = monitor->value(i);
-        const auto color = std::strcmp(value, "Critico") == 0 ? row.theme.danger :
-            std::strcmp(value, "Bajo") == 0 ? row.highlight :
+        const auto check = monitor->page() == 3 ? monitor->diagnostic_state(i) : CheckState::unknown;
+        const auto color = check == CheckState::failed || std::strcmp(value, "Critico") == 0 ? row.theme.danger :
+            check == CheckState::warning || std::strcmp(value, "Bajo") == 0 ? row.highlight :
+            check == CheckState::ok ? rgb(98, 215, 132) :
             std::strcmp(value, "No disponible") == 0 ? row.theme.subdued : row.theme.text;
-        text(row, 102, y, value, color);
+        if (monitor->page() == 3 && i == 1 && monitor->diagnostics() && monitor->diagnostics()->flash_known) {
+            char margin[24]{};
+            std::snprintf(margin, sizeof margin, "%s %lu KiB", value,
+                static_cast<unsigned long>(monitor->diagnostics()->flash_kib));
+            text(row, 102, y, margin, color);
+        } else text(row, 102, y, value, color);
     }
     row.fill(4, 117, 232, 1, row.theme.border);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");

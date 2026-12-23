@@ -16,6 +16,7 @@
 #include "keyboard_controller.hpp"
 #include "peripheral_recovery.hpp"
 #include "runtime_snapshot.hpp"
+#include "boot_probe.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -34,7 +35,7 @@ constexpr char tag[] = "Basalt ADV";
 
 using Access = Owner<LocalStore>;
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -68,7 +69,31 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
             sd.unmount();
         }
     } cleanup{gate};
-    if (!controller.start()) {
+    const bool keyboard_ready = controller.start();
+    diagnostics.keyboard_started(keyboard_ready);
+    diagnostics.storage = MediaDiagnostic::deferred;
+    diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
+    if (show_boot) {
+        diagnostics.record_flash(read_flash());
+        diagnostics.record_memory(read_memory());
+        diagnostics.configuration = flow.settings_integrity();
+        // Reveal only states we actually know. No SD mount, radio, or extra write.
+        BootTrace boot{1, false, &diagnostics};
+        UiState state{};
+        state.boot = &boot;
+        show_boot = false;
+        for (; boot.visible <= BootTrace::lines; ++boot.visible) {
+            const bool painted = paint(state, flow.effective_brightness());
+            diagnostics.display_transferred(painted);
+            if (!painted) return {PeripheralFault::lcd_transfer};
+            vTaskDelay(pdMS_TO_TICKS(190) + 1);
+            if (keyboard_ready && !controller.discard_pending()) {
+                diagnostics.keyboard_started(false);
+                return {PeripheralFault::keyboard_io};
+            }
+        }
+    }
+    if (!keyboard_ready) {
         if (paint(snapshot(flow, false, "Teclado no disponible")))
             vTaskDelay(pdMS_TO_TICKS(2000));
         return {PeripheralFault::keyboard_init};
@@ -86,24 +111,13 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
         return PeripheralOutcome{fault, first_paint ? now_ms - *first_paint : 0};
     };
     MediaPoll media;
-    struct ProbeContext { const SdCard &sd; const MediaPoll &media; } context{sd, media};
+    struct ProbeContext { const SdCard &sd; const MediaPoll &media; const BootDiagnostics &diagnostics; }
+        context{sd, media, diagnostics};
     flow.set_monitor_probe(ResourceMonitor::Source::cardputer,
         [](void *data, ResourceSample &out) noexcept {
             const auto &c = *static_cast<const ProbeContext *>(data);
-            constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-            const auto total = heap_caps_get_total_size(caps);
-            if (total) {
-                multi_heap_info_t info{};
-                heap_caps_get_info(&info, caps);
-                out.memory_total = total;
-                out.memory_free = info.total_free_bytes;
-                out.largest_free_block = info.largest_free_block;
-                out.heap_min_free = info.minimum_free_bytes;
-            }
-            // IDF returns historical minimum free stack in bytes for this task.
-            #if INCLUDE_uxTaskGetStackHighWaterMark
-            out.stack_min_free = uxTaskGetStackHighWaterMark(nullptr);
-            #endif
+            sample_memory(out);
+            out.diagnostics = c.diagnostics.summary();
             using State = ResourceSample::State;
             out.sd_mounted = c.sd.mounted() ? State::yes : State::no;
             Card::Space space{};
@@ -123,6 +137,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
         const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
+            diagnostics.keyboard_started(false);
             return fail(result == Poll::lost ? PeripheralFault::keyboard_lost : PeripheralFault::keyboard_io);
         }
         dirty |= result == Poll::changed;
@@ -132,6 +147,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
             flow.storage_changed(sd.mounted());
             dirty = true;
         }
+        diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();
@@ -151,9 +167,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
             state.cursor = refresh.cursor;
             state.lock_hint = gate.hint();
             if (state.lock_hint) state.password_length = gate.length();
-            if (!paint(state, effective, redraw)) {
-                return fail(PeripheralFault::lcd_transfer);
-            }
+            const bool painted = paint(state, effective, redraw);
+            if (redraw != Redraw::none) diagnostics.display_transferred(painted);
+            if (!painted) return fail(PeripheralFault::lcd_transfer);
             if (!first_paint) first_paint = ms;
             light = effective;
             if (redraw != Redraw::none) dirty = false;
@@ -166,12 +182,18 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
 void run() {
     LocalStore store;
     Access gate(store);
-    if (nvs_flash_init() == ESP_OK) gate.start();
+    const bool nvs_ready = nvs_flash_init() == ESP_OK;
+    if (nvs_ready) gate.start();
     else ESP_LOGW(tag, "Access storage unavailable; locked (no erase)");
     KeyboardController controller;
     PeripheralRetry retry;
+    bool show_boot = true;
+    BootDiagnostics diagnostics{};
+    diagnostics.nvs = nvs_ready ? CheckState::ok : CheckState::failed;
     for (;;) {
-        const auto outcome = open_display() ? session(gate, controller) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const bool display_ready = open_display();
+        diagnostics.display_opened(display_ready);
+        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
         const auto delay = retry.next(outcome.healthy_ms);

@@ -29,14 +29,14 @@ static int battery_mv() noexcept { ++battery_reads; return 0; }
 static const char *version() noexcept { ++version_reads; return "test-firmware"; }
 
 struct Media {
-    bool mounted_now = false, fault = false;
+    bool mounted_now = false, fault = false, mount_fails = false, invalid_space = false;
     unsigned reads = 0, mounts = 0, unmounts = 0;
     bool mounted() const { return mounted_now; }
-    void mount() { mounted_now = true; ++mounts; }
+    void mount() { mounted_now = !mount_fails; ++mounts; }
     void unmount() { mounted_now = false; ++unmounts; }
     Card::Error space(Card::Space &out) {
         ++reads;
-        out = {8192, 4096};
+        out = {8192, invalid_space ? 8193u : 4096u};
         return fault ? Card::Error::io : Card::Error::none;
     }
 };
@@ -88,9 +88,11 @@ int main() {
     probe.sample.sd_mounted = State::no;
     CHECK(flow.poll_monitor(t0 + 4000) == ((1 << 0) | (1 << 1) | (1 << 4)));
     CHECK(val(0) == "No disponible" && val(1) == "3920 mV" && val(3) == "No disponible" && val(4) == "-2.5 C");
-    CHECK(key(LockKey::down) && m.page() == 2 && m.row_count() == 4 && !key(LockKey::down));
+    CHECK(key(LockKey::down) && m.page() == 2 && m.row_count() == 4);
     CHECK(val(0) == "No disponible" && val(1) == "No disponible" && val(2) == "Sin aviso" && val(3) == "Critico");
-    CHECK(key(LockKey::up) && key(LockKey::up) && val(4) == "1 d 00:00:01" && val(6) == "No montada");
+    CHECK(key(LockKey::down) && m.page() == 3 && m.row_count() == 7 && !key(LockKey::down));
+    CHECK(val(0) == "No disponible" && val(1) == "No disponible");
+    CHECK(key(LockKey::up) && key(LockKey::up) && key(LockKey::up) && val(4) == "1 d 00:00:01" && val(6) == "No montada");
     probe.sample.memory_total = std::numeric_limits<std::uint64_t>::max();
     probe.sample.memory_free.reset();
     uptime_ms = std::numeric_limits<std::uint64_t>::max();
@@ -174,8 +176,30 @@ int main() {
     sample.stack_min_free.reset();
     CHECK(health.update(6000, sample) == 15);
     for (int row = 0; row < health.row_count(); ++row) CHECK(h(row) == "No disponible");
+    CHECK(health.select(true) && health.page() == 3 && !health.select(true));
+    BootDiagnostics boot;
+    boot.memory = CheckState::warning;
+    boot.record_flash({1048576u, 991232u});
+    boot.configuration = ConfigurationIntegrity::crc_valid;
+    boot.display = boot.keyboard = boot.nvs = CheckState::ok;
+    boot.storage = MediaDiagnostic::ready;
+    sample.diagnostics = boot.summary();
+    CHECK(health.update(8000, sample) == 127 && health.diagnostic_state(0) == CheckState::warning);
+    CHECK(h(1) == "OK" && health.diagnostics()->flash_kib == 56 && health.diagnostics()->flash_known);
+    CHECK(h(2) == "CRC32 valido" && h(5) == "Metadatos OK");
+    CHECK(!health.update(10000, sample));
+    boot.storage = MediaDiagnostic::metadata_fault;
+    sample.diagnostics = boot.summary();
+    CHECK(health.update(12000, sample) == 127 && h(5) == "Lectura fallida");
+    for (int y = 0; y < screen_height; ++y) {
+        guarded.fill(0x5a5a);
+        render_row(health_pixels, y, guarded.data() + 1);
+        CHECK(guarded.front() == 0x5a5a && guarded.back() == 0x5a5a);
+    }
+    sample.diagnostics.reset();
+    CHECK(health.update(14000, sample) == 127 && h(1) == "No disponible");
     health.close();
-    CHECK(!health.update(8000, sample));
+    CHECK(!health.update(16000, sample));
     health.open(ResourceMonitor::Source::cardputer);
     CHECK(health.select(true) && health.select(true));
     for (int row = 0; row < health.row_count(); ++row) CHECK(h(row) == "No disponible");
@@ -183,11 +207,20 @@ int main() {
     MediaPoll cache;
     Card::Space info{};
     CHECK(!cache.update(media, false, 1) && !cache.snapshot(info) && !media.reads);
+    CHECK(cache.diagnostic() == MediaDiagnostic::deferred);
     CHECK(cache.update(media, true, 11) && media.mounts == 1 && !cache.snapshot(info) && !media.reads);
+    CHECK(cache.diagnostic() == MediaDiagnostic::metadata_pending);
     CHECK(!cache.update(media, true, 5011) && cache.snapshot(info) && info.free == 4096 && media.reads == 1);
+    CHECK(cache.diagnostic() == MediaDiagnostic::ready);
     CHECK(cache.snapshot(info) && cache.snapshot(info) && media.reads == 1);
     media.fault = true;
     CHECK(cache.update(media, true, 10011) && !cache.snapshot(info) && media.unmounts == 1 && media.reads == 2);
-    CHECK(!cache.update(media, false, 20011) && media.reads == 2);
+    CHECK(cache.diagnostic() == MediaDiagnostic::metadata_fault);
+    CHECK(!cache.update(media, false, 20011) && media.reads == 2 && cache.diagnostic() == MediaDiagnostic::deferred);
+    media.mount_fails = true;
+    CHECK(!cache.update(media, true, 20012) && cache.diagnostic() == MediaDiagnostic::mount_unavailable);
+    media.mount_fails = false; media.invalid_space = true; media.fault = false;
+    CHECK(cache.update(media, true, 25012) && cache.diagnostic() == MediaDiagnostic::metadata_pending);
+    CHECK(cache.update(media, true, 30012) && cache.diagnostic() == MediaDiagnostic::metadata_fault && !cache.snapshot(info));
     std::printf("Monitor=%zu LockFlow=%zu\n", sizeof(ResourceMonitor), sizeof(LockFlow));
 }

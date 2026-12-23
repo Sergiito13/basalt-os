@@ -1,5 +1,6 @@
 #pragma once
 #include "basalt/card.hpp"
+#include "basalt/boot_diagnostics.hpp"
 
 namespace basalt::device {
 // Single caller, between keyboard batches. Unsigned subtraction tolerates wrap.
@@ -7,7 +8,9 @@ class MediaPoll {
     std::uint32_t last = 0;
     bool active = false, have_space = false, fault_handled = false;
     Card::Space cached{};
+    MediaDiagnostic diagnostic_ = MediaDiagnostic::deferred;
   public:
+    MediaDiagnostic diagnostic() const noexcept { return diagnostic_; }
     bool snapshot(Card::Space &out) const noexcept {
         if (!have_space) return false;
         out = cached;
@@ -20,6 +23,7 @@ class MediaPoll {
             active = false;
             fault_handled = false;
             have_space = false;
+            diagnostic_ = MediaDiagnostic::deferred;
             if (before) sd.unmount();
         } else if (!active || now_ms - last >= 5000 || (fault && before && !fault_handled)) {
             active = true;
@@ -27,12 +31,15 @@ class MediaPoll {
             last = now_ms;
             if (before) {
                 Card::Space space{};
-                have_space = !fault && sd.space(space) == Card::Error::none;
+                have_space = !fault && sd.space(space) == Card::Error::none &&
+                    space.total > 0 && space.free <= space.total;
+                diagnostic_ = have_space ? MediaDiagnostic::ready : MediaDiagnostic::metadata_fault;
                 if (have_space) cached = space;
                 else sd.unmount();
             } else {
                 have_space = false;
                 sd.mount();
+                diagnostic_ = sd.mounted() ? MediaDiagnostic::metadata_pending : MediaDiagnostic::mount_unavailable;
             }
         }
         return before != sd.mounted();

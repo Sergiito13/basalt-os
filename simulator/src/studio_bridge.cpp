@@ -24,7 +24,7 @@ std::uint64_t monotonic() noexcept {
 // Public, synthetic demo identity only. No credentials or host stores are loaded.
 bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"studio"; }
 
-bool frame(const LockFlow &flow) noexcept {
+bool frame(const LockFlow &flow, const BootTrace *boot = nullptr) noexcept {
     static std::array<unsigned char, frame_bytes> data{};
     data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = '1';
     data[4] = screen_width & 255; data[5] = screen_width >> 8;
@@ -32,6 +32,7 @@ bool frame(const LockFlow &flow) noexcept {
     std::array<std::uint16_t, screen_width> row{};
     auto state = preview::ui_state(flow);
     state.physical_keyboard = true;
+    state.boot = boot;
     state.cursor = (monotonic() / 500) % 2 == 0;
     for (int y = 0; y < screen_height; ++y) {
         render_row(state, y, row.data());
@@ -88,10 +89,30 @@ int main() {
     // Start in the simulated menu. If locked by the user, the public demo key is studio.
     for (auto c : std::u16string_view{u"studio"}) flow.type(c);
     flow.press(LockKey::enter);
-    if (flow.screen() != LockScreen::menu || !frame(flow)) return 1;
+    BootDiagnostics diagnostics{};
+    diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::simulated;
+    diagnostics.configuration = ConfigurationIntegrity::defaults;
+    diagnostics.storage = MediaDiagnostic::simulated;
+    flow.set_monitor_probe(ResourceMonitor::Source::unknown,
+        [](void *context, ResourceSample &out) noexcept {
+            out.diagnostics = static_cast<const BootDiagnostics *>(context)->summary();
+        }, &diagnostics);
+    BootTrace boot{1, true, &diagnostics};
+    if (flow.screen() != LockScreen::menu || !frame(flow, &boot)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
-        if (!input(flow, code)) return 2;
-        if (!frame(flow)) return 1;
+        if (boot.visible <= BootTrace::lines) {
+            // The existing 250 ms Studio tick advances one displayed line.
+            // Valid keys during boot are discarded, not queued into the menu.
+            const bool valid_key = code == 1 || code == 8 || code == 9 ||
+                code == 13 || code == 27 || (code >= 32 && code <= 126) ||
+                (code >= 128 && code <= 134);
+            if (!valid_key) return 2;
+            if (code == 1) ++boot.visible;
+            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr)) return 1;
+        } else {
+            if (!input(flow, code)) return 2;
+            if (!frame(flow)) return 1;
+        }
     }
     return std::ferror(stdin) ? 1 : 0;
 }

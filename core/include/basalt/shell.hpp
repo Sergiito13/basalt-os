@@ -181,6 +181,16 @@ class Shell {
     const char* local_alias(std::string_view word) const noexcept;
     const char* local_value(std::string_view word) const noexcept;
     void execute(std::string_view verb, std::string_view args, std::string_view source) noexcept;
+    void show_free_space(Line &line) noexcept;
+    void show_system_info() noexcept;
+    void show_status() noexcept;
+    void execute_text_window(std::string_view verb, std::string_view args, std::string_view source) noexcept;
+    void execute_search(std::string_view verb, std::string_view args, std::string_view source) noexcept;
+    void execute_file_change(std::string_view verb, std::string_view args) noexcept;
+    void show_command_help(std::string_view name) noexcept;
+    void show_history(std::string_view args) noexcept;
+    void execute_path(std::string_view verb, std::string_view path) noexcept;
+    void list_directory(const Card::Path &resolved, bool long_list) noexcept;
     using Input = std::array<char, capacity + 1>;
     int word_boundary(bool right) const noexcept;
     const Input& history_at(int offset) const noexcept;

@@ -2001,49 +2001,14 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         lines_[2] = {"ESC: cancelar"};
         return;
     }
-    if (verb == "sysinfo" && args.empty()) {
-        lines_[0] = {"        /\\       Basalt OS"};
-        lines_[1] = {"    ___/  \\__    Basalt Shell"};
-        lines_[2] = {"___/  El Teide \\____"};
-        lines_[3] = system_ && system_->simulated ? Line{"Modo: simulador"} : Line{"Modo: Basalt Shell"};
-        lines_[4] = {"Pantalla: 240 x 135"};
-        Card::Space info;
-        if (card_.space(info) == Card::Error::none)
-            std::snprintf(lines_[5].value.data(), columns + 1, "SD libre: %llu B",
-                          static_cast<unsigned long long>(info.free));
-        else lines_[5] = {"SD: no disponible"};
-        return;
-    }
+    if (verb == "sysinfo" && args.empty()) return show_system_info();
     if (verb == "poweroff" && args.empty()) {
         if (system_ && system_->power_control_unavailable)
             return print("Apagado no disponible");
         power_pending_ = true;
         return print("Apagar Basalt OS?\nEscribe si y pulsa Enter\nESC: cancelar");
     }
-    if (verb == "status" && args.empty()) {
-        if (system_ && system_->simulated) {
-            lines_[0] = {"SIMULADOR - datos de ejemplo"};
-            lines_[1] = {"Bateria: 92%"};
-            lines_[2] = {"RAM libre: 128 KiB"};
-        } else {
-            lines_[0] = {"Basalt OS"};
-            lines_[1] = {"Bateria: no disponible"};
-            const int mv = system_ && system_->battery_mv ? system_->battery_mv() : 0;
-            if (mv > 0)
-                std::snprintf(lines_[1].value.data(), columns + 1, "Bateria: %d mV", mv);
-            lines_[2] = {"RAM: no disponible"};
-        }
-        if (system_ && system_->power_control_unavailable)
-            lines_[5] = {"Suspension: no disponible"};
-        Card::Space info;
-        if (card_.space(info) == Card::Error::none)
-            std::snprintf(lines_[3].value.data(), columns + 1, "SD libre: %llu B",
-                          static_cast<unsigned long long>(info.free));
-        else lines_[3] = {"SD: no disponible"};
-        if (system_)
-            std::snprintf(lines_[4].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
-        return;
-    }
+    if (verb == "status" && args.empty()) return show_status();
     if (verb == "brightness" || verb == "tabaiba") {
         if (!system_) {
             output_ = ShellOutput::error;
@@ -2081,152 +2046,203 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
 
     auto text_args = args;
     while (!text_args.empty() && text_args.front() == ' ') text_args.remove_prefix(1);
-    if (verb == "wc" || ((verb == "head" || verb == "tail") && starts_with(text_args, "-"))) {
-        auto rest = args;
-        std::string_view flag, value, path = source;
-        unsigned limit = 0;
-        const bool count_only = verb == "wc";
-        if (!take_argument(rest, flag, true) ||
-            (count_only ? flag != "-l" :
-             (flag != "-n" || !take_argument(rest, value) ||
-              !parse_number(value, ShellSearch::text_line_limit, limit))) ||
-            (source.empty() && !take_argument(rest, path)) || !rest.empty()) {
-            output_ = ShellOutput::error;
-            if (!source.empty()) return print("Usa cat ruta | wc -l");
-            return print(count_only ? "Usa wc -l ruta" : "Usa -n N ruta (N: 0-24)");
-        }
-        const auto tool = count_only ? ShellSearch::TextTool::count_newlines :
-                          verb == "head" ? ShellSearch::TextTool::head : ShellSearch::TextTool::tail;
-        const auto result = search_.begin_text(card_, cwd_, tool, path, limit);
-        if (result != Card::Error::none) return fail(result);
-        return search_page();
-    }
-    if (verb == "note" || verb == "find" || verb == "grep") {
-        auto rest = text_args;
-        std::string_view text, path = source;
-        const bool content = verb == "grep";
-        bool ignore_case = false, numbers = false, valid = true;
-        if (content) {
-            while (!rest.empty() && rest.front() != '"') {
-                auto trial = rest;
-                std::string_view option;
-                if (!take_argument(trial, option, true) || option.empty() || option.front() != '-') break;
-                if (option == "--") { rest = trial; break; }
-                if (option.size() < 2) { valid = false; break; }
-                for (const char ch : option.substr(1)) {
-                    if (ch == 'i' && !ignore_case) ignore_case = true;
-                    else if (ch == 'n' && !numbers) numbers = true;
-                    else { valid = false; break; }
-                }
-                if (!valid) break;
-                rest = trial;
-            }
-        }
-        if (!valid || !take_argument(rest, text, true) ||
-            (source.empty() && (content || (verb == "find" && !rest.empty())) &&
-             !take_argument(rest, path)) ||
-            !rest.empty()) {
-            output_ = ShellOutput::error;
-            if (!source.empty()) return print("Usa cat ruta | grep [-in] texto");
-            return print(verb == "note" ? "Usa note \"texto\"" :
-                         content ? "Usa grep texto archivo" : "Usa find nombre [ruta]");
-        }
-        if (verb == "note") {
-            const auto result = card_.append_note(text);
-            if (result != Card::Error::none) return fail(result);
-            return print("Nota guardada en /sd/notes.txt");
-        }
-        if (path.empty()) path = "/sd";
-        const auto result = search_.begin(card_, cwd_, content, text, path, ignore_case);
-        if (result != Card::Error::none) return fail(result);
-        return search_page();
-    }
+    if (verb == "wc" || ((verb == "head" || verb == "tail") && starts_with(text_args, "-")))
+        return execute_text_window(verb, args, source);
+    if (verb == "note" || verb == "find" || verb == "grep")
+        return execute_search(verb, text_args, source);
     if (verb == "mkdir" || verb == "touch" || verb == "cp" || verb == "mv" ||
-        verb == "rm" || verb == "rmdir" || verb == "edit" || verb == "rename") {
-        auto rest = args;
-        std::string_view first, second;
-        const bool pair = verb == "cp" || verb == "mv" || verb == "rename";
-        if (!take_argument(rest, first) || (pair && !take_argument(rest, second)) || !rest.empty()) {
-            output_ = ShellOutput::error;
-            return print(pair ? "Usa origen y destino, sin flags" : "Usa una ruta, sin flags");
-        }
-        if (verb == "edit") {
-            Card::Path target;
-            const auto result = card_.mutable_file(cwd_, first, target);
-            if (result != Card::Error::none) return fail(result);
-            modal_path_ = target;
-            return;
-        }
-        if (verb == "rm" || verb == "rmdir") {
-            Card::Path target;
-            const auto result = verb == "rmdir" ? card_.empty_directory(cwd_, first, target)
-                                                 : card_.mutable_file(cwd_, first, target);
-            if (result != Card::Error::none) return fail(result);
-            if (verb == "rmdir") {
-                const auto fold = [](char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch; };
-                const auto a = std::string_view(cwd());
-                const auto b = std::string_view(target.data());
-                if (a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
-                      [&](char x, char y) { return fold(x) == fold(y); })) {
-                    output_ = ShellOutput::error;
-                    return print("Sal primero de esa carpeta");
-                }
-            }
-            remove_dir_ = verb == "rmdir";
-            remove_path_ = target;
-            print(target.data());
-            lines_[3] = {"Escribe si y pulsa Enter"};
-            lines_[4] = {"ESC: cancelar borrado"};
-            return;
-        }
-        using Write = Card::Write;
-        const auto operation = verb == "mkdir" ? Write::mkdir : verb == "touch" ? Write::touch
-                             : verb == "cp" ? Write::copy : Write::move;
-        const auto result = card_.write(operation, cwd_, first, second);
-        if (result != Card::Error::none) return fail(result);
-        return print(verb == "mkdir" ? "Directorio creado" : verb == "touch" ? "Archivo creado"
-                   : verb == "cp" ? "Archivo copiado" : "Archivo movido");
+        verb == "rm" || verb == "rmdir" || verb == "edit" || verb == "rename")
+        return execute_file_change(verb, args);
+    if (verb == "help")
+        return show_command_help(text_args);
+    if (verb == "history")
+        return show_history(args);
+    execute_path(verb, text_args);
+}
+
+void Shell::show_free_space(Line &line) noexcept {
+    Card::Space info;
+    if (card_.space(info) == Card::Error::none)
+        std::snprintf(line.value.data(), columns + 1, "SD libre: %llu B",
+                      static_cast<unsigned long long>(info.free));
+    else line = {"SD: no disponible"};
+}
+
+void Shell::show_system_info() noexcept {
+    lines_[0] = {"        /\\       Basalt OS"};
+    lines_[1] = {"    ___/  \\__    Basalt Shell"};
+    lines_[2] = {"___/  El Teide \\____"};
+    lines_[3] = system_ && system_->simulated ? Line{"Modo: simulador"} : Line{"Modo: Basalt Shell"};
+    lines_[4] = {"Pantalla: 240 x 135"};
+    show_free_space(lines_[5]);
+}
+
+void Shell::show_status() noexcept {
+    if (system_ && system_->simulated) {
+        lines_[0] = {"SIMULADOR - datos de ejemplo"};
+        lines_[1] = {"Bateria: 92%"};
+        lines_[2] = {"RAM libre: 128 KiB"};
+    } else {
+        lines_[0] = {"Basalt OS"};
+        lines_[1] = {"Bateria: no disponible"};
+        const int mv = system_ && system_->battery_mv ? system_->battery_mv() : 0;
+        if (mv > 0)
+            std::snprintf(lines_[1].value.data(), columns + 1, "Bateria: %d mV", mv);
+        lines_[2] = {"RAM: no disponible"};
     }
-    if (verb == "help") {
-        auto name = args;
-        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-        const auto *item = lookup(name);
-        if (!item) if (const auto *target = local_alias(name)) {
-            item = lookup(target);
-            std::snprintf(lines_[3].value.data(), columns+1, "Alias local: %.*s", static_cast<int>(name.size()), name.data());
-        }
-        if (item) {
-            item->usage.copy(lines_[0].value.data(), item->usage.size());
-            item->summary.copy(lines_[1].value.data(), item->summary.size());
-            pair_line(lines_[2], *item);
-            return;
-        }
+    if (system_ && system_->power_control_unavailable)
+        lines_[5] = {"Suspension: no disponible"};
+    show_free_space(lines_[3]);
+    if (system_)
+        std::snprintf(lines_[4].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
+}
+
+void Shell::execute_text_window(std::string_view verb, std::string_view args, std::string_view source) noexcept {
+    auto rest = args;
+    std::string_view flag, value, path = source;
+    unsigned limit = 0;
+    const bool count_only = verb == "wc";
+    if (!take_argument(rest, flag, true) ||
+        (count_only ? flag != "-l" :
+         (flag != "-n" || !take_argument(rest, value) ||
+          !parse_number(value, ShellSearch::text_line_limit, limit))) ||
+        (source.empty() && !take_argument(rest, path)) || !rest.empty()) {
         output_ = ShellOutput::error;
-        return print("Sin ayuda para ese comando");
+        if (!source.empty()) return print("Usa cat ruta | wc -l");
+        return print(count_only ? "Usa wc -l ruta" : "Usa -n N ruta (N: 0-24)");
     }
-    if (verb == "history") {
-        if (history_control(args)) return;
-        const int shown = std::min(count_, rows);
-        const int first = count_ > rows ? 1 : 0;
-        if (first) lines_[0] = {"Arriba: ver historial anterior"};
-        for (int i = first; i < shown; ++i) {
-            const auto &item = history_at(shown - i);
-            const auto length = std::strlen(item.data());
-            if (length <= columns) std::copy_n(item.begin(), length, lines_[i].value.begin());
-            else {
-                std::copy_n(item.begin(), columns - 3, lines_[i].value.begin());
-                std::copy_n("...", 3, lines_[i].value.begin() + columns - 3);
+    const auto tool = count_only ? ShellSearch::TextTool::count_newlines :
+                      verb == "head" ? ShellSearch::TextTool::head : ShellSearch::TextTool::tail;
+    const auto result = search_.begin_text(card_, cwd_, tool, path, limit);
+    if (result != Card::Error::none) return fail(result);
+    return search_page();
+}
+
+void Shell::execute_search(std::string_view verb, std::string_view args, std::string_view source) noexcept {
+    auto rest = args;
+    std::string_view text, path = source;
+    const bool content = verb == "grep";
+    bool ignore_case = false, numbers = false, valid = true;
+    if (content) {
+        while (!rest.empty() && rest.front() != '"') {
+            auto trial = rest;
+            std::string_view option;
+            if (!take_argument(trial, option, true) || option.empty() || option.front() != '-') break;
+            if (option == "--") { rest = trial; break; }
+            if (option.size() < 2) { valid = false; break; }
+            for (const char ch : option.substr(1)) {
+                if (ch == 'i' && !ignore_case) ignore_case = true;
+                else if (ch == 'n' && !numbers) numbers = true;
+                else { valid = false; break; }
             }
+            if (!valid) break;
+            rest = trial;
         }
+    }
+    if (!valid || !take_argument(rest, text, true) ||
+        (source.empty() && (content || (verb == "find" && !rest.empty())) &&
+         !take_argument(rest, path)) ||
+        !rest.empty()) {
+        output_ = ShellOutput::error;
+        if (!source.empty()) return print("Usa cat ruta | grep [-in] texto");
+        return print(verb == "note" ? "Usa note \"texto\"" :
+                     content ? "Usa grep texto archivo" : "Usa find nombre [ruta]");
+    }
+    if (verb == "note") {
+        const auto result = card_.append_note(text);
+        if (result != Card::Error::none) return fail(result);
+        return print("Nota guardada en /sd/notes.txt");
+    }
+    if (path.empty()) path = "/sd";
+    const auto result = search_.begin(card_, cwd_, content, text, path, ignore_case);
+    if (result != Card::Error::none) return fail(result);
+    return search_page();
+}
+
+void Shell::execute_file_change(std::string_view verb, std::string_view args) noexcept {
+    auto rest = args;
+    std::string_view first, second;
+    const bool pair = verb == "cp" || verb == "mv" || verb == "rename";
+    if (!take_argument(rest, first) || (pair && !take_argument(rest, second)) || !rest.empty()) {
+        output_ = ShellOutput::error;
+        return print(pair ? "Usa origen y destino, sin flags" : "Usa una ruta, sin flags");
+    }
+    if (verb == "edit") {
+        Card::Path target;
+        const auto result = card_.mutable_file(cwd_, first, target);
+        if (result != Card::Error::none) return fail(result);
+        modal_path_ = target;
         return;
     }
+    if (verb == "rm" || verb == "rmdir") {
+        Card::Path target;
+        const auto result = verb == "rmdir" ? card_.empty_directory(cwd_, first, target)
+                                             : card_.mutable_file(cwd_, first, target);
+        if (result != Card::Error::none) return fail(result);
+        if (verb == "rmdir") {
+            const auto fold = [](char ch) noexcept { return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch; };
+            const auto a = std::string_view(cwd());
+            const auto b = std::string_view(target.data());
+            if (a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
+                  [&](char x, char y) { return fold(x) == fold(y); })) {
+                output_ = ShellOutput::error;
+                return print("Sal primero de esa carpeta");
+            }
+        }
+        remove_dir_ = verb == "rmdir";
+        remove_path_ = target;
+        print(target.data());
+        lines_[3] = {"Escribe si y pulsa Enter"};
+        lines_[4] = {"ESC: cancelar borrado"};
+        return;
+    }
+    using Write = Card::Write;
+    const auto operation = verb == "mkdir" ? Write::mkdir : verb == "touch" ? Write::touch
+                         : verb == "cp" ? Write::copy : Write::move;
+    const auto result = card_.write(operation, cwd_, first, second);
+    if (result != Card::Error::none) return fail(result);
+    return print(verb == "mkdir" ? "Directorio creado" : verb == "touch" ? "Archivo creado"
+               : verb == "cp" ? "Archivo copiado" : "Archivo movido");
+}
+
+void Shell::show_command_help(std::string_view name) noexcept {
+    const auto *item = lookup(name);
+    if (!item) if (const auto *target = local_alias(name)) {
+        item = lookup(target);
+        std::snprintf(lines_[3].value.data(), columns+1, "Alias local: %.*s", static_cast<int>(name.size()), name.data());
+    }
+    if (item) {
+        item->usage.copy(lines_[0].value.data(), item->usage.size());
+        item->summary.copy(lines_[1].value.data(), item->summary.size());
+        pair_line(lines_[2], *item);
+        return;
+    }
+    output_ = ShellOutput::error;
+    return print("Sin ayuda para ese comando");
+}
+
+void Shell::show_history(std::string_view args) noexcept {
+    if (history_control(args)) return;
+    const int shown = std::min(count_, rows);
+    const int first = count_ > rows ? 1 : 0;
+    if (first) lines_[0] = {"Arriba: ver historial anterior"};
+    for (int i = first; i < shown; ++i) {
+        const auto &item = history_at(shown - i);
+        const auto length = std::strlen(item.data());
+        if (length <= columns) std::copy_n(item.begin(), length, lines_[i].value.begin());
+        else {
+            std::copy_n(item.begin(), columns - 3, lines_[i].value.begin());
+            std::copy_n("...", 3, lines_[i].value.begin() + columns - 3);
+        }
+    }
+}
+
+void Shell::execute_path(std::string_view verb, std::string_view path) noexcept {
     const bool reading = verb == "less" || verb == "cat" || verb == "head" || verb == "more" || verb == "tail" || verb == "hex";
     if (verb != "ls" && !reading && verb != "cd") {
         output_ = ShellOutput::unknown;
         return;
     }
-    auto path = args;
-    while (!path.empty() && path.front() == ' ') path.remove_prefix(1);
     const bool long_list = verb == "ls" && (path == "-l" || starts_with(path, "-l "));
     if (long_list) {
         path.remove_prefix(2);
@@ -2246,7 +2262,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     }
     Card::Path resolved;
     Card::Info info;
-    auto error = card_.locate(cwd_, path, resolved, info);
+    const auto error = card_.locate(cwd_, path, resolved, info);
     if (error != Card::Error::none) return fail(error);
     if (reading) {
         if (info.directory) return fail(Card::Error::is_directory);
@@ -2262,7 +2278,10 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     }
     if (!info.directory) return fail(Card::Error::not_directory);
     if (verb == "cd") { cwd_ = resolved; return print(cwd()); }
+    list_directory(resolved, long_list);
+}
 
+void Shell::list_directory(const Card::Path &resolved, bool long_list) noexcept {
     output_ = ShellOutput::listing;
     struct Listing { Shell &shell; bool detailed; int count = 0; } listing{*this, long_list};
     const auto visit = [](void *context, std::string_view name, Card::Info entry) noexcept {
@@ -2286,7 +2305,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         }
         return true;
     };
-    error = card_.list(resolved, visit, &listing);
+    const auto error = card_.list(resolved, visit, &listing);
     if (error != Card::Error::none) return fail(error);
     if (!listing.count) print("Directorio vacio");
 }

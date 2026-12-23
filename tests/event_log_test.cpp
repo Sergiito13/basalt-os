@@ -42,6 +42,12 @@ int main() {
     observed.observe_media(MediaDiagnostic::metadata_fault, MediaDiagnostic::mount_unavailable, 5000);
     CHECK(observed.size() == 6 && observed.newest(0)->code == EventCode::sd_unavailable);
     CHECK(observed.newest(1)->code == EventCode::sd_failed && observed.newest(2)->code == EventCode::sd_ready);
+    observed.observe_memory(CheckState::ok, CheckState::warning, 6000);
+    observed.observe_memory(CheckState::warning, CheckState::warning, 7000);
+    observed.observe_memory(CheckState::warning, CheckState::failed, 8000);
+    observed.observe_memory(CheckState::failed, CheckState::unknown, 9000);
+    CHECK(observed.size() == 8 && observed.newest(0)->code == EventCode::memory_failed);
+    CHECK(observed.newest(1)->code == EventCode::memory_warning);
     for (unsigned i = 0; i <= static_cast<unsigned>(EventCode::sd_failed); ++i) {
         const auto d = describe(static_cast<EventCode>(i));
         CHECK(std::string_view(d.text).size() <= 19);

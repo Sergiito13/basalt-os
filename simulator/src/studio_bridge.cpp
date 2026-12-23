@@ -82,7 +82,10 @@ int main() {
 #endif
     // Isolated RAM-only demo. Never load a native preview's saved data or capabilities.
     preview::SimCard card;
+    EventLog journal(monotonic());
+    journal.record(EventCode::simulated_boot, monotonic());
     LockFlow flow(demo_key, nullptr, Card{card}, true);
+    flow.set_event_log(&journal);
     flow.set_clocks(monotonic, nullptr);
     flow.disable_power_control();
     // Start in the simulated menu. If locked by the user, the public demo key is studio.

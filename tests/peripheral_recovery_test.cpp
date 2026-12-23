@@ -8,6 +8,12 @@ using namespace basalt::device;
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "%d: %s\n", __LINE__, #expr); return 1; } } while (false)
 
 int main() {
+    using basalt::EventCode;
+    CHECK(peripheral_event(PeripheralFault::lcd_init) == EventCode::lcd_init);
+    CHECK(peripheral_event(PeripheralFault::lcd_transfer) == EventCode::lcd_transfer);
+    CHECK(peripheral_event(PeripheralFault::keyboard_init) == EventCode::keyboard_init);
+    CHECK(peripheral_event(PeripheralFault::keyboard_lost) == EventCode::keyboard_lost);
+    CHECK(peripheral_event(PeripheralFault::keyboard_io) == EventCode::keyboard_io);
     PeripheralLease lease;
     unsigned child_calls = 0, bus_calls = 0;
     bool child_ok = false, bus_ok = false;

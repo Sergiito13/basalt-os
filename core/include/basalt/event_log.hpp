@@ -86,6 +86,9 @@ class EventLog {
         observe(configuration_status(d.configuration), EventCode::configuration_warning,
                 EventCode::configuration_failed, now_ms);
     }
+    void observe_memory(CheckState before, CheckState after, std::uint64_t now_ms) noexcept {
+        if (before != after) observe(after, EventCode::memory_warning, EventCode::memory_failed, now_ms);
+    }
     void observe_media(MediaDiagnostic before, MediaDiagnostic after, std::uint64_t now_ms) noexcept {
         if (before == after) return;
         switch (after) {

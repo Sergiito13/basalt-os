@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $tool = Join-Path (Split-Path $PSScriptRoot) 'tools\basalt-ssh-identity.ps1'
 $keygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -14,6 +14,24 @@ function Expect-Failure([scriptblock]$Run,[string]$Message) {
     $caught = $null
     try { $null = & $Run } catch { $caught=$_.Exception.Message }
     Check ($caught -like "*$Message*") $Message
+}
+# Hosted runners can create files with the Administrators group as their
+# default owner. Normalize only this disposable fixture to the running SID;
+# the production ownership and private ACL checks remain unchanged.
+function Set-FixtureOwner([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not $item.FullName.StartsWith($root + [IO.Path]::DirectorySeparatorChar,
+            [StringComparison]::OrdinalIgnoreCase) -or
+        ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected fixture ownership target.'
+    }
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [IO.FileSystemAclExtensions]::GetAccessControl($item,
+        [Security.AccessControl.AccessControlSections]::Owner)
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid) {
+        $acl.SetOwner($sid)
+        [IO.FileSystemAclExtensions]::SetAccessControl($item,$acl)
+    }
 }
 function Test-Key([string]$File, [bool]$Encrypted) {
     $cmd = [Diagnostics.ProcessStartInfo]::new($keygen)
@@ -31,10 +49,15 @@ try {
     $one = 'key-' + ('1' * 32)
     $two = 'key-' + ('2' * 32)
     $clear = 'key-' + ('3' * 32)
+    $null = [IO.Directory]::CreateDirectory($profile)
+    Set-FixtureOwner $profile
     foreach ($slot in $one,$two,$clear) {
         $dir = Join-Path $profile $slot
         $null = [IO.Directory]::CreateDirectory($dir)
-        Test-Key (Join-Path $dir 'id_ed25519') ($slot -ne $clear)
+        Set-FixtureOwner $dir
+        $key = Join-Path $dir 'id_ed25519'
+        Test-Key $key ($slot -ne $clear)
+        Set-FixtureOwner $key
     }
     $null = & $tool ActivateKey -Identity $one -ProfileDirectory $profile
     $public = & $tool ShowPublic -ProfileDirectory $profile

@@ -78,23 +78,10 @@ jobs:
           echo "$RUNNER_TEMP/basalt-gcovr/bin" >> "$GITHUB_PATH"
           cmake --preset desktop-instrumented -DCMAKE_CXX_COMPILER=g++-13
           cmake --build --preset desktop-instrumented
-      - name: Establish or reuse the reviewed coverage baseline
+      - name: Load the reviewed coverage baseline
         run: |
           mkdir -p build/qa-reports
-          if [[ -f tools/coverage-baseline.json ]]; then
-            cp tools/coverage-baseline.json build/qa-reports/baseline.json
-          else
-            # One-time bootstrap: collect real counters with the same compiler,
-            # test scope and flags from the pre-QA merge. No invented percentages.
-            base="$RUNNER_TEMP/basalt-baseline"
-            git worktree add --detach "$base" 0f94a484ed1e5ba114d2c782c7bac82782281685
-            cmake -S "$base" -B "$base/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-              -DCMAKE_CXX_COMPILER=g++-13 -DBUILD_TESTING=ON -DBASALT_BUILD_PIXEL_UI=ON \
-              "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer --coverage"
-            cmake --build "$base/build" --parallel 2
-            python3 -B tools/measure-coverage.py "$base/build" --suite \
-              --gcov gcov-13 > build/qa-reports/baseline.json
-          fi
+          cp tools/coverage-baseline.json build/qa-reports/baseline.json
       - name: Full host suite with ASan, UBSan and coverage regression guard
         run: |
           python3 -B tools/test-coverage.py

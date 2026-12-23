@@ -139,8 +139,14 @@ modificadas; errores de ejecución de herramientas no se ignoran. Los
 avisos históricos no justifican desactivar checks. No se convierte toda
 la familia de shadow, conversiones, inicializadores o switch en error:
 el perfil estricto REF mostró deuda heterogénea, con falsos positivos y
-duplicación por cabeceras, y la revisión ampliada deberá establecer una
-baseline real. Cppcheck no se incorpora antes de demostrar señal adicional
+duplicación por cabeceras, y la revisión ampliada establece una baseline real: en el primer job
+instrumentado del PR #51 se observaron 13 diagnósticos GCC (12 shadow,
+1 unused-parameter), y en cada matriz MSVC 10 diagnósticos principales
+(6 C4456, 1 C4996, 1 C4100, 2 C4244; 22 líneas incluyendo detalles).
+Los dos avisos C4244 proceden de instanciaciones de pruebas; revisar cada
+conversión cuando se modifique su contrato, no ocultar el diagnóstico.
+clang-tidy no emitió hallazgos de las reglas seleccionadas (otros checks
+y cabeceras no propios fueron filtrados). No se declara ausencia de deuda. Cppcheck no se incorpora antes de demostrar señal adicional
 frente a clang-tidy. El formato no reescribe fuentes y permite promover
 `--strict` tras acordar excepciones concretas. No cambiar goldens para
 obtener verde.
@@ -166,12 +172,26 @@ ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
 
 El script exige build fresco sin contadores previos, suite no vacía, fuentes
 únicas y contadores válidos. El descubrimiento del catálogo forma parte
-del procedimiento para ambas revisiones. El baseline inicial se genera en
-CI desde el commit anterior a QA, `0f94a484ed1e5ba114d2c782c7bac82782281685`,
-con los mismos flags, herramientas y selección Linux. El resultado resumido
-debe conservarse en `tools/coverage-baseline.json` después de su revisión,
-para no recompilar la base en futuras ejecuciones. No se inventan umbrales
-absolutos ni se usa el porcentaje gcov anterior como dato equivalente.
+del procedimiento para ambas revisiones. La baseline se obtuvo en el [primer job instrumentado del PR #51](https://github.com/Sergiito13/basalt-os/actions/runs/51337013815)
+desde el commit anterior a QA, `0f94a484ed1e5ba114d2c782c7bac82782281685`,
+con GCC/gcov 13.3.0, gcovr 8.6, ASan/UBSan y la suite Linux completa (108/108).
+Los contadores de referencia y candidato fueron idénticos. Se conserva la
+referencia real en `tools/coverage-baseline.json`; su ausencia falla el job,
+sin recompilar la base en cada PR. Para reproducir la medición inicial,
+prepara un checkout separado de ese commit, configura CMake Debug/Ninja
+con GCC 13, UI y tests y los flags `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer --coverage`;
+compila con dos jobs y ejecuta la versión actual de measure-coverage.py
+sobre ese build fresco. No inventar umbrales absolutos ni equiparar el
+porcentaje gcov anterior a este alcance.
+
+| Módulo host | Líneas cubiertas / total | Funciones | Ramas |
+| --- | ---: | ---: | ---: |
+| core | 5186/5553 | 641/654 | 5707/7581 |
+| UI | 1691/1876 | 101/102 | 1305/1809 |
+| simulador Linux | 314/320 | 39/40 | 293/435 |
+| adaptadores firmware en host | 550/692 | 59/59 | 675/1205 |
+
+Estas cifras no son cobertura completa de firmware ni del preview Windows.
 Respecto al baseline se permite hasta 1 punto porcentual en líneas y 2 en
 funciones y ramas por módulo, y no se permite perder casos CTest existentes.
 Cambiar herramientas o scope exige nueva baseline revisada; no reducirla

@@ -259,3 +259,7 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_text_surfaces_test PRIVATE basalt_pixel_ui)
     add_test(NAME ui.text_surfaces COMMAND basalt_text_surfaces_test)
 endif()
+
+add_executable(basalt_lock_dispatch_test lock_dispatch_test.cpp)
+target_link_libraries(basalt_lock_dispatch_test PRIVATE basalt_core)
+add_test(NAME core.lock_dispatch COMMAND basalt_lock_dispatch_test)

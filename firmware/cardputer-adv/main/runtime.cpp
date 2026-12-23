@@ -71,6 +71,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
     } cleanup{gate};
     const bool keyboard_ready = controller.start();
     diagnostics.keyboard_started(keyboard_ready);
+    diagnostics.storage = MediaDiagnostic::deferred;
     diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
         diagnostics.record_memory(read_memory());
@@ -144,6 +145,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
             flow.storage_changed(sd.mounted());
             dirty = true;
         }
+        diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();

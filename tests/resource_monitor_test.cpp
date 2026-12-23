@@ -29,14 +29,14 @@ static int battery_mv() noexcept { ++battery_reads; return 0; }
 static const char *version() noexcept { ++version_reads; return "test-firmware"; }
 
 struct Media {
-    bool mounted_now = false, fault = false;
+    bool mounted_now = false, fault = false, mount_fails = false, invalid_space = false;
     unsigned reads = 0, mounts = 0, unmounts = 0;
     bool mounted() const { return mounted_now; }
-    void mount() { mounted_now = true; ++mounts; }
+    void mount() { mounted_now = !mount_fails; ++mounts; }
     void unmount() { mounted_now = false; ++unmounts; }
     Card::Error space(Card::Space &out) {
         ++reads;
-        out = {8192, 4096};
+        out = {8192, invalid_space ? 8193u : 4096u};
         return fault ? Card::Error::io : Card::Error::none;
     }
 };
@@ -183,11 +183,20 @@ int main() {
     MediaPoll cache;
     Card::Space info{};
     CHECK(!cache.update(media, false, 1) && !cache.snapshot(info) && !media.reads);
+    CHECK(cache.diagnostic() == MediaDiagnostic::deferred);
     CHECK(cache.update(media, true, 11) && media.mounts == 1 && !cache.snapshot(info) && !media.reads);
+    CHECK(cache.diagnostic() == MediaDiagnostic::metadata_pending);
     CHECK(!cache.update(media, true, 5011) && cache.snapshot(info) && info.free == 4096 && media.reads == 1);
+    CHECK(cache.diagnostic() == MediaDiagnostic::ready);
     CHECK(cache.snapshot(info) && cache.snapshot(info) && media.reads == 1);
     media.fault = true;
     CHECK(cache.update(media, true, 10011) && !cache.snapshot(info) && media.unmounts == 1 && media.reads == 2);
-    CHECK(!cache.update(media, false, 20011) && media.reads == 2);
+    CHECK(cache.diagnostic() == MediaDiagnostic::metadata_fault);
+    CHECK(!cache.update(media, false, 20011) && media.reads == 2 && cache.diagnostic() == MediaDiagnostic::deferred);
+    media.mount_fails = true;
+    CHECK(!cache.update(media, true, 20012) && cache.diagnostic() == MediaDiagnostic::mount_unavailable);
+    media.mount_fails = false; media.invalid_space = true; media.fault = false;
+    CHECK(cache.update(media, true, 25012) && cache.diagnostic() == MediaDiagnostic::metadata_pending);
+    CHECK(cache.update(media, true, 30012) && cache.diagnostic() == MediaDiagnostic::metadata_fault && !cache.snapshot(info));
     std::printf("Monitor=%zu LockFlow=%zu\n", sizeof(ResourceMonitor), sizeof(LockFlow));
 }

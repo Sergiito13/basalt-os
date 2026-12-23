@@ -365,7 +365,7 @@ bool check_lock_battery_icon() {
     std::array<std::uint16_t, screen_width> a{}, b{};
     for (int accent = 0; accent < system_accent_count; ++accent) {
         lock.accent_index = menu.accent_index = accent;
-        for (int percent : {-1, 0, 40, 100}) {
+        for (int percent : {-2, -1, 0, 9, 10, 40, 99, 100, 101}) {
             lock.battery_percent = menu.battery_percent = percent;
             for (bool saving : {false, true}) {
                 lock.battery_saver_active = menu.battery_saver_active = saving;

@@ -21,6 +21,12 @@ The root `CMakeLists.txt` supplies the desktop version. The console prints
 adds the local bridge and, on Windows, the native preview. Each adapter maps
 platform events to shared logic and decorates its own snapshots.
 
+The [source manifest and projection decision](adr/0002-session-projection.md)
+describes the shared core inputs, profile order and model lifetimes.
+`basalt/session_ui.hpp` projects the session into a borrowed `UiState`.
+`simulator/src/preview_state.hpp` and the ADV adapter supply the remaining
+platform behavior. The renderer still consumes the same public row API.
+
 ## Device build
 
 The M5Stack Cardputer ADV uses an ESP32-S3FN8 in its Stamp-S3A module.

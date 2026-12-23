@@ -35,6 +35,26 @@ verifica identidad. El [puente Studio](studio-bridge.md) verifica el protocolo
 local y el preview Win32 tiene sus propios adaptadores. Documenta por separado
 cualquier inspección visual manual y las plataformas que no se ejecutaron.
 
+## Manifiestos y proyecciones
+
+- `build.source_manifest` funciona con y sin UI. Para la variante mínima
+  configura otro directorio con `-DBASALT_BUILD_PIXEL_UI=OFF` y conserva
+  `-DBUILD_TESTING=ON`. Este control comprueba el registro de fuentes de
+  ADV en host. Sigue siendo obligatorio comprobar los tres enlaces IDF.
+- `ui.session_projection` recorre las 21 pantallas mediante teclado y APIs
+  públicas de sesión. Contrasta los dos adaptadores con los modelos vivos,
+  incluyendo reintento de acceso, ahorro de batería, encabezado, brillo,
+  tarjeta presente y ausente, recuperación sin reloj y datos de demostración.
+  Mantener las [diferencias intencionadas](adr/0002-session-projection.md).
+  Para el perfil ASan/UBSan de [calidad](quality-gates.md), añade el destino
+  `basalt_ui_projection_test` y el filtro `ui[.]session_projection` al comando
+  de CTest junto a los demás casos.
+- `ui.render_equivalence` protege los píxeles del renderizador. Si cambia
+  una proyección, comparar también los frames de las mismas secuencias en
+  ambas revisiones, por adaptador. Para cada muestra recorrer las 135 filas
+  con `render_row` y comparar los 240 valores RGB565 de cada una. Evitar
+  comparar directamente bytes de estructuras con punteros y padding.
+
 ## Firmware
 
 Mantén las tres variantes de [CI](../.github/workflows/cardputer-adv.yml).

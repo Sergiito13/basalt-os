@@ -14,7 +14,8 @@ Keep the platform adapters independent. Public headers must not expose private
 implementation headers. Production does not depend on tests. Providers must
 outlive their consumers, and borrowed UI state is valid only while its owners
 are alive. See [ADR 0001](adr/0001-portable-core.md), the
-[quality gates](quality-gates.md) and [REF baseline](architecture/refactoring-baseline.md).
+[quality gates](quality-gates.md), [REF baseline](architecture/refactoring-baseline.md)
+and [measured results](architecture/refactoring-results.md).
 
 The [session projection](adr/0002-session-projection.md) borrows models
 from `LockFlow`. Session expiry and quick lock precede the screen handlers

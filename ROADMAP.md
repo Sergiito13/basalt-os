@@ -1,5 +1,18 @@
 # Basalt OS roadmap
 
+## Current engineering status
+
+The desktop project uses a native Windows preview and the local BSF1 bridge.
+The [REF review](docs/architecture/refactoring-results.md) records the shared
+core and renderer changes, host results and remaining checks. Next steps are
+independent review, Windows and Linux CI, all three ESP-IDF builds and the
+ADV bench checklist.
+
+## Original milestones
+
+The status column reflects the original plan. See the [current scope](README.md)
+for implemented capabilities.
+
 The original phase plan below tracks desktop milestones separately from the
 [Cardputer ADV inventory and bench checklist](docs/cardputer-adv.md). HW-007
 has offline interface simulation only. HW-008 adds opt-in voltage reporting.

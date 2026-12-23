@@ -50,6 +50,8 @@ ctest --preset desktop-debug
 ```
 
 See the [architecture](docs/architecture.md) and [roadmap](ROADMAP.md).
+The [REF results](docs/architecture/refactoring-results.md) compare host
+measurements and identify the firmware and board checks still pending.
 
 ## Basalt Shell v0.1.0
 

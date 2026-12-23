@@ -4,8 +4,8 @@
 
 - En una PR a develop, [CI de host](../.github/workflows/basalt-shell-ci.yml)
   compila y ejecuta CTest en Windows/Linux Debug y Release sin aceptar una
-  suite vacía. CMake coteja el catálogo y sus pruebas, y valida el tamaño de
-  Teide. [CI ADV](../.github/workflows/cardputer-adv.yml) prueba el guardián
+  suite vacía. CTest coteja el catálogo compilado y sus pruebas. CMake
+  valida el tamaño de Teide. [CI ADV](../.github/workflows/cardputer-adv.yml) prueba el guardián
   de flash y exige configuración e imagen válidas y el mínimo de
   [reserva factory](resource-budgets.md) en cada variante.
 - Ubuntu Debug ejecuta además estos tres comandos. Desde la raíz con Git y
@@ -29,6 +29,27 @@ ni el linker. Las cabeceras externas o no resueltas de adaptadores aparecen
 en el informe y requieren revisión. Los tests pueden incluir detalles de
 plataforma. Las [métricas](architecture/refactoring-baseline.md) son
 informativas y no bloquean por tamaño.
+
+## Perfiles de host y casos compilados
+
+En CI de host `-DBASALT_REVIEW_WARNINGS=ON` añade en GNU y Clang con
+interfaz GNU `-Wformat=2 -Wswitch -Werror=return-type` solo a la compilación
+de core y UI. Un camino sin retorno en una función de valor impide el
+build. Formatos y enumeraciones siguen siendo diagnósticos de revisión.
+La opción está desactivada por defecto y no afecta a MSVC ni al proyecto
+de ESP-IDF. Ubuntu Debug configura además sin UI y construye y prueba
+catálogo, documentos y manifiesto. Ver la [matriz de CI](../.github/workflows/basalt-shell-ci.yml).
+
+`basalt_shell_commands_test --list` permite a CTest descubrir las claves ya
+compiladas sin interpretar líneas de C++. `shell.catalogue` compara el
+conjunto de pares de nombres con la paleta sin filtro. Cada caso debe
+aparecer una sola vez. Se comprueba el rechazo de una omisión, una
+traducción incorrecta y un duplicado. Ejecuta CTest después
+de compilar el destino. Para generadores multiconfiguración indica también
+`-C Debug` o `-C Release`. La detección requiere ejecutar un binario del
+host. El contraste de contenido se hace en pruebas, no al configurar.
+`build.source_manifest` contrasta las propiedades reales de core y UI
+con el orden esperado y los tres registros simulados de ADV.
 
 ## Revisión antes de integrar
 
@@ -70,8 +91,28 @@ cmake --build build/sanitized --parallel 2 --target basalt_system_stability_test
 ctest --test-dir build/sanitized --no-tests=error --output-on-failure -R "^(core[.](stability_|settings_)|device[.]runtime_snapshot|ui[.]render_equivalence|simulator[.]studio_bridge)"
 ~~~
 
-- `-fprofile-instr-generate -fcoverage-mapping`, `llvm-profdata merge` y
-  `llvm-cov report` funcionaron con `system_identity_test.cpp` enlazado a
-  `system_identity.cpp`. Para REF-010, separar perfiles por proceso y
-  ejecutable, combinar objetos sin doble conteo y filtrar tests, SDK y
-  generados antes de fijar una referencia de cobertura global.
+## Cobertura comparable de dos muestras
+
+Desde la raíz, con Clang y sus herramientas LLVM de la misma versión,
+Ninja y Python 3.9 o posterior. Utiliza un directorio independiente por
+revisión. Ejecuta la versión de `tools/measure-coverage.py` de REF-010
+también contra el directorio compilado de la referencia si esta no
+contiene el script.
+
+~~~sh
+cmake -S . -B build/coverage -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DBASALT_BUILD_PIXEL_UI=ON "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping"
+cmake --build build/coverage --parallel 2 --target basalt_shell_commands_test basalt_render_equivalence_test
+python3 -B tools/measure-coverage.py build/coverage > build/coverage/report.json
+~~~
+
+El script usa los comandos de CTest de un generador de configuración única.
+Cada ejecución escribe un perfil nuevo. Se descarta el perfil del descubrimiento.
+Se combinan con `llvm-profdata` únicamente perfiles del mismo ejecutable.
+`llvm-cov export` informa por archivo bajo core para `shell.command.*` y bajo
+ui para `ui.render_equivalence`. Solo se cuentan archivos mapeados de esos
+módulos. Quedan fuera pruebas, SDK, generados en build y los otros módulos.
+Si falta instrumentación, una muestra está vacía o hay archivos repetidos,
+la medición falla. Comparar primero las listas `tests` de ambos JSON. Para cada
+métrica dividir la suma de elementos cubiertos por la suma de elementos
+mapeados. Registrar ambos enteros junto al porcentaje. No extrapolar estas
+muestras a toda la suite ni imponer un umbral sin una serie comparable.

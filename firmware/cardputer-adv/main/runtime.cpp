@@ -35,7 +35,25 @@ constexpr char tag[] = "Basalt ADV";
 
 using Access = Owner<LocalStore>;
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics) {
+std::uint64_t boot_ms() noexcept {
+    return static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+}
+
+void record_reset(EventLog &journal) noexcept {
+    const auto now = boot_ms();
+    journal.record(EventCode::boot, now);
+    switch (esp_reset_reason()) {
+    case ESP_RST_SW: journal.record(EventCode::reset_software, now); break;
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: journal.record(EventCode::reset_watchdog, now); break;
+    case ESP_RST_PANIC: journal.record(EventCode::reset_panic, now); break;
+    case ESP_RST_BROWNOUT: journal.record(EventCode::reset_brownout, now); break;
+    default: break; // No inferred reset reason.
+    }
+}
+
+PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -45,6 +63,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
 #endif
     static NvsHistoryStore history;
     auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network, nullptr, &history);
+    flow.set_event_log(&journal);
     static NvsSettingsStore settings;
     flow.load_settings(settings);
     flow.set_change_key(Access::change, &gate);
@@ -55,9 +74,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
 #endif
     flow.disable_power_control();
     // ESP-IDF boot timer is monotonic. No trusted/synchronized wall clock yet.
-    flow.set_clocks([]() noexcept -> std::uint64_t {
-        return static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
-    }, nullptr);
+    flow.set_clocks(boot_ms, nullptr);
     flow.set_firmware_version([]() noexcept { return esp_app_get_description()->version; });
     flow.set_rebooter([]() noexcept { esp_restart(); });
     struct Cleanup {
@@ -75,8 +92,11 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
         diagnostics.record_flash(read_flash());
-        diagnostics.record_memory(read_memory());
+        const auto memory = read_memory();
+        diagnostics.record_memory(memory);
+        flow.observe_memory_margin(memory.largest);
         diagnostics.configuration = flow.settings_integrity();
+        journal.observe_boot(diagnostics, boot_ms());
         // Reveal only states we actually know. No SD mount, radio, or extra write.
         BootTrace boot{1, false, &diagnostics};
         UiState state{};
@@ -105,18 +125,27 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     DisplayIdle idle;
     int light = -1;
     bool dirty = true;
-    std::optional<std::uint64_t> first_paint;
+    std::optional<std::uint64_t> first_paint, last_ram_check;
     const auto fail = [&](PeripheralFault fault) {
         const auto now_ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         return PeripheralOutcome{fault, first_paint ? now_ms - *first_paint : 0};
     };
     MediaPoll media;
-    struct ProbeContext { const SdCard &sd; const MediaPoll &media; const BootDiagnostics &diagnostics; }
-        context{sd, media, diagnostics};
+    struct ProbeContext {
+        const SdCard &sd;
+        const MediaPoll &media;
+        const BootDiagnostics &diagnostics;
+        EventLog &journal;
+        CheckState memory;
+    } context{sd, media, diagnostics, journal, diagnostics.memory};
     flow.set_monitor_probe(ResourceMonitor::Source::cardputer,
         [](void *data, ResourceSample &out) noexcept {
-            const auto &c = *static_cast<const ProbeContext *>(data);
+            auto &c = *static_cast<ProbeContext *>(data);
             sample_memory(out);
+            const auto memory = memory_status({out.memory_total, out.memory_free, out.largest_free_block,
+                                               out.heap_min_free, out.stack_min_free});
+            c.journal.observe_memory(c.memory, memory, boot_ms());
+            c.memory = memory;
             out.diagnostics = c.diagnostics.summary();
             using State = ResourceSample::State;
             out.sd_mounted = c.sd.mounted() ? State::yes : State::no;
@@ -132,8 +161,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
                               flow.screen() != LockScreen::powered_off;
         const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS, sd.io_fault());
         if (media_changed) flow.storage_changed(sd.mounted());
+        dirty |= flow.observe_media_health(media.diagnostic());
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+        if (unlocked && (!last_ram_check || ms - *last_ram_check >= ResourceMonitor::interval_ms)) {
+            last_ram_check = ms;
+            constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+            dirty |= flow.observe_memory_margin(heap_caps_get_largest_free_block(caps));
+        }
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
         const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
@@ -147,6 +182,8 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             flow.storage_changed(sd.mounted());
             dirty = true;
         }
+        dirty |= flow.observe_media_health(media.diagnostic());
+        journal.observe_media(diagnostics.storage, media.diagnostic(), ms);
         diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();
         const bool app_clock_changed = flow.poll_app();
@@ -170,7 +207,10 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             const bool painted = paint(state, effective, redraw);
             if (redraw != Redraw::none) diagnostics.display_transferred(painted);
             if (!painted) return fail(PeripheralFault::lcd_transfer);
-            if (!first_paint) first_paint = ms;
+            if (!first_paint) {
+                first_paint = ms;
+                journal.record(EventCode::session_ready, ms);
+            }
             light = effective;
             if (redraw != Redraw::none) dirty = false;
         }
@@ -180,11 +220,16 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
 } // namespace
 
 void run() {
+    static EventLog journal;
+    record_reset(journal);
     LocalStore store;
     Access gate(store);
     const bool nvs_ready = nvs_flash_init() == ESP_OK;
     if (nvs_ready) gate.start();
-    else ESP_LOGW(tag, "Access storage unavailable; locked (no erase)");
+    else {
+        ESP_LOGW(tag, "Access storage unavailable; locked (no erase)");
+        journal.record(EventCode::nvs_failed, boot_ms());
+    }
     KeyboardController controller;
     PeripheralRetry retry;
     bool show_boot = true;
@@ -193,9 +238,12 @@ void run() {
     for (;;) {
         const bool display_ready = open_display();
         diagnostics.display_opened(display_ready);
-        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics, journal) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
+        const auto now = boot_ms();
+        journal.record(peripheral_event(outcome.fault), now);
+        if (!keyboard_closed || !display_closed) journal.record(EventCode::cleanup_pending, now);
         const auto delay = retry.next(outcome.healthy_ms);
         ESP_LOGW(tag, "%s; retry in %u ms%s", peripheral_fault_name(outcome.fault),
                  static_cast<unsigned>(delay), keyboard_closed && display_closed ? "" : " (cleanup pending)");

@@ -47,16 +47,50 @@ void net_diag_screen(const Row& row, const UiState& state) noexcept {
     }
 }
 
+namespace {
+void event_rows(const Row &row, const EventLog &log) noexcept {
+    const auto top = monitor_layout::row_top(0);
+    if (row.y >= top && row.y < top + 8) {
+        char summary[35]{};
+        std::snprintf(summary, sizeof summary, "RAM %zu/32 | Perdidos %lu", log.size(),
+                      static_cast<unsigned long>(log.overwritten()));
+        text(row, 8, top, summary, row.theme.muted);
+    }
+    if (!log.size()) text(row, 8, monitor_layout::row_top(1), "Sin eventos", row.theme.text);
+    for (int i = 0; i < ResourceMonitor::rows - 1; ++i) {
+        const auto event = log.newest(static_cast<std::size_t>(i));
+        if (!event) break;
+        // Format only rows intersecting the glyphs, not every LCD scanline.
+        const auto y = monitor_layout::row_top(i + 1);
+        if (row.y < y || row.y >= y + 8) continue;
+        char line[35]{};
+        format_event(line, sizeof line, *event);
+        const auto level = describe(event->code).level;
+        text(row, 8, y, line, level == EventLevel::error ? row.theme.danger :
+             level == EventLevel::warning ? row.highlight : row.theme.text);
+    }
+}
+} // namespace
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
     if (!monitor) return;
-    text(row, 8, 10, monitor->page() == 3 ? "Diagnosticos del sistema" : monitor->title(), row.highlight);
+    const auto event_page = monitor->page() == ResourceMonitor::pages;
+    static constexpr const char *degraded_titles[]{"", "Degradado: SD", "Degradado: RAM",
+        "Degradado: SD RAM", "Degradado: RED", "Degradado: SD RED",
+        "Degradado: RAM RED", "Degradado: SD RAM RED"};
+    if (monitor->page() == 0 && state.degraded.active())
+        text(row, 8, 10, degraded_titles[state.degraded.mask()], row.theme.danger);
+    else text(row, 8, 10, event_page ? "Registro de eventos" :
+         monitor->page() == 3 ? "Diagnosticos del sistema" : monitor->title(), row.highlight);
     static_assert(ResourceMonitor::pages == 4);
     static constexpr const char *pages[]{"1/4", "2/4", "3/4", "4/4"};
-    text(row, 208, 10, pages[monitor->page()], row.theme.muted);
+    static constexpr const char *with_events[]{"1/5", "2/5", "3/5", "4/5", "5/5"};
+    text(row, 208, 10, monitor->events() ? with_events[monitor->page()] : pages[monitor->page()], row.theme.muted);
     row.fill(4, 25, 232, 1, row.theme.border);
-    for (int i = 0; i < monitor->row_count(); ++i) {
+    if (event_page && monitor->events()) event_rows(row, *monitor->events());
+    else for (int i = 0; i < monitor->row_count(); ++i) {
         const int y = monitor_layout::row_top(i);
         text(row, 8, y, monitor->label(i), row.theme.muted);
         const auto *value = monitor->value(i);

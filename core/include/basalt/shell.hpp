@@ -4,6 +4,8 @@
 #include "basalt/reading_font.hpp"
 #include "basalt/appearance.hpp"
 #include "basalt/history_store.hpp"
+#include "basalt/event_log.hpp"
+#include "basalt/degraded_mode.hpp"
 #include "basalt/network_diagnostics.hpp"
 #include "basalt/ssh_client.hpp"
 #include "basalt/shell_search.hpp"
@@ -25,6 +27,8 @@ struct SystemControls {
     bool (*temperature_tenths)(int &) noexcept = nullptr;
     ThemeStore *theme_store = nullptr;
     Appearance appearance{};
+    const EventLog *event_log = nullptr;
+    DegradedMode degraded{};
 };
 
 enum class ShellOutput { welcome, mascot, cleared, listing, help, commands, unknown, text, error };
@@ -190,6 +194,7 @@ class Shell {
     void execute_file_change(std::string_view verb, std::string_view args) noexcept;
     void show_command_help(std::string_view name) noexcept;
     void show_history(std::string_view args) noexcept;
+    void show_events(std::string_view args) noexcept;
     void execute_path(std::string_view verb, std::string_view path) noexcept;
     void list_directory(const Card::Path &resolved, bool long_list) noexcept;
     using Input = std::array<char, capacity + 1>;

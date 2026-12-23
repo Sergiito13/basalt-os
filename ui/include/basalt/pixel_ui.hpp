@@ -161,6 +161,7 @@ struct UiState {
     bool battery_saver_active = false;
     BatterySaver battery_saver_pending = BatterySaver::auto20;
     HeaderNotice header_notice = HeaderNotice::none;
+    DegradedMode degraded{};
     const Shell *terminal = nullptr;
     const FileBrowser *files = nullptr;
     const TextEditor *editor = nullptr;

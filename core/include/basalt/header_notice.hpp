@@ -6,13 +6,14 @@ namespace basalt {
 
 // A notice is a semantic event, not a string owned by the caller. The UI owns
 // labels and colors; apps can publish events without depending on the renderer.
-enum class HeaderNotice : std::uint8_t { none, settings_saved, saver_enabled, saver_disabled, count };
+enum class HeaderNotice : std::uint8_t { none, settings_saved, saver_enabled, saver_disabled,
+    degraded_sd, degraded_ram, degraded_wifi, degraded_multiple, count };
 
 class HeaderNotices {
   public:
     static constexpr std::uint64_t duration_ms = 2000;
     void post(HeaderNotice notice, std::uint64_t now) noexcept {
-        if (notice == HeaderNotice::none || notice >= HeaderNotice::count) return;
+        if (notice == HeaderNotice::none || notice >= HeaderNotice::degraded_sd) return;
         notice_ = notice; // Latest event wins; no backlog or heap allocation.
         shown_at_ = now;
     }

@@ -33,8 +33,13 @@ enum class Setup { none, choose, confirm };
 class Preview {
   public:
     explicit Preview(WelcomeArt art) : art_(art) {
+        journal_.record(EventCode::simulated_boot, GetTickCount64());
+        flow_.set_event_log(&journal_);
         flow_.set_theme_store(&theme_);
         flow_.load_settings(settings_);
+        BootDiagnostics observed{};
+        observed.configuration = flow_.settings_integrity();
+        journal_.observe_boot(observed, GetTickCount64());
         flow_.set_change_key(change_current, &path_);
         flow_.set_wifi_inspector(inspector_, demo_wifi_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
@@ -564,6 +569,7 @@ class Preview {
                                  path_.parent_path() / L"preview-history.bin"};
     WindowsThemeStore theme_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
     WindowsSettingsStore settings_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
+    EventLog journal_{GetTickCount64()};
     LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_, &history_};
     TerminalView painted_terminal_view_ = TerminalView::live;
     LockInput chosen_;

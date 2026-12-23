@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "basalt/event_log.hpp"
 
 namespace basalt::device {
 
@@ -52,6 +53,17 @@ struct PeripheralOutcome {
     PeripheralFault fault;
     std::uint64_t healthy_ms = 0;
 };
+
+constexpr EventCode peripheral_event(PeripheralFault fault) noexcept {
+    switch (fault) {
+    case PeripheralFault::lcd_init: return EventCode::lcd_init;
+    case PeripheralFault::keyboard_init: return EventCode::keyboard_init;
+    case PeripheralFault::keyboard_lost: return EventCode::keyboard_lost;
+    case PeripheralFault::keyboard_io: return EventCode::keyboard_io;
+    case PeripheralFault::lcd_transfer: return EventCode::lcd_transfer;
+    }
+    return EventCode::cleanup_pending;
+}
 
 constexpr const char *peripheral_fault_name(PeripheralFault fault) noexcept {
     switch (fault) {

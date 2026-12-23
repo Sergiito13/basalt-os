@@ -112,3 +112,41 @@ monitores abiertos desde terminal o ajustes mantienen su flujo anterior.
 `core.app_lifecycle` prueba transiciones, 32 ciclos de apertura/bloqueo/cierre,
 fallo y recuperación de reloj, monitor, y cancelación/recuperación del
 inspector mediante proveedor sintético; no hay validación en placa aún.
+
+## Registro de eventos (RAM)
+
+`EventLog` mantiene un búfer circular de 32 observaciones tipadas del sistema,
+con segundos monotónicos desde el arranque en ADV o desde el inicio de la
+sesión del simulador. `I` indica información, `W` aviso y `E` error. Al llenarse
+se descarta el evento más antiguo y aumenta el contador de perdidos.
+
+- Monitor: página 5, últimas seis entradas, coloreadas por nivel.
+- Terminal: `events` / `eventos`; `events 2` a `events 7` permite leer
+  páginas anteriores de cinco entradas si existen, empezando por la más reciente.
+- ADV: inicio, causa de reinicio si se conoce, problemas NVS, diagnósticos de
+  RAM/flash/ajustes, cambios de estado microSD y fallos reales de periféricos.
+  Los cambios de margen RAM durante Monitor aprovechan su lectura existente.
+- Windows/Studio: inicio SIM; no se inventan mediciones ni fallos físicos.
+
+El registro es volátil: se pierde en un reinicio físico o al cerrar el
+simulador. Sobrevive a la reconstrucción de la sesión ADV tras un fallo de
+periférico. No guarda PIN, comandos, rutas, direcciones ni contenido privado;
+no escribe en flash/microSD ni realiza E/S propia. Ver [ADR 0006](adr/0006-volatile-event-log.md).
+
+## Modo degradado
+
+El estado degradado separa microSD no disponible o con E/S fallida, margen
+crítico de RAM interna y fallo observado de un proveedor Wi-Fi ya solicitado.
+El aviso persistente aparece en las cabeceras compatibles y Monitor (página 1)
+muestra las causas activas. El registro RAM añade cada entrada/recuperación.
+No hay reinicios, borrados, modificación del PIN ni sondeos de radio nuevos.
+
+Las nuevas sesiones de Archivos, Editor y Visor se limitan mientras SD o RAM
+estén degradadas; el trabajo abierto no se descarta por margen de RAM.
+La recuperación de SD utiliza el resultado existente de metadatos. La RAM
+usa el bloque contiguo actual: entrada <=16 KiB, salida >=32 KiB.
+Wi-Fi solo cambia ante resultado confirmado del proveedor existente; no se
+confunde desconexión intencional o ausencia de redes con un fallo. La siguiente
+lectura satisfactoria puede recuperar el estado, sin iniciar acciones de radio
+automáticamente. No constituye una garantía de ejecución ni validación física.
+Ver [ADR 0007](adr/0007-degraded-mode.md).

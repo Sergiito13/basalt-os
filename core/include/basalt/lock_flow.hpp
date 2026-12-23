@@ -99,7 +99,17 @@ class LockFlow {
         if (header_notices_.pending() && system_.monotonic_ms) header_notices_.expire(system_.monotonic_ms());
     }
     HeaderNotice header_notice() const noexcept {
-        return header_notices_.pending() && screen_ != LockScreen::lock && screen_ != LockScreen::powered_off && system_.monotonic_ms
+        if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off) return HeaderNotice::none;
+        const auto &mode = system_.degraded;
+        const auto sd = mode.has(DegradedCause::sd);
+        const auto ram = mode.has(DegradedCause::ram);
+        const auto wifi = mode.has(DegradedCause::wifi);
+        if (static_cast<int>(sd) + static_cast<int>(ram) + static_cast<int>(wifi) > 1)
+            return HeaderNotice::degraded_multiple;
+        if (sd) return HeaderNotice::degraded_sd;
+        if (ram) return HeaderNotice::degraded_ram;
+        if (wifi) return HeaderNotice::degraded_wifi;
+        return header_notices_.pending() && system_.monotonic_ms
             ? header_notices_.active(system_.monotonic_ms()) : HeaderNotice::none;
     }
     bool battery_saver_active() const noexcept {
@@ -156,6 +166,12 @@ class LockFlow {
     }
     void set_firmware_version(const char *(*read)() noexcept) noexcept { system_.firmware_version = read; }
     void set_rebooter(void (*reboot)() noexcept) noexcept { system_.reboot = reboot; }
+    // Configure before opening Monitor; the runtime owner outlives this flow.
+    void set_event_log(EventLog *log) noexcept { journal_ = log; system_.event_log = log; }
+    const DegradedMode &degraded_mode() const noexcept { return system_.degraded; }
+    bool observe_media_health(MediaDiagnostic state) noexcept;
+    bool observe_memory_margin(Bytes largest) noexcept;
+    bool observe_wifi_health(bool failed) noexcept;
     void set_monitor_probe(ResourceMonitor::Source source, ResourceMonitor::Probe probe, void *context) noexcept {
         monitor_source_ = source; monitor_probe_ = probe; monitor_context_ = context;
     }
@@ -264,6 +280,8 @@ class LockFlow {
     const void *credential_;
     LockInput input_;
     SystemControls system_;
+    EventLog *journal_ = nullptr;
+    bool record_degradation(DegradedChange change, EventCode enter, EventCode recover) noexcept;
     Shell shell_;
     FileBrowser files_;
     TextEditor editor_;

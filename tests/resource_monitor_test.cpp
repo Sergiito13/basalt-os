@@ -222,5 +222,36 @@ int main() {
     media.mount_fails = false; media.invalid_space = true; media.fault = false;
     CHECK(cache.update(media, true, 25012) && cache.diagnostic() == MediaDiagnostic::metadata_pending);
     CHECK(cache.update(media, true, 30012) && cache.diagnostic() == MediaDiagnostic::metadata_fault && !cache.snapshot(info));
-    std::printf("Monitor=%zu LockFlow=%zu\n", sizeof(ResourceMonitor), sizeof(LockFlow));
+    // The real LockFlow terminal and monitor share the same borrowed journal.
+    EventLog journal;
+    LockFlow logged([](const void*, std::u16string_view pin) noexcept { return pin == u"qa"; }, nullptr);
+    logged.set_event_log(&journal);
+    for (auto c : std::u16string_view{u"qa"}) CHECK(logged.type(c));
+    CHECK(logged.press(LockKey::enter) && logged.press(LockKey::enter));
+    for (auto c : std::u16string_view{u"monitor"}) CHECK(logged.type(c));
+    CHECK(logged.press(LockKey::enter) && logged.monitor().page_count() == 5);
+    for (int i = 0; i < 4; ++i) CHECK(logged.press(LockKey::down));
+    CHECK(logged.monitor().page() == 4 && !logged.press(LockKey::down));
+    logged.poll_monitor(0);
+    UiState event_pixels{};
+    event_pixels.screen = Screen::monitor;
+    event_pixels.monitor = &logged.monitor();
+    std::array<std::uint16_t, screen_width * screen_height> empty_frame{};
+    for (int y = 0; y < screen_height; ++y)
+        render_row(event_pixels, y, empty_frame.data() + y * screen_width);
+    journal.record(EventCode::sd_failed, 2000);
+    CHECK(!logged.poll_monitor(1999) && logged.poll_monitor(2000) == 127);
+    CHECK(!logged.poll_monitor(4000));
+    bool different = false;
+    for (int y = 0; y < screen_height; ++y) {
+        guarded.fill(0x5a5a);
+        render_row(event_pixels, y, guarded.data() + 1);
+        CHECK(guarded.front() == 0x5a5a && guarded.back() == 0x5a5a);
+        different |= !std::equal(guarded.begin() + 1, guarded.end() - 1,
+                                 empty_frame.begin() + y * screen_width);
+    }
+    CHECK(different && logged.press(LockKey::escape));
+    CHECK(logged.screen() == LockScreen::terminal && journal.size() == 1);
+    std::printf("Monitor=%zu LockFlow=%zu EventLog=%zu\n",
+                sizeof(ResourceMonitor), sizeof(LockFlow), sizeof(EventLog));
 }

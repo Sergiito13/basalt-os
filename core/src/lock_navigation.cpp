@@ -55,7 +55,7 @@ bool LockFlow::launch_selected_app() noexcept {
     utility_return_ = LockScreen::apps;
     switch (id) {
     case AppId::monitor:
-        monitor_.open(monitor_source_);
+        monitor_.open(monitor_source_, system_.event_log);
         screen_ = LockScreen::monitor;
         break;
     case AppId::network:
@@ -242,7 +242,7 @@ bool LockFlow::press_recovery(LockKey key) noexcept {
     }
     if (key == LockKey::enter) {
         utility_return_ = LockScreen::recovery;
-        monitor_.open(monitor_source_);
+        monitor_.open(monitor_source_, system_.event_log);
         screen_ = LockScreen::monitor;
         return true;
     }

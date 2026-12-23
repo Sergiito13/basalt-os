@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/boot_diagnostics.hpp"
+#include "basalt/event_log.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -31,7 +32,7 @@ class ResourceMonitor {
     static constexpr std::uint32_t interval_ms = 2000;
     using Value = std::array<char, value_columns + 1>;
 
-    void open(Source) noexcept;
+    void open(Source, const EventLog *log = nullptr) noexcept;
     void close() noexcept { active_ = sampled_ = false; }
     bool due(std::uint32_t now) const noexcept {
         return active_ && (!sampled_ || now - last_ >= interval_ms);
@@ -40,6 +41,8 @@ class ResourceMonitor {
     bool select(bool next) noexcept;
     bool active() const noexcept { return active_; }
     int page() const noexcept { return page_; }
+    int page_count() const noexcept { return pages + (events_ ? 1 : 0); }
+    const EventLog *events() const noexcept { return events_; }
     const char* title() const noexcept;
     const char* label(int row) const noexcept;
     int row_count() const noexcept { return page_ == 2 ? margin_rows : rows; }
@@ -51,6 +54,8 @@ class ResourceMonitor {
     std::array<std::array<Value, rows>, 2> lines_{};
     std::optional<DiagnosticSummary> diagnostics_{};
     std::array<Value, margin_rows> margins_{};
+    const EventLog *events_ = nullptr;
+    std::uint32_t event_revision_ = 0;
     std::uint32_t last_ = 0;
     int page_ = 0;
     Source source_ = Source::unknown;

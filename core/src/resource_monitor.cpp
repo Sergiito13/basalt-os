@@ -54,7 +54,9 @@ void margin(Value &line, Number value, std::uint64_t warn, std::uint64_t critica
 }
 } // namespace
 
-void ResourceMonitor::open(Source source) noexcept {
+void ResourceMonitor::open(Source source, const EventLog *log) noexcept {
+    events_ = log;
+    event_revision_ = log ? log->revision() : 0;
     source_ = source;
     page_ = 0;
     sampled_ = false;
@@ -73,7 +75,7 @@ void ResourceMonitor::open(Source source) noexcept {
 bool ResourceMonitor::select(bool next) noexcept {
     if (!active_) return false;
     const auto page = page_ + (next ? 1 : -1);
-    if (page < 0 || page >= pages) return false;
+    if (page < 0 || page >= page_count()) return false;
     page_ = page;
     return true;
 }
@@ -135,6 +137,10 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
         diagnostics_ = s.diagnostics;
         if (page_ == 3) dirty |= 127;
     }
+    if (events_ && event_revision_ != events_->revision()) {
+        event_revision_ = events_->revision();
+        if (page_ == pages) dirty |= 127;
+    }
     return dirty;
 }
 
@@ -162,7 +168,7 @@ CheckState ResourceMonitor::diagnostic_state(int row) const noexcept {
 }
 
 const char* ResourceMonitor::value(int row) const noexcept {
-    if (row < 0 || row >= row_count()) return "";
+    if (page_ == pages || row < 0 || row >= row_count()) return "";
     if (page_ != 3) return page_ == 2 ? margins_[row].data() : lines_[page_][row].data();
     if (!diagnostics_) return "No disponible";
     const auto &d = *diagnostics_;
@@ -204,7 +210,7 @@ const char* ResourceMonitor::label(int row) const noexcept {
         "Temp. interna", "Pantalla", "Teclado"};
     static constexpr const char* health[] = {"Bloque max.", "Margen bloque", "Heap min margen", "Pila min margen"};
     static constexpr const char* diagnosis[] = {"RAM / pila", "Flash margen", "Ajustes inicio", "Pantalla", "Teclado", "microSD", "NVS"};
-    if (row < 0 || row >= row_count()) return "";
+    if (page_ == pages || row < 0 || row >= row_count()) return "";
     if (page_ == 3) return diagnosis[row];
     if (page_ == 2) return health[row];
     if (page_ == 0) {

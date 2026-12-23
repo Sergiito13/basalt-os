@@ -123,7 +123,7 @@ bool LockFlow::submit_terminal() noexcept {
     }
     if (result == Shell::Result::open_monitor) {
         utility_return_ = LockScreen::terminal;
-        monitor_.open(monitor_source_);
+        monitor_.open(monitor_source_, system_.event_log);
         screen_ = LockScreen::monitor;
         return true;
     }

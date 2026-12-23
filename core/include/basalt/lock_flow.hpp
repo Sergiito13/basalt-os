@@ -156,6 +156,8 @@ class LockFlow {
     }
     void set_firmware_version(const char *(*read)() noexcept) noexcept { system_.firmware_version = read; }
     void set_rebooter(void (*reboot)() noexcept) noexcept { system_.reboot = reboot; }
+    // Configure before opening Monitor; the runtime owner outlives this flow.
+    void set_event_log(const EventLog *log) noexcept { system_.event_log = log; }
     void set_monitor_probe(ResourceMonitor::Source source, ResourceMonitor::Probe probe, void *context) noexcept {
         monitor_source_ = source; monitor_probe_ = probe; monitor_context_ = context;
     }

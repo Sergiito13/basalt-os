@@ -69,6 +69,7 @@ constexpr struct Command {
     {"version", "version", "version", "Version de Basalt OS"},
     {"reboot", "reiniciar", "reboot", "Reinicia tras confirmacion"},
     {"monitor", "recursos", "monitor", "Abre el monitor de recursos"},
+    {"events", "eventos", "events [pagina]", "Registro RAM del sistema"},
     {"peren", "peren", "peren", "Peren en ASCII"},
     {"basalto", "basalto", "basalto", "Version de Basalt OS", "version"},
     {"magma", "magma", "magma", "Temperatura interna disponible"},
@@ -1871,6 +1872,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     if (verb == "help" && args.empty()) { output_ = ShellOutput::help; return show_catalogue(0); }
     output_ = ShellOutput::text;
     if (verb == "pwd" && args.empty()) return print(cwd());
+    if (verb == "events") return show_events(args);
     if (verb == "monitor") {
         if (args.empty()) return print("Monitor de recursos");
         output_ = ShellOutput::error;
@@ -2247,6 +2249,39 @@ void Shell::show_command_help(std::string_view name) noexcept {
     }
     output_ = ShellOutput::error;
     return print("Sin ayuda para ese comando");
+}
+
+void Shell::show_events(std::string_view args) noexcept {
+    constexpr unsigned per_page = rows - 1;
+    constexpr unsigned max_pages = (EventLog::capacity + per_page - 1) / per_page;
+    unsigned page = 1;
+    std::string_view token;
+    if (!args.empty() &&
+        (!take_argument(args, token) || !args.empty() || !parse_number(token, max_pages, page) || !page)) {
+        output_ = ShellOutput::error;
+        return print("events [1-7]");
+    }
+    const auto *log = system_ ? system_->event_log : nullptr;
+    if (!log) {
+        output_ = ShellOutput::error;
+        return print("Registro no disponible");
+    }
+    const auto first = (page - 1) * per_page;
+    if (first >= log->size() && first) {
+        output_ = ShellOutput::error;
+        return print("Pagina sin eventos");
+    }
+    std::snprintf(lines_[0].value.data(), columns + 1, "RAM %zu/32 | Perdidos %lu", log->size(),
+                  static_cast<unsigned long>(log->overwritten()));
+    if (!log->size()) {
+        lines_[1] = {{"Sin eventos"}};
+        return;
+    }
+    for (unsigned i = 0; i < per_page; ++i) {
+        const auto event = log->newest(first + i);
+        if (!event) break;
+        format_event(lines_[i + 1].value.data(), columns + 1, *event);
+    }
 }
 
 void Shell::show_history(std::string_view args) noexcept {

@@ -481,6 +481,22 @@ const Case cases[] = {
         CHECK(f.key(LockKey::escape) && f.flow.screen() == LockScreen::terminal && !f.flow.monitor().active());
         return true;
     }, "recursos"},
+    {"events", [](Fixture &f) {
+        CHECK(f.run(u"events") && f.shell().output() == ShellOutput::error);
+        EventLog journal;
+        f.flow.set_event_log(&journal);
+        CHECK(f.run(u"eventos") && f.line(1) == "Sin eventos");
+        for (unsigned i = 0; i < 35; ++i) journal.record(EventCode::sd_ready, i * 1000);
+        CHECK(f.run(u"events") && f.line() == "RAM 32/32 | Perdidos 3");
+        CHECK(f.line(1) == "+34s I microSD lista");
+        CHECK(f.run(u"events 7") && f.line(1) == "+4s I microSD lista");
+        CHECK(f.run(u"events 0") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"events 8") && f.shell().output() == ShellOutput::error);
+        CHECK(f.run(u"events 1 2") && f.shell().output() == ShellOutput::error);
+        CHECK(journal.size() == 32 && journal.overwritten() == 3);
+        f.flow.set_event_log(nullptr);
+        return true;
+    }, "eventos"},
     {"peren", [](Fixture &f) {
         CHECK(f.run(u"peren") && f.shell().output() == ShellOutput::mascot);
         CHECK(f.run(u"peren x") && f.shell().output() == ShellOutput::error);

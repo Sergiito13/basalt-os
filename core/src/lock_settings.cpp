@@ -242,7 +242,7 @@ bool LockFlow::press_system_info(LockKey key) noexcept {
     }
     if (key == LockKey::enter) {
         utility_return_ = LockScreen::system_info;
-        monitor_.open(monitor_source_);
+        monitor_.open(monitor_source_, system_.event_log);
         screen_ = LockScreen::monitor;
         return true;
     }

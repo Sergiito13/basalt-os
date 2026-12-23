@@ -71,6 +71,23 @@ constexpr CheckState media_status(MediaDiagnostic value) noexcept {
     return CheckState::unknown;
 }
 
+// Compact copied observation for the monitor; no borrowed pointers or extra I/O.
+struct DiagnosticSummary {
+    std::uint32_t flash_kib = 0;
+    bool flash_known = false;
+    CheckState memory = CheckState::unknown, flash = CheckState::unknown,
+        display = CheckState::unknown, keyboard = CheckState::unknown, nvs = CheckState::unknown;
+    ConfigurationIntegrity configuration = ConfigurationIntegrity::unknown;
+    MediaDiagnostic storage = MediaDiagnostic::deferred;
+    constexpr bool operator==(const DiagnosticSummary &other) const noexcept {
+        return flash_kib == other.flash_kib && flash_known == other.flash_known &&
+            memory == other.memory && flash == other.flash && display == other.display &&
+            keyboard == other.keyboard && nvs == other.nvs &&
+            configuration == other.configuration && storage == other.storage;
+    }
+    constexpr bool operator!=(const DiagnosticSummary &other) const noexcept { return !(*this == other); }
+};
+
 struct BootDiagnostics {
     MediaDiagnostic storage = MediaDiagnostic::deferred;
     CheckState display = CheckState::unknown;
@@ -100,6 +117,11 @@ struct BootDiagnostics {
     CheckState memory = CheckState::unknown;
     void record_memory(const MemoryObservation &sample) noexcept {
         memory = memory_status(sample);
+    }
+    DiagnosticSummary summary() const noexcept {
+        const bool known = flash_reserve && *flash_reserve / 1024 <= UINT32_MAX;
+        return {known ? static_cast<std::uint32_t>(*flash_reserve / 1024) : 0u, known,
+                memory, flash, display, keyboard, nvs, configuration, storage};
     }
 };
 } // namespace basalt

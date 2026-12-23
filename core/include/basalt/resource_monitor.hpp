@@ -16,6 +16,7 @@ struct ResourceSample {
     State sd_mounted = State::unknown, charging = State::unknown,
           display = State::unknown, keyboard = State::unknown;
     std::string_view firmware{};
+    std::optional<DiagnosticSummary> diagnostics{};
 };
 
 class ResourceMonitor {
@@ -23,7 +24,7 @@ class ResourceMonitor {
     enum class Source { unknown, windows, cardputer };
     using Probe = void (*)(void *, ResourceSample &) noexcept;
     using Mask = std::uint8_t;
-    static constexpr int rows = 7, pages = 3, margin_rows = 4, value_columns = 23;
+    static constexpr int rows = 7, pages = 4, margin_rows = 4, value_columns = 23;
     // Conservative diagnostic review thresholds, not allocation guarantees.
     static constexpr std::uint64_t heap_warn = diagnostic_heap_warn, heap_critical = diagnostic_heap_critical;
     static constexpr std::uint64_t stack_warn = diagnostic_stack_warn, stack_critical = diagnostic_stack_critical;
@@ -41,13 +42,14 @@ class ResourceMonitor {
     int page() const noexcept { return page_; }
     const char* title() const noexcept;
     const char* label(int row) const noexcept;
-    int row_count() const noexcept { return page_ == pages - 1 ? margin_rows : rows; }
-    const char* value(int row) const noexcept {
-        return page_ == pages - 1 ? margins_[row].data() : lines_[page_][row].data();
-    }
+    int row_count() const noexcept { return page_ == 2 ? margin_rows : rows; }
+    const char* value(int row) const noexcept;
+    const std::optional<DiagnosticSummary> &diagnostics() const noexcept { return diagnostics_; }
+    CheckState diagnostic_state(int row) const noexcept;
 
   private:
-    std::array<std::array<Value, rows>, pages - 1> lines_{};
+    std::array<std::array<Value, rows>, 2> lines_{};
+    std::optional<DiagnosticSummary> diagnostics_{};
     std::array<Value, margin_rows> margins_{};
     std::uint32_t last_ = 0;
     int page_ = 0;

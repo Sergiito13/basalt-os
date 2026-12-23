@@ -59,6 +59,7 @@ void ResourceMonitor::open(Source source) noexcept {
     page_ = 0;
     sampled_ = false;
     active_ = true;
+    diagnostics_.reset();
     for (auto &page : lines_) for (auto &line : page) {
         line = {};
         put(line, "No disponible");
@@ -85,7 +86,7 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     const auto set = [&](int page, int row, auto format) {
         Value text{};
         format(text);
-        auto &target = page == pages - 1 ? margins_[row] : lines_[page][row];
+        auto &target = page == 2 ? margins_[row] : lines_[page][row];
         if (target != text) {
             target = text;
             if (page == page_) dirty |= static_cast<Mask>(1u << row);
@@ -130,6 +131,10 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     set(2, 1, [&](auto &line) { margin(line, largest, heap_warn, heap_critical); });
     set(2, 2, [&](auto &line) { margin(line, minimum, heap_warn, heap_critical); });
     set(2, 3, [&](auto &line) { margin(line, stack, stack_warn, stack_critical); });
+    if (diagnostics_ != s.diagnostics) {
+        diagnostics_ = s.diagnostics;
+        if (page_ == 3) dirty |= 127;
+    }
     return dirty;
 }
 
@@ -141,13 +146,67 @@ const char* ResourceMonitor::title() const noexcept {
     }
 }
 
+CheckState ResourceMonitor::diagnostic_state(int row) const noexcept {
+    if (!diagnostics_) return CheckState::unknown;
+    const auto &d = *diagnostics_;
+    switch (row) {
+    case 0: return d.memory;
+    case 1: return d.flash;
+    case 2: return configuration_status(d.configuration);
+    case 3: return d.display;
+    case 4: return d.keyboard;
+    case 5: return media_status(d.storage);
+    case 6: return d.nvs;
+    default: return CheckState::unknown;
+    }
+}
+
+const char* ResourceMonitor::value(int row) const noexcept {
+    if (row < 0 || row >= row_count()) return "";
+    if (page_ != 3) return page_ == 2 ? margins_[row].data() : lines_[page_][row].data();
+    if (!diagnostics_) return "No disponible";
+    const auto &d = *diagnostics_;
+    if (row == 2) {
+        switch (d.configuration) {
+        case ConfigurationIntegrity::crc_valid: return "CRC32 valido";
+        case ConfigurationIntegrity::defaults: return "Por defecto";
+        case ConfigurationIntegrity::legacy: return "Antiguo sin CRC";
+        case ConfigurationIntegrity::invalid: return "Formato/CRC invalido";
+        case ConfigurationIntegrity::unreadable: return "Lectura fallida";
+        default: break;
+        }
+    }
+    if (row == 5) {
+        switch (d.storage) {
+        case MediaDiagnostic::deferred: return "Tras desbloqueo";
+        case MediaDiagnostic::mount_unavailable: return "Montaje no listo";
+        case MediaDiagnostic::metadata_pending: return "Metadatos pendientes";
+        case MediaDiagnostic::ready: return "Metadatos OK";
+        case MediaDiagnostic::metadata_fault: return "Lectura fallida";
+        case MediaDiagnostic::simulated: return "Simulada";
+        }
+    }
+    switch (diagnostic_state(row)) {
+    case CheckState::ok: return "OK";
+    case CheckState::warning: return "Bajo";
+    case CheckState::failed: return "Fallo/Critico";
+    case CheckState::deferred: return "Pendiente";
+    case CheckState::simulated: return "Simulado";
+    case CheckState::unknown: return "No disponible";
+    }
+    return "No disponible";
+}
+
 const char* ResourceMonitor::label(int row) const noexcept {
     static constexpr const char* base[] = {"Memoria total", "Memoria libre", "Heap min libre",
         "Pila min libre", "Actividad", "Version", "microSD"};
     static constexpr const char* second[] = {"SD libre", "Bateria", "Carga", "Bateria %",
         "Temp. interna", "Pantalla", "Teclado"};
     static constexpr const char* health[] = {"Bloque max.", "Margen bloque", "Heap min margen", "Pila min margen"};
-    if (page_ == pages - 1) return health[row];
+    static constexpr const char* diagnosis[] = {"RAM / pila", "Flash margen", "Ajustes inicio", "Pantalla", "Teclado", "microSD", "NVS"};
+    if (row < 0 || row >= row_count()) return "";
+    if (page_ == 3) return diagnosis[row];
+    if (page_ == 2) return health[row];
     if (page_ == 0) {
         if (source_ == Source::windows) {
             switch (row) {

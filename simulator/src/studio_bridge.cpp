@@ -93,6 +93,10 @@ int main() {
     diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::simulated;
     diagnostics.configuration = ConfigurationIntegrity::defaults;
     diagnostics.storage = MediaDiagnostic::simulated;
+    flow.set_monitor_probe(ResourceMonitor::Source::unknown,
+        [](void *context, ResourceSample &out) noexcept {
+            out.diagnostics = static_cast<const BootDiagnostics *>(context)->summary();
+        }, &diagnostics);
     BootTrace boot{1, true, &diagnostics};
     if (flow.screen() != LockScreen::menu || !frame(flow, &boot)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {

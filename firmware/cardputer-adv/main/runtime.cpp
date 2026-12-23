@@ -74,8 +74,8 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     diagnostics.storage = MediaDiagnostic::deferred;
     diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
-        diagnostics.record_memory(read_memory());
         diagnostics.record_flash(read_flash());
+        diagnostics.record_memory(read_memory());
         diagnostics.configuration = flow.settings_integrity();
         // Reveal only states we actually know. No SD mount, radio, or extra write.
         BootTrace boot{1, false, &diagnostics};
@@ -111,11 +111,13 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
         return PeripheralOutcome{fault, first_paint ? now_ms - *first_paint : 0};
     };
     MediaPoll media;
-    struct ProbeContext { const SdCard &sd; const MediaPoll &media; } context{sd, media};
+    struct ProbeContext { const SdCard &sd; const MediaPoll &media; const BootDiagnostics &diagnostics; }
+        context{sd, media, diagnostics};
     flow.set_monitor_probe(ResourceMonitor::Source::cardputer,
         [](void *data, ResourceSample &out) noexcept {
             const auto &c = *static_cast<const ProbeContext *>(data);
             sample_memory(out);
+            out.diagnostics = c.diagnostics.summary();
             using State = ResourceSample::State;
             out.sd_mounted = c.sd.mounted() ? State::yes : State::no;
             Card::Space space{};

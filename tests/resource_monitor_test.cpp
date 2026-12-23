@@ -88,9 +88,11 @@ int main() {
     probe.sample.sd_mounted = State::no;
     CHECK(flow.poll_monitor(t0 + 4000) == ((1 << 0) | (1 << 1) | (1 << 4)));
     CHECK(val(0) == "No disponible" && val(1) == "3920 mV" && val(3) == "No disponible" && val(4) == "-2.5 C");
-    CHECK(key(LockKey::down) && m.page() == 2 && m.row_count() == 4 && !key(LockKey::down));
+    CHECK(key(LockKey::down) && m.page() == 2 && m.row_count() == 4);
     CHECK(val(0) == "No disponible" && val(1) == "No disponible" && val(2) == "Sin aviso" && val(3) == "Critico");
-    CHECK(key(LockKey::up) && key(LockKey::up) && val(4) == "1 d 00:00:01" && val(6) == "No montada");
+    CHECK(key(LockKey::down) && m.page() == 3 && m.row_count() == 7 && !key(LockKey::down));
+    CHECK(val(0) == "No disponible" && val(1) == "No disponible");
+    CHECK(key(LockKey::up) && key(LockKey::up) && key(LockKey::up) && val(4) == "1 d 00:00:01" && val(6) == "No montada");
     probe.sample.memory_total = std::numeric_limits<std::uint64_t>::max();
     probe.sample.memory_free.reset();
     uptime_ms = std::numeric_limits<std::uint64_t>::max();

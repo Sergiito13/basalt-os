@@ -566,14 +566,18 @@ const Case cases[] = {
 // An empty palette query returns the Spanish name and the English alternate
 // (or a single name for identical spellings). Compare by identity, not rank.
 bool matches_catalogue(const Shell &shell, const Case *entries, std::size_t count) {
-    if (!count || count != static_cast<std::size_t>(shell.palette_count())) return false;
+    std::array<bool, std::size(cases)> seen{};
+    if (count != seen.size() || count != static_cast<std::size_t>(shell.palette_count())) return false;
     for (int i = 0; i < shell.palette_count(); ++i) {
         const auto hit = shell.palette_hit(i);
         if (!hit.name) return false;
         const std::string_view name = hit.alternate ? hit.alternate : hit.name;
         unsigned matches = 0;
         for (std::size_t j = 0; j < count; ++j) {
-            if (entries[j].name == name && entries[j].spanish == hit.name) ++matches;
+            if (entries[j].name != name) continue;
+            if (seen[j] || entries[j].spanish != hit.name) return false;
+            seen[j] = true;
+            ++matches;
         }
         if (matches != 1) return false;
     }

@@ -35,6 +35,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=${{ matrix.config }}
           -DBASALT_BUILD_PIXEL_UI=ON
+          -DBASALT_REVIEW_WARNINGS=ON
           -DBUILD_TESTING=ON
 
       - name: Build
@@ -42,3 +43,10 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --build-config ${{ matrix.config }} --output-on-failure --no-tests=error
+
+      - name: Verify core-only build and source registration
+        if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Debug'
+        run: |
+          cmake -S . -B build/no-ui -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DBASALT_BUILD_PIXEL_UI=OFF -DBASALT_REVIEW_WARNINGS=ON
+          cmake --build build/no-ui --parallel 2 --target basalt_shell_commands_test basalt_local_documents_test
+          ctest --test-dir build/no-ui --output-on-failure --no-tests=error -R '^(build[.]source_manifest|shell[.](catalogue|local_documents))$'

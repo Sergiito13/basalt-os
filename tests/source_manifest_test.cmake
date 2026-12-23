@@ -25,6 +25,16 @@ list(TRANSFORM expected PREPEND "core/src/")
 list(TRANSFORM expected APPEND ".cpp")
 check_sources(desktop "${root}/core" ${DESKTOP_SOURCES})
 
+set(renderer ui/src/pixel_ui.cpp ui/src/render_primitives.cpp ui/src/render_chrome.cpp
+    ui/src/render_terminal.cpp ui/src/render_welcome.cpp ui/src/render_documents.cpp
+    ui/src/render_system.cpp ui/src/render_apps.cpp)
+if(PIXEL_UI)
+    set(expected ${renderer})
+    check_sources(desktop_ui "${root}/ui" ${DESKTOP_UI})
+elseif(DESKTOP_UI)
+    message(FATAL_ERROR "Unexpected renderer in desktop build without pixel UI")
+endif()
+
 # Stop at the registration boundary, before any IDF target or asset generation.
 macro(idf_component_register)
     cmake_parse_arguments(reg "" "" "SRCS;INCLUDE_DIRS;PRIV_REQUIRES" ${ARGN})
@@ -51,10 +61,8 @@ function(check_variant profile)
         list(APPEND expected
             firmware/cardputer-adv/main/runtime.cpp firmware/cardputer-adv/main/runtime_snapshot.cpp
             firmware/cardputer-adv/main/display.cpp firmware/cardputer-adv/main/wifi_survey.cpp
-            core/src/wifi_inspector.cpp ui/src/pixel_ui.cpp ui/src/render_primitives.cpp
-            ui/src/render_chrome.cpp ui/src/render_terminal.cpp ui/src/render_welcome.cpp
-            ui/src/render_documents.cpp ui/src/render_system.cpp
-            ui/src/render_apps.cpp core/src/lock_flow.cpp core/src/lock_settings.cpp
+            core/src/wifi_inspector.cpp ${renderer}
+            core/src/lock_flow.cpp core/src/lock_settings.cpp
             core/src/lock_workspace.cpp core/src/lock_navigation.cpp
             core/src/apps.cpp core/src/file_browser.cpp
             core/src/text_editor.cpp core/src/resource_monitor.cpp core/src/file_viewer.cpp)

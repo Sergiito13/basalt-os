@@ -176,8 +176,30 @@ int main() {
     sample.stack_min_free.reset();
     CHECK(health.update(6000, sample) == 15);
     for (int row = 0; row < health.row_count(); ++row) CHECK(h(row) == "No disponible");
+    CHECK(health.select(true) && health.page() == 3 && !health.select(true));
+    BootDiagnostics boot;
+    boot.memory = CheckState::warning;
+    boot.record_flash({1048576u, 991232u});
+    boot.configuration = ConfigurationIntegrity::crc_valid;
+    boot.display = boot.keyboard = boot.nvs = CheckState::ok;
+    boot.storage = MediaDiagnostic::ready;
+    sample.diagnostics = boot.summary();
+    CHECK(health.update(8000, sample) == 127 && health.diagnostic_state(0) == CheckState::warning);
+    CHECK(h(1) == "OK" && health.diagnostics()->flash_kib == 56 && health.diagnostics()->flash_known);
+    CHECK(h(2) == "CRC32 valido" && h(5) == "Metadatos OK");
+    CHECK(!health.update(10000, sample));
+    boot.storage = MediaDiagnostic::metadata_fault;
+    sample.diagnostics = boot.summary();
+    CHECK(health.update(12000, sample) == 127 && h(5) == "Lectura fallida");
+    for (int y = 0; y < screen_height; ++y) {
+        guarded.fill(0x5a5a);
+        render_row(health_pixels, y, guarded.data() + 1);
+        CHECK(guarded.front() == 0x5a5a && guarded.back() == 0x5a5a);
+    }
+    sample.diagnostics.reset();
+    CHECK(health.update(14000, sample) == 127 && h(1) == "No disponible");
     health.close();
-    CHECK(!health.update(8000, sample));
+    CHECK(!health.update(16000, sample));
     health.open(ResourceMonitor::Source::cardputer);
     CHECK(health.select(true) && health.select(true));
     for (int row = 0; row < health.row_count(); ++row) CHECK(h(row) == "No disponible");

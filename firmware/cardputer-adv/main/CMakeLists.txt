@@ -6,7 +6,7 @@ if(NOT CONFIG_BASALT_SD_SMOKE)
     if(CONFIG_BASALT_BATTERY_MV)
         list(APPEND sources battery.cpp)
     endif()
-    list(APPEND wifi_components esp_wifi esp_event)
+    list(APPEND wifi_components esp_wifi esp_event app_update)
     include("${CMAKE_CURRENT_LIST_DIR}/${ui}/render_sources.cmake")
     list(APPEND sources runtime.cpp runtime_snapshot.cpp display.cpp wifi_survey.cpp "${core}/wifi_inspector.cpp" ${BASALT_RENDER_SOURCES}
          "${core}/lock_flow.cpp" "${core}/apps.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp" "${core}/resource_monitor.cpp" "${core}/file_viewer.cpp")
@@ -16,7 +16,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "../../../core/include" "${ui}/include"
     PRIV_REQUIRES fatfs sdmmc esp_driver_spi esp_driver_sdspi esp_driver_i2c esp_driver_gpio esp_lcd
-                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc esp_app_format heap app_update ${wifi_components}
+                  esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc esp_app_format heap ${wifi_components}
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
 if(NOT CONFIG_BASALT_SD_SMOKE)

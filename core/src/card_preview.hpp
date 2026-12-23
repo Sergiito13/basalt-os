@@ -22,7 +22,7 @@ inline Card::Error read_exact(const Card &card, const Card::Path &path, std::uin
         const auto error = card.read_block(path, offset + read, out + read, amount - read, got);
         if (error != Card::Error::none)
             return error;
-        if (!got || got > amount - read)
+        if (!got)
             return Card::Error::io;
         read += got;
     }

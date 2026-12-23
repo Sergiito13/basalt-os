@@ -178,7 +178,7 @@ Error ShellSearch::scan_text(const Card &card, Page &page) noexcept {
         const auto request = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), end - offset_));
         const auto error = card.read_block(path_, offset_, block.data(), request, size);
         if (error != Error::none) return error;
-        if (!size || size > request) return Error::io;
+        if (!size) return Error::io;
         for (std::size_t i = 0; i < size && has_rows(); ++i, ++offset_) {
             const auto ch = static_cast<unsigned char>(block[i]);
             if (count_only) { if (ch == '\n') ++line_no_; continue; }

@@ -52,7 +52,7 @@ void FileViewer::load(std::uint64_t at) noexcept {
 
 bool FileViewer::read(std::uint64_t at, char *out, std::size_t n, std::size_t &got) noexcept {
     const auto error = card_.read_block(path_, at, out, n, got);
-    if (error == Card::Error::none && got && got <= n) return true;
+    if (error == Card::Error::none && got) return true;
     fail(error == Card::Error::none ? Card::Error::io : error);
     return false;
 }

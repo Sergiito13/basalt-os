@@ -67,10 +67,7 @@ bool FileBrowser::enter() noexcept {
     std::array<char, 96> block{};
     std::size_t bytes = 0;
     error_ = card_.read_block(next, 0, block.data(), block.size(), bytes);
-    if (error_ != Card::Error::none || bytes > block.size()) {
-        if (error_ == Card::Error::none) error_ = Card::Error::io;
-        return true;
-    }
+    if (error_ != Card::Error::none) return true;
     if (!bytes) {
         if (info.bytes) error_ = Card::Error::io;
         else preview_[0] = {"Archivo vacio"};

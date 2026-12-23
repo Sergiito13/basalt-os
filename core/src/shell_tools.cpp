@@ -153,7 +153,7 @@ bool ShellTools::Reader::refill(Card card, Card::Error &error) noexcept {
     std::size_t got = 0;
     error = card.read_block(path, offset, block.data(), request, got);
     if (error != Card::Error::none) return false;
-    if (!got || got > request) {
+    if (!got) {
         error = Card::Error::io;
         return false;
     }

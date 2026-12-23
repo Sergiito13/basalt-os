@@ -1332,7 +1332,7 @@ void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, b
         const auto amount = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), cutoff - offset));
         const auto status = card_.read_block(resolved, offset, block.data(), amount, size);
         if (status != Card::Error::none) return fail(status);
-        if (!size || size > amount) return fail(Card::Error::io);
+        if (!size) return fail(Card::Error::io);
         for (std::size_t i = 0; i < size && line < limit;) {
             const auto ch = static_cast<unsigned char>(block[i]);
             if (ch == '\n') { ++line; col = 0; }

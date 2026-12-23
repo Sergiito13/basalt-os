@@ -138,6 +138,20 @@ int main() {
     card.bad_read = true;
     CHECK(flow.press(LockKey::enter) && !shell.paging() && line() == "Error de lectura de la SD");
     card.bad_read = false;
+    // Card owns the byte-count contract. Failures never publish a partial count.
+    const Card reader{card};
+    const Card::Path small{"/sd/SMALL.TXT"};
+    char data[4]{};
+    std::size_t count = 99;
+    const auto read = [&] { return reader.read_block(small, 0, data, sizeof data, count); };
+    CHECK(read() == Card::Error::none && count == sizeof data);
+    CHECK(reader.read_block(small, sizeof data, data, sizeof data, count) == Card::Error::none && !count);
+    card.reply = TestCard::Reply::stalled;
+    CHECK(read() == Card::Error::none && !count);
+    card.reply = TestCard::Reply::partial_error;
+    CHECK(read() == Card::Error::missing && !count);
+    card.reply = TestCard::Reply::oversized;
+    CHECK(read() == Card::Error::io && !count);
     for (auto reply : {TestCard::Reply::oversized, TestCard::Reply::partial_error,
                        TestCard::Reply::stalled}) {
         card.reply = reply;

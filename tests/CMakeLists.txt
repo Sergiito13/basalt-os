@@ -263,3 +263,7 @@ endif()
 add_executable(basalt_lock_dispatch_test lock_dispatch_test.cpp)
 target_link_libraries(basalt_lock_dispatch_test PRIVATE basalt_core)
 add_test(NAME core.lock_dispatch COMMAND basalt_lock_dispatch_test)
+
+add_executable(basalt_local_documents_test local_documents_test.cpp)
+target_link_libraries(basalt_local_documents_test PRIVATE basalt_sim_card)
+add_test(NAME shell.local_documents COMMAND basalt_local_documents_test)

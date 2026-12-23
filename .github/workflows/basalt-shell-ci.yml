@@ -23,6 +23,13 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
 
+      - name: Check C++ boundaries and review tooling
+        if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Debug'
+        run: |
+          python3 -B tools/test-cpp-metrics.py
+          python3 -B tools/test-architecture.py
+          python3 -B tools/check_architecture.py
+
       - name: Configure
         run: >-
           cmake -S . -B build

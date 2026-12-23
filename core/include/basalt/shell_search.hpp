@@ -24,6 +24,7 @@ class ShellSearch {
     Card::Error advance(const Card &, Page &) noexcept;
 
   private:
+    void reset() noexcept;
     enum class Mode { none, names, contents, text_preview, count_lines };
     Card::Error find(const Card &, Page &) noexcept;
     Card::Error scan_text(const Card &, Page &) noexcept;

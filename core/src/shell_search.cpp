@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace basalt {
 
@@ -13,9 +14,15 @@ static char fold_ascii(char byte, bool enabled) noexcept {
     return enabled && byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + ('a' - 'A')) : byte;
 }
 
+void ShellSearch::reset() noexcept {
+    // Rebuild the bounded traversal state in place, like Shell::reset.
+    this->~ShellSearch();
+    ::new (this) ShellSearch{};
+}
+
 Error ShellSearch::begin(const Card &card, const Card::Path &cwd, bool content,
                          std::string_view needle, std::string_view path, bool ignore_case) noexcept {
-    *this = ShellSearch{};
+    reset();
     if (needle.empty() || needle.size() > pattern_limit) return Error::invalid;
     Card::Info info;
     const auto error = card.locate(cwd, path, path_, info);
@@ -38,7 +45,7 @@ Error ShellSearch::begin(const Card &card, const Card::Path &cwd, bool content,
 
 Error ShellSearch::begin_text(const Card &card, const Card::Path &cwd, TextTool tool,
                              std::string_view path, unsigned limit) noexcept {
-    *this = ShellSearch{};
+    reset();
     if (limit > text_line_limit) return Error::invalid;
     Card::Info info;
     const auto located = card.locate(cwd, path, path_, info);

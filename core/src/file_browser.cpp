@@ -3,8 +3,16 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 namespace basalt {
+
+void FileBrowser::close() noexcept {
+    // Preserve the borrowed provider without staging a second browser on the stack.
+    const Card card = card_;
+    this->~FileBrowser();
+    ::new (this) FileBrowser{card};
+}
 
 void FileBrowser::open() noexcept {
     close();
@@ -14,7 +22,7 @@ void FileBrowser::open() noexcept {
 void FileBrowser::load() noexcept {
     count_ = 0;
     extra_ = false;
-    lines_ = {};
+    lines_.fill({});
     struct Window { FileBrowser &view; std::size_t skip; } state{*this, offset_};
     error_ = card_.list(path_, [](void *ctx, std::string_view name, Card::Info info) noexcept {
         auto &state = *static_cast<Window *>(ctx);

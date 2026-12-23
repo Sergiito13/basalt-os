@@ -19,6 +19,8 @@ idf_component_register(
                   esp_driver_ledc nvs_flash esp_timer esp_hw_support bootloader_support mbedtls esp_adc esp_app_format heap ${wifi_components}
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
+# Local product/component diagnostics; do not change global ESP-IDF SDK policy.
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wformat=2 -Wswitch -Werror=format -Werror=return-type)
 if(NOT CONFIG_BASALT_SD_SMOKE)
     include("${CMAKE_CURRENT_LIST_DIR}/${ui}/teide.cmake")
     target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

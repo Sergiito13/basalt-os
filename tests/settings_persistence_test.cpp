@@ -126,7 +126,9 @@ bool recovery() {
     store.durable = historical(11);
     const auto legacy = store.durable;
     LockFlow flow(verify, nullptr, Card{false}, true, nullptr, nullptr, &history);
+    CHECK(flow.settings_integrity() == ConfigurationIntegrity::unknown);
     flow.load_settings(store);
+    CHECK(flow.settings_integrity() == ConfigurationIntegrity::legacy);
     CHECK(flow.screen() == S::lock && flow.brightness() == 60 && store.writes == 0);
     CHECK(enter(flow, u"wrong") && flow.screen() == S::lock);
     CHECK(enter(flow, u"ok") && flow.screen() == S::menu && store.writes == 0);
@@ -151,6 +153,7 @@ bool recovery() {
     const auto corrupt = store.durable;
     LockFlow damaged(verify, nullptr, Card{false}, true, nullptr, nullptr, &history);
     damaged.load_settings(store);
+    CHECK(damaged.settings_integrity() == ConfigurationIntegrity::invalid);
     CHECK(damaged.screen() == S::lock && damaged.brightness() == 100 && store.writes == 2);
     CHECK(enter(damaged, u"wrong") && damaged.screen() == S::lock && store.writes == 2);
     CHECK(enter(damaged, u"ok") && damaged.screen() == S::recovery &&
@@ -166,9 +169,18 @@ bool recovery() {
     CHECK(SettingsStore::decode(store.durable, values) && values == SettingsValues{});
     LockFlow recovered(verify, nullptr, Card{false}, true, nullptr, nullptr, &history);
     recovered.load_settings(store);
+    CHECK(recovered.settings_integrity() == ConfigurationIntegrity::crc_valid);
     CHECK(enter(recovered, u"wrong") && recovered.screen() == S::lock);
     CHECK(enter(recovered, u"ok") && recovered.screen() == S::menu);
     CHECK(store.writes == 4 && history.reads == 0 && history.writes == 0 && history.erases == 0);
+    Store fresh;
+    fresh.state = SettingsStore::Read::missing;
+    LockFlow initial(verify, nullptr);
+    initial.load_settings(fresh);
+    CHECK(initial.settings_integrity() == ConfigurationIntegrity::defaults && !fresh.writes);
+    fresh.state = SettingsStore::Read::io;
+    initial.load_settings(fresh);
+    CHECK(initial.settings_integrity() == ConfigurationIntegrity::unreadable && !fresh.writes);
     return true;
 }
 }

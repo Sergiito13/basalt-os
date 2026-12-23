@@ -141,6 +141,7 @@ class LockFlow {
     int accent_index() const noexcept { return accent_index_; }
     void load_settings(SettingsStore &store) noexcept;
     SettingsStatus settings_status() const noexcept;
+    ConfigurationIntegrity settings_integrity() const noexcept;
     ResetSettingsNotice reset_settings_notice() const noexcept { return reset_settings_notice_; }
     RecoveryFault recovery_fault() const noexcept { return recovery_fault_; }
     bool recovery_can_reset() const noexcept { return settings_store_ != nullptr; }

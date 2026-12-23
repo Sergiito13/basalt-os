@@ -241,6 +241,9 @@ const Case cases[] = {
     {"brightness", [](Fixture &f) {
         CHECK(f.run(u"brightness 40") && f.flow.brightness() == 40 && f.line() == "Brillo: 40%");
         CHECK(f.run(u"brightness 101") && f.shell().output() == ShellOutput::error && f.flow.brightness() == 40);
+        CHECK(f.run(u"brightness 010") && f.flow.brightness() == 10 && f.line() == "Brillo: 10%");
+        CHECK(f.run(u"brightness 100") && f.flow.brightness() == 100);
+        CHECK(f.run(u"brightness 0010") && f.shell().output() == ShellOutput::error && f.flow.brightness() == 100);
         return true;
     }, "brillo"},
     {"open", [](Fixture &f) {

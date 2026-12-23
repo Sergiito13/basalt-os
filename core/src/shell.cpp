@@ -2050,17 +2050,12 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
         if (!args.empty()) {
             auto value = args;
             while (!value.empty() && value.front() == ' ') value.remove_prefix(1);
-            int level = 0;
-            bool valid = !value.empty() && value.size() <= 3;
-            for (char ch : value) {
-                if (!valid || ch < '0' || ch > '9') { valid = false; break; }
-                level = level * 10 + ch - '0';
-            }
-            if (!valid || level < 10 || level > 100) {
+            unsigned level = 0;
+            if (value.size() > 3 || !parse_number(value, 100, level) || level < 10) {
                 output_ = ShellOutput::error;
                 return print("Usa brillo de 10 a 100");
             }
-            system_->brightness = level;
+            system_->brightness = static_cast<int>(level);
         }
         std::snprintf(lines_[0].value.data(), columns + 1, "Brillo: %d%%", system_->brightness);
         if (verb == "tabaiba") lines_[1] = {"Ahorro automatico no disponible"};

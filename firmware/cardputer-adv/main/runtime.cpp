@@ -92,7 +92,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
         diagnostics.record_flash(read_flash());
-        diagnostics.record_memory(read_memory());
+        const auto memory = read_memory();
+        diagnostics.record_memory(memory);
+        flow.observe_memory_margin(memory.largest);
         diagnostics.configuration = flow.settings_integrity();
         journal.observe_boot(diagnostics, boot_ms());
         // Reveal only states we actually know. No SD mount, radio, or extra write.
@@ -123,7 +125,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     DisplayIdle idle;
     int light = -1;
     bool dirty = true;
-    std::optional<std::uint64_t> first_paint;
+    std::optional<std::uint64_t> first_paint, last_ram_check;
     const auto fail = [&](PeripheralFault fault) {
         const auto now_ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         return PeripheralOutcome{fault, first_paint ? now_ms - *first_paint : 0};
@@ -159,8 +161,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
                               flow.screen() != LockScreen::powered_off;
         const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS, sd.io_fault());
         if (media_changed) flow.storage_changed(sd.mounted());
+        dirty |= flow.observe_media_health(media.diagnostic());
         if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
         const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+        if (unlocked && (!last_ram_check || ms - *last_ram_check >= ResourceMonitor::interval_ms)) {
+            last_ram_check = ms;
+            constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+            dirty |= flow.observe_memory_margin(heap_caps_get_largest_free_block(caps));
+        }
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
         const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
@@ -174,6 +182,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             flow.storage_changed(sd.mounted());
             dirty = true;
         }
+        dirty |= flow.observe_media_health(media.diagnostic());
         journal.observe_media(diagnostics.storage, media.diagnostic(), ms);
         diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();

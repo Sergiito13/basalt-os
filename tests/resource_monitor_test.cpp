@@ -252,6 +252,23 @@ int main() {
     }
     CHECK(different && logged.press(LockKey::escape));
     CHECK(logged.screen() == LockScreen::terminal && journal.size() == 1);
+    // Compare the actual projected status band, not a mock label.
+    auto normal = preview::ui_state(logged);
+    std::array<std::uint16_t, screen_width> normal_pixels{}, degraded_pixels{};
+    render_row(normal, 5, normal_pixels.data());
+    CHECK(logged.observe_memory_margin(0));
+    auto degraded = preview::ui_state(logged);
+    CHECK(degraded.header_notice == HeaderNotice::degraded_ram);
+    render_row(degraded, 5, degraded_pixels.data());
+    CHECK(normal_pixels != degraded_pixels);
+    for (auto c : std::u16string_view{u"monitor"}) CHECK(logged.type(c));
+    CHECK(logged.press(LockKey::enter) && logged.monitor().page() == 0);
+    degraded = preview::ui_state(logged);
+    CHECK(degraded.degraded.has(DegradedCause::ram));
+    render_row(degraded, 12, normal_pixels.data());
+    CHECK(logged.observe_memory_margin(diagnostic_heap_warn));
+    render_row(preview::ui_state(logged), 12, degraded_pixels.data());
+    CHECK(normal_pixels != degraded_pixels);
     std::printf("Monitor=%zu LockFlow=%zu EventLog=%zu\n",
                 sizeof(ResourceMonitor), sizeof(LockFlow), sizeof(EventLog));
 }

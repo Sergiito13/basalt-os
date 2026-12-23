@@ -337,15 +337,20 @@ void floating_notice(const Row& row) noexcept {
     case HeaderNotice::settings_saved: label = "Guardado"; break;
     case HeaderNotice::saver_enabled: label = "Ahorro activo"; break;
     case HeaderNotice::saver_disabled: label = "Sin ahorro"; break;
+    case HeaderNotice::degraded_sd: label = "Degradado SD"; break;
+    case HeaderNotice::degraded_ram: label = "Degradado RAM"; break;
+    case HeaderNotice::degraded_wifi: label = "Degradado RED"; break;
+    case HeaderNotice::degraded_multiple: label = "Degradado +"; break;
     default: return;
     }
     // A longer future label must be shortened rather than covering status or title.
     if (std::strlen(label) * 6 > width - 8) return;
     const int d = std::min(row.y - badge.top, badge.bottom - 1 - row.y);
     const int inset = d == 0 ? 2 : d == 1 ? 1 : 0;
-    const auto tint = scale_ink(row.highlight, 21);
+    const auto accent = row.header_notice >= HeaderNotice::degraded_sd ? row.theme.danger : row.highlight;
+    const auto tint = scale_ink(accent, 21);
     row.fill(badge.left + inset, row.y, width - 2*inset, 1, tint);
-    outline(row, badge, row.highlight);
+    outline(row, badge, accent);
     text(row, (badge.left + badge.right) / 2, 3, label, row.theme.text, 1, true);
 }
 

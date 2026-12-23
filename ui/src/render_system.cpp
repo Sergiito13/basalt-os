@@ -77,7 +77,12 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
     const auto *monitor = state.monitor;
     if (!monitor) return;
     const auto event_page = monitor->page() == ResourceMonitor::pages;
-    text(row, 8, 10, event_page ? "Registro de eventos" :
+    static constexpr const char *degraded_titles[]{"", "Degradado: SD", "Degradado: RAM",
+        "Degradado: SD RAM", "Degradado: RED", "Degradado: SD RED",
+        "Degradado: RAM RED", "Degradado: SD RAM RED"};
+    if (monitor->page() == 0 && state.degraded.active())
+        text(row, 8, 10, degraded_titles[state.degraded.mask()], row.theme.danger);
+    else text(row, 8, 10, event_page ? "Registro de eventos" :
          monitor->page() == 3 ? "Diagnosticos del sistema" : monitor->title(), row.highlight);
     static_assert(ResourceMonitor::pages == 4);
     static constexpr const char *pages[]{"1/4", "2/4", "3/4", "4/4"};

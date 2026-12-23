@@ -89,7 +89,42 @@ bool documents() {
     editor.detach_storage();
     CHECK(editor.dirty() && !editor.writable() && editor.content() == "Za\tb\n\xc3\xb1\n"sv);
     CHECK(files.back() && files.error() == Card::Error::missing);
+    files.close();
+    files.close();
+    CHECK(files.path() == "/sd"sv && files.empty() && files.selected() == 0);
+    CHECK(!files.reading() && !files.preview()[0][0] && !files.available());
+    CHECK(files.error() == Card::Error::none);
+    volume.set_present(true);
+    files.open();
+    CHECK(files.available() && !files.empty() && files.error() == Card::Error::none);
+    volume.set_present(false);
     CHECK(run(shell, "less \"a b.txt\"") && shell.output() == ShellOutput::error);
+    return true;
+}
+
+bool restart_search() {
+    preview::SimCard volume;
+    const Card card{volume};
+    const Card::Path root{'/'};
+    const auto path = "/sd/docs/nota.txt"sv;
+    CHECK(volume.replace_text(path.data(), "Uno\r\ndos\n") == Card::Error::none);
+    ShellSearch search;
+    ShellSearch::Page page{};
+    using Tool = ShellSearch::TextTool;
+    for (int pass = 0; pass < 16; ++pass) {
+        CHECK(search.begin(card, root, true, "uno", path, true) == Card::Error::none);
+        CHECK(search.advance(card, page) == Card::Error::none && search.matched());
+        CHECK(page[0].data() == "1: Uno"sv);
+        CHECK(search.begin_text(card, root, Tool::count_newlines, path) == Card::Error::none);
+        CHECK(search.counting() && !search.matched());
+        CHECK(search.advance(card, page) == Card::Error::none && page[0].data() == "2 lineas"sv);
+        CHECK(search.begin_text(card, root, Tool::tail, path, 1) == Card::Error::none);
+        CHECK(search.text_preview() && !search.tail_limited());
+        CHECK(search.advance(card, page) == Card::Error::none && page[0].data() == "dos"sv);
+        CHECK(search.begin(card, root, true, "", path) == Card::Error::invalid);
+        CHECK(!search.active() && !search.matched() && !search.counting());
+        CHECK(search.advance(card, page) == Card::Error::none && !page[0][0]);
+    }
     return true;
 }
 
@@ -113,4 +148,4 @@ bool command_line() {
 }
 } // namespace
 
-int main() { return documents() && command_line() ? 0 : 1; }
+int main() { return documents() && restart_search() && command_line() ? 0 : 1; }

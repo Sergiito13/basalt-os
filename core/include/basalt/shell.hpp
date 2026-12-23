@@ -156,6 +156,7 @@ class Shell {
     Result submit() noexcept;
 
   private:
+    struct Completion;
     void follow_cursor() noexcept;
     bool apply_completion(int start, int end, std::string_view) noexcept;
     void archive_output() noexcept;

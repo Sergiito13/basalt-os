@@ -224,3 +224,43 @@ física de velocidad, energía ni memoria libre.
 
 El commit de este informe cierra REF-011. Consultar los 35 commits con
 `git log --reverse --oneline bc3db3b..HEAD` en la revisión de entrega.
+
+## Consolidación posterior a REF-011
+
+CI del [PR #49](https://github.com/Sergiito13/basalt-os/pull/49), HEAD
+`6b7e6017e5cd11f1cdfec7bcd659d416304c002b`: [host](https://github.com/Sergiito13/basalt-os/actions/runs/51300704426) 4/4 y [ADV](https://github.com/Sergiito13/basalt-os/actions/runs/51300704517) 3/3.
+Windows 115/115 por perfil, Linux 108/108 por perfil y 3/3 controles
+adicionales en Debug sin UI. Los binarios de esa revisión son:
+
+| Perfil | Imagen (bytes) | Libres | Sobre reserva de 32768 | DIRAM enlazada |
+| --- | ---: | ---: | ---: | ---: |
+| interactive | 995392 | 53184 | 20416 | 143931 |
+| smoke | 318208 | 730368 | 697600 | 69979 |
+| diagnostics | 1007840 | 40736 | 7968 | 144163 |
+
+Interactive y diagnostics disminuyen 2048 bytes respecto a #48 y smoke
+no cambia. La DIRAM enlazada no cambia; no equivale a memoria libre física.
+Quedan pendientes las mediciones de la placa.
+
+La revisión acotada de los avisos confirmó dos diagnósticos GCC: formato
+potencialmente truncado en el indicador de batería (Debug) y listado de
+alias locales (Release). MSVC ya no mostró el C4244 histórico. Se acota el
+valor numérico de batería y cada campo de alias sin variar las entradas
+válidas; pruebas del icono y alias con límites incluidos (`cbf97a3`,
+`a84fd68`). Se reutiliza además `parse_number` para brillo respetando los
+límites anteriores, incluidos ceros iniciales (`9a0ee33`). Pasaron las diez
+comprobaciones locales dirigidas (dos de UI, cinco de alias/catálogo y tres
+de brillo), sin retocar referencias visuales. Se debe comprobar CI exacta
+tras estos commits; los resultados anteriores no se atribuyen al nuevo HEAD.
+
+La función `Shell::execute` mantiene el despacho de operaciones ya
+caracterizado, y `shell.cpp` sigue concentrando el catálogo y los manejadores
+locales. Dividirlo de nuevo únicamente por tamaño o trasladar las ramas
+restantes sin una necesidad de reutilización demostrada no resuelve la
+complejidad semántica y puede afectar al margen de flash. Las rutas de búsqueda
+y herramientas no se unifican porque divergen en política de exceso y cursor;
+se conserva el código común ya extraído. Las conversiones de la sonda estricta
+se revisarán por riesgo y contrato al modificar esos módulos; no se deshabilita
+ningún control ni se introduce un cambio masivo cosmético. El dato de cobertura
+de la muestra REF-011 sigue identificado como histórico, no como una ejecución
+nueva de cobertura tras esta consolidación.

@@ -1,9 +1,18 @@
 #include "basalt/file_browser.hpp"
+#include "card_preview.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 namespace basalt {
+
+void FileBrowser::close() noexcept {
+    // Preserve the borrowed provider without staging a second browser on the stack.
+    const Card card = card_;
+    this->~FileBrowser();
+    ::new (this) FileBrowser{card};
+}
 
 void FileBrowser::open() noexcept {
     close();
@@ -13,7 +22,7 @@ void FileBrowser::open() noexcept {
 void FileBrowser::load() noexcept {
     count_ = 0;
     extra_ = false;
-    lines_ = {};
+    lines_.fill({});
     struct Window { FileBrowser &view; std::size_t skip; } state{*this, offset_};
     error_ = card_.list(path_, [](void *ctx, std::string_view name, Card::Info info) noexcept {
         auto &state = *static_cast<Window *>(ctx);
@@ -58,10 +67,7 @@ bool FileBrowser::enter() noexcept {
     std::array<char, 96> block{};
     std::size_t bytes = 0;
     error_ = card_.read_block(next, 0, block.data(), block.size(), bytes);
-    if (error_ != Card::Error::none || bytes > block.size()) {
-        if (error_ == Card::Error::none) error_ = Card::Error::io;
-        return true;
-    }
+    if (error_ != Card::Error::none) return true;
     if (!bytes) {
         if (info.bytes) error_ = Card::Error::io;
         else preview_[0] = {"Archivo vacio"};
@@ -72,14 +78,14 @@ bool FileBrowser::enter() noexcept {
         const auto ch = static_cast<unsigned char>(block[i]);
         if (ch == '\r') continue;
         if (ch == '\n') { ++line; col = 0; continue; }
-        if (ch < 32 && ch != '\t') {
+        const char cell = card_preview::cell(ch);
+        if (!cell) {
             preview_ = {};
             error_ = Card::Error::binary;
             return true;
         }
         if (col == preview_[line].size() - 1) { ++line; col = 0; }
-        if (line < preview_.size()) preview_[line][col++] = ch == '\t' ? ' ' :
-                                                           ch < 127 ? static_cast<char>(ch) : '?';
+        if (line < preview_.size()) preview_[line][col++] = cell;
     }
     return true;
 }

@@ -48,7 +48,8 @@ int main() {
     struct Media {
         PeripheralLease owner;
         bool detach_ok = false;
-        unsigned mounts = 0, unmounts = 0;
+        unsigned mounts = 0, unmounts = 0, probes = 0;
+        basalt::Card::Space sample{1024, 512};
         bool mounted() const { return owner.ready(); }
         void attach() { owner.acquired_bus(); owner.acquired_child(); owner.enable(); }
         void unmount() {
@@ -61,7 +62,8 @@ int main() {
             attach();
         }
         basalt::Card::Error space(basalt::Card::Space &out) {
-            out = {1024, 512};
+            ++probes;
+            out = sample;
             return basalt::Card::Error::none;
         }
     } media;
@@ -75,6 +77,27 @@ int main() {
     media.detach_ok = true;
     CHECK(!poll.update(media, true, 5099) && media.mounts == 1);
     CHECK(poll.update(media, true, 5100) && media.mounts == 2 && media.mounted());
+
+    // Poll across the 32-bit wrap. Discard cached metadata on the first bad sample.
+    Media removable;
+    removable.detach_ok = true;
+    removable.attach();
+    MediaPoll clock;
+    basalt::Card::Space cached{};
+    constexpr std::uint32_t start = 0xfffffff0u;
+    CHECK(!clock.update(removable, true, start) && clock.snapshot(cached) && cached.free == 512);
+    removable.sample = {1024, 1025};
+    CHECK(!clock.update(removable, true, start + 4999u) && removable.probes == 1);
+    CHECK(clock.update(removable, true, start + 5000u) && removable.probes == 2);
+    CHECK(!clock.snapshot(cached) && removable.unmounts == 1 && !removable.owner.pending());
+    CHECK(!clock.update(removable, true, start + 9999u) && removable.mounts == 0);
+    CHECK(clock.update(removable, true, start + 10000u) && removable.mounts == 1);
+    CHECK(!clock.snapshot(cached));
+    removable.sample = {2048, 256};
+    CHECK(!clock.update(removable, true, start + 15000u) && clock.snapshot(cached));
+    CHECK(cached.total == 2048 && cached.free == 256 && removable.probes == 3);
+    CHECK(clock.update(removable, true, start + 15001u, true) && !clock.snapshot(cached));
+    CHECK(removable.probes == 3 && removable.unmounts == 2 && !removable.owner.pending());
 
     PeripheralRetry retry;
     constexpr std::array<std::uint32_t, 9> expected{3000, 6000, 12000, 24000, 48000, 60000, 60000, 60000, 60000};

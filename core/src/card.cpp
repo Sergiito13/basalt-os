@@ -178,7 +178,12 @@ Card::Error Card::read_block(const Path &path, std::uint64_t offset, char *out, 
     if (error != Error::none) return error;
     if (info.directory) return Error::is_directory;
     if (offset >= info.bytes) return Error::none;
-    if (provider_) return provider_->read(path.data(), offset, out, capacity, size);
+    if (provider_) {
+        const auto status = provider_->read(path.data(), offset, out, capacity, size);
+        if (status == Error::none && size <= capacity) return Error::none;
+        size = 0;
+        return status == Error::none ? Error::io : status;
+    }
     for (const auto &entry : entries) {
         if (std::string_view(path.data()) != entry.path) continue;
         size = static_cast<std::size_t>(std::min<std::uint64_t>(capacity, info.bytes - offset));

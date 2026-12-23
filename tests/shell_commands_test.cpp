@@ -1,7 +1,10 @@
 #include "basalt/lock_flow.hpp"
 #include "sim_card.hpp"
 
+#include <algorithm>
+#include <array>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -92,7 +95,7 @@ struct Case {
     std::string_view spanish;
 };
 
-// Keep one named case per command. CMake compares these names with Shell's help catalogue.
+// One named case per built-in command. CTest discovers the compiled keys.
 const Case cases[] = {
     {"help", [](Fixture &f) {
         CHECK(f.run(u"help") && f.shell().output() == ShellOutput::help);
@@ -238,6 +241,9 @@ const Case cases[] = {
     {"brightness", [](Fixture &f) {
         CHECK(f.run(u"brightness 40") && f.flow.brightness() == 40 && f.line() == "Brillo: 40%");
         CHECK(f.run(u"brightness 101") && f.shell().output() == ShellOutput::error && f.flow.brightness() == 40);
+        CHECK(f.run(u"brightness 010") && f.flow.brightness() == 10 && f.line() == "Brillo: 10%");
+        CHECK(f.run(u"brightness 100") && f.flow.brightness() == 100);
+        CHECK(f.run(u"brightness 0010") && f.shell().output() == ShellOutput::error && f.flow.brightness() == 100);
         return true;
     }, "brillo"},
     {"open", [](Fixture &f) {
@@ -532,6 +538,10 @@ const Case cases[] = {
     }, "chacho"},
     {"alias", [](Fixture &f) {
         CHECK(f.run(u"alias hogar pwd") && f.run(u"hogar") && f.line() == "/");
+        CHECK(f.run(u"alias abcdefghijkl checksum"));
+        CHECK(f.run(u"alias") && f.line() == "hogar -> pwd" &&
+              f.line(1) == "abcdefghijkl -> checksum");
+        CHECK(f.run(u"alias abcdefghijklm pwd") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"alias hogar2 hogar") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"alias listar pwd") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"alias hogar reiniciar") && f.shell().output() == ShellOutput::error);
@@ -559,10 +569,51 @@ const Case cases[] = {
         return true;
     }, "quitarvar"},
 };
+
+// An empty palette query returns the Spanish name and the English alternate
+// (or a single name for identical spellings). Compare by identity, not rank.
+bool matches_catalogue(const Shell &shell, const Case *entries, std::size_t count) {
+    std::array<bool, std::size(cases)> seen{};
+    if (count != seen.size() || count != static_cast<std::size_t>(shell.palette_count())) return false;
+    for (int i = 0; i < shell.palette_count(); ++i) {
+        const auto hit = shell.palette_hit(i);
+        if (!hit.name) return false;
+        const std::string_view name = hit.alternate ? hit.alternate : hit.name;
+        unsigned matches = 0;
+        for (std::size_t j = 0; j < count; ++j) {
+            if (entries[j].name != name) continue;
+            if (seen[j] || entries[j].spanish != hit.name) return false;
+            seen[j] = true;
+            ++matches;
+        }
+        if (matches != 1) return false;
+    }
+    return true;
+}
+
+bool check_catalogue() {
+    Shell shell;
+    CHECK(shell.open_palette());
+    constexpr auto count = std::size(cases);
+    CHECK(matches_catalogue(shell, cases, count));
+    CHECK(!matches_catalogue(shell, cases, count - 1));
+    std::array<Case, count> edited{};
+    std::copy_n(cases, count, edited.begin());
+    edited[0].spanish = "invalid";
+    CHECK(!matches_catalogue(shell, edited.data(), count));
+    edited[0] = edited[1];
+    CHECK(!matches_catalogue(shell, edited.data(), count));
+    return true;
+}
 } // namespace
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
+    if (std::string_view(argv[1]) == "--catalogue") return check_catalogue() ? 0 : 1;
+    if (std::string_view(argv[1]) == "--list") {
+        for (const auto &entry : cases) std::cout << entry.name << ' ';
+        return std::cout ? 0 : 1;
+    }
     for (const auto &entry : cases) {
         if (entry.name != argv[1]) continue;
         for (auto spelling : {entry.name, entry.spanish}) {

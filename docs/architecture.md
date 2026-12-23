@@ -1,17 +1,39 @@
 # Architecture
 
-## Desktop foundation
+## Dependency rules and entry points
 
-The root `CMakeLists.txt` is the desktop entry point and the source of the
-project version. It supplies the version to the core at build time.
+| Module | May consume | Responsibility |
+| --- | --- | --- |
+| core | Portable C++17 and its own headers | Session and input policy, apps, shell, files, service contracts and state |
+| ui | Public core, private render helpers, generated Teide asset | Borrowed presentation state and RGB565 rows |
+| simulator | Public core/UI and host APIs | Console, in-memory card, [Studio bridge](studio-bridge.md) and Windows preview |
+| firmware | Public core/UI and ESP-IDF | Board resources, scheduling, physical input and transfers |
+| tests | Subjects under test and synthetic providers | Observable behavior, including host-testable device logic |
 
-- `core/` contains the platform-independent C++17 core. Its public
-  `basalt::system_identity()` function returns views of the system name and
-  version with static storage duration.
-- `simulator/` builds the desktop console executable. It reads the shared
-  identity from the core and writes it to standard output.
-- `tests/` uses CTest to check the core identity directly and to verify the
-  simulator's exit status and output.
+Keep the platform adapters independent. Public headers must not expose private
+implementation headers. Production does not depend on tests. Providers must
+outlive their consumers, and borrowed UI state is valid only while its owners
+are alive. See [ADR 0001](adr/0001-portable-core.md), the
+[quality gates](quality-gates.md), [REF baseline](architecture/refactoring-baseline.md)
+and [measured results](architecture/refactoring-results.md).
+
+The [session projection](adr/0002-session-projection.md) borrows models
+from `LockFlow`. Session expiry and quick lock precede the screen handlers
+for settings, workspace and navigation. See [ADR 0003](adr/0003-text-and-dispatch.md)
+for event ownership, text layout boundaries and resource measurements.
+
+The root `CMakeLists.txt` supplies the desktop version. The console prints
+`basalt::system_identity()` using static-lifetime views. Enabling pixel UI
+adds the local bridge and, on Windows, the native preview. Each adapter maps
+platform events to shared logic and decorates its own snapshots.
+[ADR 0004](adr/0004-local-commands-and-input.md) describes local file
+commands, text previews, keyboard batches and platform polling order.
+
+The [source manifest and projection decision](adr/0002-session-projection.md)
+describes the shared core inputs, profile order and model lifetimes.
+`basalt/session_ui.hpp` projects the session into a borrowed `UiState`.
+`simulator/src/preview_state.hpp` and the ADV adapter supply the remaining
+platform behavior. The renderer still consumes the same public row API.
 
 ## Device build
 
@@ -19,8 +41,8 @@ The M5Stack Cardputer ADV uses an ESP32-S3FN8 in its Stamp-S3A module.
 [Official M5Stack Cardputer ADV documentation](https://docs.m5stack.com/en/core/Cardputer-Adv).
 
 The ESP-IDF project has its own entry point and registers the
-shared core sources as an ESP-IDF component. That build supplies the
-core with the same project version. Device-specific code and FreeRTOS
+shared core sources as an ESP-IDF component. The interactive runtime
+reads its version from the ESP-IDF application descriptor. Device-specific code and FreeRTOS
 belong to the device build. The desktop entry point uses the host
 toolchain and the core stays free of ESP-IDF and FreeRTOS dependencies.
 
@@ -39,7 +61,10 @@ The private renderer files separate responsibilities:
 - `pixel_ui.cpp`: public row dispatch and final brightness scaling.
 - `render_primitives.cpp`: glyphs, text, outline and key hints.
 - `render_chrome.cpp`: lock screen, menu, common header and footer.
-- `render_terminal.cpp`: terminal, editor and file viewer.
+- `render_terminal.cpp` composes Terminal and resolves shared text colors.
+- `render_text.hpp` declares private text helpers and key hints.
+- `render_welcome.cpp` draws the two welcome variants.
+- `render_documents.cpp` renders Editor and Viewer.
 - `render_system.cpp`: settings, file browser, monitor and recovery presentation.
 - `render_apps.cpp`: application cards and utility presentation.
 
@@ -53,13 +78,15 @@ On Cardputer ADV, the session loop and its cleanup ordering remain in
 the read-only projection of session state into a display snapshot is in
 `runtime_snapshot.cpp`. It can be exercised on the host without ESP-IDF.
 
-`ui.render_equivalence` verifies 21 screens, four themes, desktop and physical
+`ui.render_equivalence` verifies 21 screens, four system accents, desktop and physical
 keyboard presentation, and three deterministic state variants (504 frames) by
-per-screen RGB565 digests captured on the original renderer at
-`771d8ee`; each row also checks its surrounding buffer sentinels.
+per-screen RGB565 digests based on the renderer at
+`771d8ee` and subsequent reviewed visual changes. Each row also checks
+its surrounding buffer sentinels.
 `device.runtime_snapshot` verifies the device display state mapping for a
 synthetic locked session. Existing screen and lifecycle tests remain in place.
 This is simulator/host evidence, not physical hardware validation.
+
 ## Ciclo de vida de aplicaciones incluidas (fase 1)
 
 `AppLifecycle` mantiene un propietario único en el núcleo compartido C++17:

@@ -74,7 +74,7 @@ void TextEditor::open(const Card::Path &name) noexcept {
         const auto request = static_cast<std::size_t>(std::min<std::uint64_t>(96, info.bytes - offset));
         std::size_t got = 0;
         const auto status = card_.read_block(resolved, offset, text_.data() + offset, request, got);
-        if (status != Card::Error::none || !got || got > request) {
+        if (status != Card::Error::none || !got) {
             message_ = error_message(status == Card::Error::none ? Card::Error::io : status);
             return;
         }

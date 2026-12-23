@@ -41,7 +41,7 @@ void battery_icon(const Row& row, bool demo, int top) noexcept {
     }
     row.fill(left+width+1, top+3, 1, 3, track);
     char digits[4] = "?";
-    if (percent >= 0) std::snprintf(digits, sizeof digits, "%u", static_cast<unsigned>(percent));
+    if (percent >= 0) std::snprintf(digits, sizeof digits, "%u", static_cast<unsigned>(static_cast<unsigned char>(percent)));
     text(row, left + width/2, top + 1, digits, ink565(0x000000), 1, true);
 }
 

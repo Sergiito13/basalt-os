@@ -1,8 +1,10 @@
 #include "basalt/shell_search.hpp"
+#include "card_preview.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace basalt {
 
@@ -12,9 +14,15 @@ static char fold_ascii(char byte, bool enabled) noexcept {
     return enabled && byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + ('a' - 'A')) : byte;
 }
 
+void ShellSearch::reset() noexcept {
+    // Rebuild the bounded traversal state in place, like Shell::reset.
+    this->~ShellSearch();
+    ::new (this) ShellSearch{};
+}
+
 Error ShellSearch::begin(const Card &card, const Card::Path &cwd, bool content,
                          std::string_view needle, std::string_view path, bool ignore_case) noexcept {
-    *this = ShellSearch{};
+    reset();
     if (needle.empty() || needle.size() > pattern_limit) return Error::invalid;
     Card::Info info;
     const auto error = card.locate(cwd, path, path_, info);
@@ -37,7 +45,7 @@ Error ShellSearch::begin(const Card &card, const Card::Path &cwd, bool content,
 
 Error ShellSearch::begin_text(const Card &card, const Card::Path &cwd, TextTool tool,
                              std::string_view path, unsigned limit) noexcept {
-    *this = ShellSearch{};
+    reset();
     if (limit > text_line_limit) return Error::invalid;
     Card::Info info;
     const auto located = card.locate(cwd, path, path_, info);
@@ -57,13 +65,8 @@ Error ShellSearch::begin_text(const Card &card, const Card::Path &cwd, TextTool 
     while (end > floor) {
         const auto amount = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), end - floor));
         const auto start = end - amount;
-        for (std::size_t read = 0; read < amount;) {
-            std::size_t got = 0;
-            const auto error = card.read_block(path_, start + read, block.data() + read, amount - read, got);
-            if (error != Error::none) return error;
-            if (!got || got > amount - read) return Error::io;
-            read += got;
-        }
+        const auto error = card_preview::read_exact(card, path_, start, block.data(), amount);
+        if (error != Error::none) return error;
         for (auto i = amount; i > 0; --i) {
             const auto boundary = start + i;
             // A final newline terminates the last line; it doesn't introduce another one.
@@ -175,18 +178,18 @@ Error ShellSearch::scan_text(const Card &card, Page &page) noexcept {
         const auto request = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), end - offset_));
         const auto error = card.read_block(path_, offset_, block.data(), request, size);
         if (error != Error::none) return error;
-        if (!size || size > request) return Error::io;
+        if (!size) return Error::io;
         for (std::size_t i = 0; i < size && has_rows(); ++i, ++offset_) {
             const auto ch = static_cast<unsigned char>(block[i]);
             if (count_only) { if (ch == '\n') ++line_no_; continue; }
             if (ch == '\n') { flush(); continue; }
             if (ch == '\r') continue;
-            if (ch < 32 && ch != '\t') return Error::binary;
+            const char cell = card_preview::cell(ch);
+            if (!cell) return Error::binary;
             line_open_ = true;
             const auto width = static_cast<unsigned>(preview ? columns : 24);
             if (preview_size_ < width)
-                current_line_[preview_size_++] = ch == '\t' ? ' ' :
-                                                 ch < 127 ? static_cast<char>(ch) : '?';
+                current_line_[preview_size_++] = cell;
             else line_clipped_ = true;
             if (!preview && !line_hit_) {
                 const auto byte = fold_ascii(static_cast<char>(ch), ignore_case_);

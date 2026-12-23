@@ -96,6 +96,25 @@ int main() {
     source.text = "a\r\nb\n";
     source.size = source.text.size();
     source.reads = 0;
+    {
+        Shell local{card};
+        const auto submit = [&](std::string_view command) {
+            for (char ch : command)
+                if (!local.type(static_cast<char16_t>(ch))) return false;
+            return local.submit() == Shell::Result::redraw;
+        };
+        // Hex and numbered tail fill a window across partial reads. Plain tail requires one read.
+        CHECK(submit("hex /sd/a") && source.reads == 5);
+        CHECK(std::string_view(local.lines()[0].value.data()).substr(17, 11) == "61 0D 0A 62");
+        CHECK(submit("tail -n 1 /sd/a") && std::string_view(local.lines()[0].value.data()) == "b");
+        CHECK(source.reads == 12);
+        CHECK(submit("tail /sd/a") && local.output() == ShellOutput::error && source.reads == 13);
+        source.mode = Mode::fault;
+        CHECK(submit("hex /sd/a") && local.output() == ShellOutput::error && source.reads == 14);
+        CHECK(submit("tail -n 1 /sd/a") && local.output() == ShellOutput::error && source.reads == 15);
+        source.mode = Mode::short_reads;
+        source.reads = 0;
+    }
     CHECK(tool.begin(Kind::diff, card, cwd, "/sd/a", "/sd/b") == Card::Error::none);
     for (unsigned i = 0; tool.active() && i < 50; ++i) {
         const auto reads = source.reads;

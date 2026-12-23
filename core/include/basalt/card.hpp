@@ -48,6 +48,8 @@ class Card {
     constexpr explicit Card(Provider &provider) noexcept : provider_(&provider) {}
     Error locate(const Path &cwd, std::string_view path, Path &result, Info &info) const noexcept;
     Error list(const Path &, Visit, void *) const noexcept;
+    // A successful read reports at most capacity bytes. Zero can indicate EOF.
+    // On failure the count is zero and callers must discard the destination contents.
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
     Error append_note(std::string_view text) const noexcept;

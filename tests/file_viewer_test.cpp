@@ -125,6 +125,20 @@ int main(int argc, char **argv) {
     CHECK(viewer.next());
     settle(viewer);
     CHECK(viewer.marked(0) && std::string_view(viewer.row(0)) == "line 7");
+    // A close during a pending page cancels all reads, including after repeated closes.
+    storage.bytes.assign(2048, 'x');
+    viewer.open(path, ReadingFont::large);
+    const auto before_close = storage.transferred;
+    viewer.poll();
+    CHECK(viewer.busy() && storage.transferred == before_close + 768);
+    viewer.close();
+    viewer.close();
+    CHECK(!viewer.busy() && !viewer.finding() && !viewer.marked(0) && !viewer.query()[0]);
+    CHECK(!viewer.row(0)[0] && !viewer.path()[0] && !viewer.size() && !viewer.offset());
+    CHECK(viewer.font() == ReadingFont::compact && viewer.error() == Card::Error::none);
+    for (int i = 0; i < 16; ++i) CHECK(!viewer.poll());
+    CHECK(storage.transferred == before_close + 768 && !storage.writes);
+
     storage.bytes = std::string(120, 'A');
     viewer.open(path, ReadingFont::large);
     settle(viewer);

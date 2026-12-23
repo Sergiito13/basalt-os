@@ -1,15 +1,15 @@
-set(core "../../../core/src")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../core/sources.cmake")
 set(ui "../../../ui")
 set(wifi_components "")
-set(sources main.cpp sd_card.cpp "${core}/card.cpp" "${core}/shell.cpp" "${core}/shell_search.cpp" "${core}/shell_tools.cpp" "${core}/system_identity.cpp" "${core}/appearance.cpp")
+set(sources main.cpp sd_card.cpp ${BASALT_CORE_SD})
 if(NOT CONFIG_BASALT_SD_SMOKE)
     if(CONFIG_BASALT_BATTERY_MV)
         list(APPEND sources battery.cpp)
     endif()
     list(APPEND wifi_components esp_wifi esp_event app_update)
     include("${CMAKE_CURRENT_LIST_DIR}/${ui}/render_sources.cmake")
-    list(APPEND sources runtime.cpp runtime_snapshot.cpp display.cpp wifi_survey.cpp "${core}/wifi_inspector.cpp" ${BASALT_RENDER_SOURCES}
-         "${core}/lock_flow.cpp" "${core}/apps.cpp" "${core}/file_browser.cpp" "${core}/text_editor.cpp" "${core}/resource_monitor.cpp" "${core}/file_viewer.cpp")
+    list(APPEND sources runtime.cpp runtime_snapshot.cpp display.cpp wifi_survey.cpp
+         ${BASALT_CORE_WIFI} ${BASALT_RENDER_SOURCES} ${BASALT_CORE_SESSION})
 endif()
 
 idf_component_register(

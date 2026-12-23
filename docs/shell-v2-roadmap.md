@@ -239,7 +239,8 @@ Head publicado `150c289`, merge `e9aa4dd` a `develop` y CI 7/7.
 
 ## Fase 4: utilidades de archivos y sistema
 
-El catálogo contiene 48 operaciones. Cada pareja reutiliza una implementación
+En esta fase el catálogo llegó a 48 operaciones. El [control del catálogo](quality-gates.md)
+comprueba las 64 parejas de REF-010. Cada pareja reutiliza una implementación
 y se incluye en ayuda, catálogo F2 y Tab. El historial RAM y el scrollback
 usan las reglas de F1/F3; no se amplía la lista persistente ni se habilita
 escritura nueva en la microSD de Cardputer.

@@ -19,12 +19,18 @@ struct Sink {
 struct Bus {
     unsigned status = 1, count = 0, reads = 0, fail_at = 99, ack = 0;
     unsigned events[10]{};
+    unsigned final_status = 0xff, status_reads = 0;
+    bool ack_ok = true;
     bool read(unsigned reg, std::uint8_t &out) {
+        if (reg == 2 && ++status_reads == 2 && final_status != 0xff) {
+            out = static_cast<std::uint8_t>(final_status);
+            return true;
+        }
         if (reg == 4 && (reads >= 10 || reads == fail_at)) return false;
         out = static_cast<std::uint8_t>(reg == 2 ? status : reg == 3 ? count : events[reads++]);
         return true;
     }
-    bool write(unsigned reg, unsigned value) { ack = value; return reg == 2; }
+    bool write(unsigned reg, unsigned value) { ack = value; return ack_ok && reg == 2; }
 };
 } // namespace
 
@@ -158,8 +164,24 @@ int main() {
     CHECK(drain(partial, keyboard, sink) == Poll::fault && before == sink.calls);
     Bus invalid{1, 2, 0, 99, 0, {130, 137}};
     CHECK(drain(invalid, keyboard, sink) == Poll::lost && before == sink.calls);
+    // The final status and acknowledgement belong to the same atomic batch.
+    for (unsigned final_status : {1u, 9u, 4u}) {
+        keyboard.reset();
+        keyboard.apply(131, sink); // Fn + Up arms a repeat before the failed read.
+        CHECK(keyboard.apply(128 + codes[4], sink));
+        Bus late{1, 2, 0, 99, 0, {134, 6}};
+        late.final_status = final_status;
+        late.ack_ok = final_status != 1;
+        const auto calls = sink.calls;
+        CHECK(drain(late, keyboard, sink, 500) == (final_status == 9 ? Poll::lost : Poll::fault));
+        CHECK(late.reads == 2 && late.status_reads == 2 && late.ack == (final_status == 4 ? 0 : final_status));
+        CHECK(sink.calls == calls && !keyboard.repeat(1000, sink));
+        CHECK(keyboard.apply(134, sink) && sink.character == 'q'); // No stale Fn.
+    }
+    keyboard.reset();
+    const auto after_faults = sink.calls;
     Bus next{1, 3, 0, 99, 0, {130, 193, 195}};
-    CHECK(drain(next, keyboard, sink) == Poll::changed && sink.calls == before + 3);
+    CHECK(drain(next, keyboard, sink) == Poll::changed && sink.calls == after_faults + 3);
     CHECK(sink.key == LockKey::enter);
     Bus idle{0};
     for (unsigned i = 0; i < 8; ++i) {

@@ -53,3 +53,22 @@ file(SIZE "${WORK}/studio-frames.bin" count)
 if(NOT status EQUAL 2 OR NOT count EQUAL frame_bytes)
     message(FATAL_ERROR "Reserved input was not rejected cleanly")
 endif()
+
+# The boot trace and the live session accept the same bytes. A reserved
+# request ends the stream before it or any following request can draw.
+string(ASCII 8 9 13 27 32 126 128 129 130 131 132 133 134 keys)
+string(LENGTH "${keys}" key_count)
+foreach(prefix IN ITEMS "" "${ticks}")
+    string(LENGTH "${prefix}" prefix_count)
+    math(EXPR expected "${frame_bytes} * (1 + ${prefix_count} + ${key_count})")
+    foreach(reserved IN ITEMS 31 127 135)
+        string(ASCII ${reserved} invalid)
+        file(WRITE "${WORK}/studio-requests.bin" "${prefix}${keys}${invalid}${tick}")
+        execute_process(COMMAND "${BRIDGE}" INPUT_FILE "${WORK}/studio-requests.bin"
+            OUTPUT_FILE "${WORK}/studio-frames.bin" RESULT_VARIABLE status TIMEOUT 10)
+        file(SIZE "${WORK}/studio-frames.bin" count)
+        if(NOT status EQUAL 2 OR NOT count EQUAL expected)
+            message(FATAL_ERROR "Unexpected reply to byte ${reserved} after ${prefix_count} ticks")
+        endif()
+    endforeach()
+endforeach()

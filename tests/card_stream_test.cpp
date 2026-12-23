@@ -13,6 +13,7 @@ struct TestCard final : Card::Provider {
     mutable std::size_t bytes_read = 0, largest_read = 0;
     bool available = true;
     bool bad_read = false;
+    enum class Reply { normal, oversized, partial_error, stalled } reply = Reply::normal;
     bool mounted() const noexcept override { return available; }
     Card::Error stat(const char *path, Card::Info &info) const noexcept override {
         const std::string_view name(path);
@@ -32,6 +33,14 @@ struct TestCard final : Card::Provider {
     Card::Error read(const char *path, std::uint64_t offset, char *out, std::size_t cap,
                      std::size_t &count) const noexcept override {
         if (bad_read) return Card::Error::io;
+        // Report inconsistent metadata without ever writing beyond the destination.
+        if (reply == Reply::oversized) { count = cap + 1; return Card::Error::none; }
+        if (reply == Reply::stalled) { count = 0; return Card::Error::none; }
+        if (reply == Reply::partial_error) {
+            if (cap) out[0] = 'x';
+            count = cap ? 1 : 0;
+            return Card::Error::missing;
+        }
         const std::string_view name(path);
         if (name == "/sd/LOG.TXT") {
             count = static_cast<std::size_t>(std::min<std::uint64_t>(cap, size - offset));
@@ -129,6 +138,39 @@ int main() {
     card.bad_read = true;
     CHECK(flow.press(LockKey::enter) && !shell.paging() && line() == "Error de lectura de la SD");
     card.bad_read = false;
+    // Card owns the byte-count contract. Failures never publish a partial count.
+    const Card reader{card};
+    const Card::Path small{"/sd/SMALL.TXT"};
+    char data[4]{};
+    std::size_t count = 99;
+    const auto read = [&] { return reader.read_block(small, 0, data, sizeof data, count); };
+    CHECK(read() == Card::Error::none && count == sizeof data);
+    CHECK(reader.read_block(small, sizeof data, data, sizeof data, count) == Card::Error::none && !count);
+    card.reply = TestCard::Reply::stalled;
+    CHECK(read() == Card::Error::none && !count);
+    card.reply = TestCard::Reply::partial_error;
+    CHECK(read() == Card::Error::missing && !count);
+    card.reply = TestCard::Reply::oversized;
+    CHECK(read() == Card::Error::io && !count);
+    for (auto reply : {TestCard::Reply::oversized, TestCard::Reply::partial_error,
+                       TestCard::Reply::stalled}) {
+        card.reply = reply;
+        const bool missing = reply == TestCard::Reply::partial_error;
+        for (auto command : {u"more SMALL.TXT", u"hex SMALL.TXT", u"tail -n 1 SMALL.TXT"}) {
+            CHECK(run(command) && shell.output() == ShellOutput::error);
+            CHECK(!shell.paging() && !shell.searching() && line(1).empty());
+            CHECK(line() == (missing ? "Sin tarjeta SD" : "Error de lectura de la SD"));
+        }
+        FileViewer viewer{Card{card}};
+        viewer.open(Card::Path{"/sd/SMALL.TXT"});
+        CHECK(viewer.poll() && !viewer.busy() && !viewer.row(0)[0]);
+        CHECK(viewer.error() == (missing ? Card::Error::missing : Card::Error::io));
+        TextEditor editor{Card{card}};
+        editor.open(Card::Path{"/sd/SMALL.TXT"});
+        CHECK(!editor.ready() && !editor.dirty() && editor.content().empty());
+        card.reply = TestCard::Reply::normal;
+        CHECK(run(u"cat SMALL.TXT") && line() == "ok");
+    }
     CHECK(run(u"cd ..") && line() == "/");
     CHECK(run(u"ls /sdx") && line() == "No existe la ruta");
     card.available = true;

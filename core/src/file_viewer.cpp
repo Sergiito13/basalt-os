@@ -1,6 +1,7 @@
 #include "basalt/file_viewer.hpp"
 
 #include <algorithm>
+#include <new>
 
 namespace basalt {
 namespace {
@@ -24,13 +25,15 @@ void FileViewer::open(const Card::Path &path, ReadingFont font) noexcept {
 }
 
 void FileViewer::close() noexcept {
-    *this = FileViewer{card_};
+    const Card card = card_;
+    this->~FileViewer();
+    ::new (this) FileViewer{card};
 }
 
 void FileViewer::fail(Card::Error error) noexcept {
     error_ = error;
     task_ = Task::idle;
-    lines_ = {};
+    lines_.fill({});
     count_ = 0;
     status_ = error == Card::Error::binary ? "Archivo binario" :
               error == Card::Error::missing ? "Sin tarjeta SD" : "No se puede leer";
@@ -40,7 +43,7 @@ void FileViewer::load(std::uint64_t at) noexcept {
     top_ = cursor_ = line_start_ = at;
     count_ = used_ = 0;
     line_bytes_ = longest_ = 0;
-    lines_ = {};
+    lines_.fill({});
     offsets_ = {};
     next_page_ = size_;
     status_ = size_ ? "" : "Archivo vacio";
@@ -49,7 +52,7 @@ void FileViewer::load(std::uint64_t at) noexcept {
 
 bool FileViewer::read(std::uint64_t at, char *out, std::size_t n, std::size_t &got) noexcept {
     const auto error = card_.read_block(path_, at, out, n, got);
-    if (error == Card::Error::none && got && got <= n) return true;
+    if (error == Card::Error::none && got) return true;
     fail(error == Card::Error::none ? Card::Error::io : error);
     return false;
 }

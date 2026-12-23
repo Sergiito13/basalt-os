@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <optional>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -46,25 +47,24 @@ bool frame(const LockFlow &flow, const BootTrace *boot = nullptr) noexcept {
            std::fflush(stdout) == 0;
 }
 
-bool input(LockFlow &flow, int code) noexcept {
-    // One byte per request; only explicitly enumerated local UI keys and ASCII text.
+std::optional<LockKey> studio_key(int code) noexcept {
     switch (code) {
-        case 1: break; // clock/render tick
-        case 8: flow.press(LockKey::backspace); break;
-        case 9: flow.press(LockKey::tab); break;
-        case 13: flow.press(LockKey::enter); break;
-        case 27: flow.press(LockKey::escape); break;
-        case 128: flow.press(LockKey::left); break;
-        case 129: flow.press(LockKey::right); break;
-        case 130: flow.press(LockKey::up); break;
-        case 131: flow.press(LockKey::down); break;
-        case 132: flow.press(LockKey::help); break;
-        case 133: flow.press(LockKey::commands); break;
-        case 134: flow.press(LockKey::quick_lock); break;
-        default:
-            if (code < 32 || code > 126) return false;
-            flow.type(static_cast<char16_t>(code));
+    case 8: return LockKey::backspace;
+    case 9: return LockKey::tab;
+    case 13: return LockKey::enter;
+    case 27: return LockKey::escape;
+    case 128: return LockKey::left;
+    case 129: return LockKey::right;
+    case 130: return LockKey::up;
+    case 131: return LockKey::down;
+    case 132: return LockKey::help;
+    case 133: return LockKey::commands;
+    case 134: return LockKey::quick_lock;
+    default: return std::nullopt;
     }
+}
+
+void poll_session(LockFlow &flow) noexcept {
     flow.poll_auto_lock();
     // There are no network or remote-session providers. This polls local shell utilities.
     flow.poll_network();
@@ -72,7 +72,6 @@ bool input(LockFlow &flow, int code) noexcept {
     flow.poll_app();
     flow.expire_header_notice();
     flow.poll_monitor(static_cast<std::uint32_t>(monotonic()));
-    return true;
 }
 } // namespace
 
@@ -100,17 +99,18 @@ int main() {
     BootTrace boot{1, true, &diagnostics};
     if (flow.screen() != LockScreen::menu || !frame(flow, &boot)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
+        // Validate the same request alphabet during the trace and the live session.
+        const auto key = studio_key(code);
+        const bool tick = code == 1;
+        if (!key && !tick && (code < 32 || code > 126)) return 2;
         if (boot.visible <= BootTrace::lines) {
-            // The existing 250 ms Studio tick advances one displayed line.
-            // Valid keys during boot are discarded, not queued into the menu.
-            const bool valid_key = code == 1 || code == 8 || code == 9 ||
-                code == 13 || code == 27 || (code >= 32 && code <= 126) ||
-                (code >= 128 && code <= 134);
-            if (!valid_key) return 2;
-            if (code == 1) ++boot.visible;
+            // Only ticks advance boot. Discard other input before polling the session.
+            if (tick) ++boot.visible;
             if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr)) return 1;
         } else {
-            if (!input(flow, code)) return 2;
+            if (key) flow.press(*key);
+            else if (!tick) flow.type(static_cast<char16_t>(code));
+            poll_session(flow);
             if (!frame(flow)) return 1;
         }
     }

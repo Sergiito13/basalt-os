@@ -12,7 +12,7 @@ class FileBrowser {
     struct Line { std::array<char, Card::name_limit + 1> name{}; bool directory = false; };
     explicit constexpr FileBrowser(Card card = {}) noexcept : card_(card) {}
     void open() noexcept;
-    void close() noexcept { *this = FileBrowser{card_}; }
+    void close() noexcept;
     bool move(bool down) noexcept;
     bool enter() noexcept;
     bool back() noexcept;

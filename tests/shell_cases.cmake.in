@@ -1,0 +1,21 @@
+# CTest uses the legacy add_test signature in included test files.
+set(config "@CMAKE_BUILD_TYPE@")
+if(NOT "@CMAKE_CONFIGURATION_TYPES@" STREQUAL "")
+    set(config "${CTEST_CONFIGURATION_TYPE}")
+endif()
+file(READ "${CMAKE_CURRENT_LIST_DIR}/shell-runner-${config}.txt" runner)
+if(NOT EXISTS "${runner}")
+    add_test(shell.command.NOT_BUILT "@CMAKE_COMMAND@" -E false)
+else()
+    execute_process(COMMAND "${runner}" --list RESULT_VARIABLE result
+        OUTPUT_VARIABLE names OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT 10)
+    # Accept keys only, never interpret executable output as CMake code.
+    if(NOT "${result}" STREQUAL "0" OR NOT names MATCHES "^[a-z][a-z0-9_]*( [a-z][a-z0-9_]*)*$")
+        message(FATAL_ERROR "Invalid Shell test list from ${runner} (${result})")
+    endif()
+    string(REPLACE " " ";" names "${names}")
+    list(SORT names)
+    foreach(key IN LISTS names)
+        add_test("shell.command.${key}" "${runner}" "${key}")
+    endforeach()
+endif()

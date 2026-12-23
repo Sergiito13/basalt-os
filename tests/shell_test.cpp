@@ -231,9 +231,8 @@ int main() {
     CHECK(tab(u"ayuda bor", "ayuda bor") && shell.suggestion_count() == 2);
     CHECK(tab(u"mo", "mo") && shell.suggestion_count() == 4);
     CHECK(tab(u"con", "con") && shell.suggestion_count() == 2);
-    std::u16string limit(Shell::capacity - 3, u' ');
-    limit += u"edi";
-    CHECK(tab(limit, std::string(limit.begin(), limit.end()), false));
+    const auto limit = std::string(Shell::capacity - 3, ' ') + "edi";
+    CHECK(tab(std::u16string(limit.begin(), limit.end()), limit, false));
     CHECK(tab(u"cd /sd/d", "cd /sd/docs/"));
     CHECK(tab(u"ir /sd/docs/M", "ir /sd/docs/M", false));
     CHECK(tab(u"edit /sd/docs/M", "edit \"/sd/docs/Mis notas.txt\""));

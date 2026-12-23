@@ -14,6 +14,7 @@
 #include "basalt/pixel_ui.hpp"
 
 #include "keyboard_controller.hpp"
+#include "peripheral_recovery.hpp"
 #include "runtime_snapshot.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -33,7 +34,7 @@ constexpr char tag[] = "Basalt ADV";
 
 using Access = Owner<LocalStore>;
 
-void session(Access &gate) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -67,12 +68,10 @@ void session(Access &gate) {
             sd.unmount();
         }
     } cleanup{gate};
-    KeyboardController controller;
     if (!controller.start()) {
-        ESP_LOGW(tag, "Keyboard unavailable");
         if (paint(snapshot(flow, false, "Teclado no disponible")))
             vTaskDelay(pdMS_TO_TICKS(2000));
-        return;
+        return {PeripheralFault::keyboard_init};
     }
     Keyboard keys;
     SessionInput input(gate, flow);
@@ -81,6 +80,11 @@ void session(Access &gate) {
     DisplayIdle idle;
     int light = -1;
     bool dirty = true;
+    std::optional<std::uint64_t> first_paint;
+    const auto fail = [&](PeripheralFault fault) {
+        const auto now_ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+        return PeripheralOutcome{fault, first_paint ? now_ms - *first_paint : 0};
+    };
     MediaPoll media;
     struct ProbeContext { const SdCard &sd; const MediaPoll &media; } context{sd, media};
     flow.set_monitor_probe(ResourceMonitor::Source::cardputer,
@@ -119,8 +123,7 @@ void session(Access &gate) {
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
         const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
-            ESP_LOGW(tag, "Keyboard desynchronized");
-            return;
+            return fail(result == Poll::lost ? PeripheralFault::keyboard_lost : PeripheralFault::keyboard_io);
         }
         dirty |= result == Poll::changed;
         dirty |= flow.poll_network();
@@ -149,9 +152,9 @@ void session(Access &gate) {
             state.lock_hint = gate.hint();
             if (state.lock_hint) state.password_length = gate.length();
             if (!paint(state, effective, redraw)) {
-                ESP_LOGW(tag, "Display transfer failed");
-                return;
+                return fail(PeripheralFault::lcd_transfer);
             }
+            if (!first_paint) first_paint = ms;
             light = effective;
             if (redraw != Redraw::none) dirty = false;
         }
@@ -164,11 +167,17 @@ void run() {
     LocalStore store;
     Access gate(store);
     if (nvs_flash_init() == ESP_OK) gate.start();
+    else ESP_LOGW(tag, "Access storage unavailable; locked (no erase)");
+    KeyboardController controller;
+    PeripheralRetry retry;
     for (;;) {
-        if (open_display()) session(gate);
-        else ESP_LOGW(tag, "LCD unavailable");
-        close_display();
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        const auto outcome = open_display() ? session(gate, controller) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const bool keyboard_closed = controller.close();
+        const bool display_closed = close_display();
+        const auto delay = retry.next(outcome.healthy_ms);
+        ESP_LOGW(tag, "%s; retry in %u ms%s", peripheral_fault_name(outcome.fault),
+                 static_cast<unsigned>(delay), keyboard_closed && display_closed ? "" : " (cleanup pending)");
+        vTaskDelay(pdMS_TO_TICKS(delay));
     }
 }
 } // namespace basalt::device

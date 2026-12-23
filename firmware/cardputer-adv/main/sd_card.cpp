@@ -25,6 +25,10 @@ Error io_error() noexcept {
 
 esp_err_t SdCard::mount() noexcept {
     if (mounted()) return ESP_OK;
+    if (lease_.pending()) {
+        unmount();
+        if (lease_.pending()) return ESP_ERR_INVALID_STATE;
+    }
     io_fault_ = false;
     spi_bus_config_t bus{};
     bus.mosi_io_num = 14;
@@ -35,6 +39,7 @@ esp_err_t SdCard::mount() noexcept {
     bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
     auto err = spi_bus_initialize(host_id, &bus, SPI_DMA_CH_AUTO);
     if (err != ESP_OK) return err;
+    lease_.acquired_bus();
 
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = host_id;
@@ -48,17 +53,20 @@ esp_err_t SdCard::mount() noexcept {
     err = esp_vfs_fat_sdspi_mount(mount_path, &host, &slot, &config, &card_);
     if (err != ESP_OK) {
         card_ = nullptr;
-        spi_bus_free(host_id);
+        unmount();
+    } else {
+        lease_.acquired_child();
+        lease_.enable();
     }
     return err;
 }
 
 void SdCard::unmount() noexcept {
-    if (!card_) return;
-    if (esp_vfs_fat_sdcard_unmount(mount_path, card_) == ESP_OK) {
+    lease_.release([&] {
+        if (esp_vfs_fat_sdcard_unmount(mount_path, card_) != ESP_OK) return false;
         card_ = nullptr;
-        spi_bus_free(host_id);
-    }
+        return true;
+    }, [] { return spi_bus_free(host_id) == ESP_OK; });
 }
 
 Error SdCard::stat(const char *path, Card::Info &info) const noexcept {

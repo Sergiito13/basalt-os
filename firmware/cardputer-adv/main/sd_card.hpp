@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/card.hpp"
+#include "peripheral_recovery.hpp"
 
 #include "driver/spi_common.h"
 #include "sdmmc_cmd.h"
@@ -18,7 +19,7 @@ class SdCard final : public Card::Provider {
     esp_err_t mount() noexcept;
     void unmount() noexcept;
     bool io_fault() const noexcept { return io_fault_; }
-    bool mounted() const noexcept override { return card_ != nullptr; }
+    bool mounted() const noexcept override { return lease_.ready(); }
     Card::Error stat(const char *, Card::Info &) const noexcept override;
     Card::Error list(const char *, Card::Visit, void *) const noexcept override;
     Card::Error read(const char *, std::uint64_t, char *, std::size_t,
@@ -30,6 +31,7 @@ class SdCard final : public Card::Provider {
         if (result == Card::Error::io) io_fault_ = true;
         return result;
     }
+    PeripheralLease lease_;
     mutable bool io_fault_ = false;
     sdmmc_card_t *card_ = nullptr;
 };

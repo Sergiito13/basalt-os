@@ -142,36 +142,15 @@ if(TARGET basalt_preview_credentials)
 endif()
 
 
-# Give every built-in command its own test result, and fail configuration for missing or duplicate cases.
+# CTest reads the cases from the built host executable, including multi-config builds.
 add_executable(basalt_shell_commands_test shell_commands_test.cpp)
 target_link_libraries(basalt_shell_commands_test PRIVATE basalt_sim_card)
-
-set(shell_catalog "${PROJECT_SOURCE_DIR}/core/src/shell.cpp")
-set(shell_command_cases "${CMAKE_CURRENT_SOURCE_DIR}/shell_commands_test.cpp")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shell_catalog}" "${shell_command_cases}")
-file(STRINGS "${shell_catalog}" catalog_rows REGEX "^    \\{\"[a-z]+\", \"")
-file(STRINGS "${shell_command_cases}" case_rows REGEX "^    \\{\"[a-z]+\", \\[\\]")
-set(catalog_commands "")
-set(tested_commands "")
-foreach(row IN LISTS catalog_rows)
-    string(REGEX MATCH "[a-z]+" command "${row}")
-    list(APPEND catalog_commands "${command}")
-endforeach()
-foreach(row IN LISTS case_rows)
-    string(REGEX MATCH "[a-z]+" command "${row}")
-    list(APPEND tested_commands "${command}")
-endforeach()
-list(SORT catalog_commands)
-list(SORT tested_commands)
-set(unique_commands "${tested_commands}")
-list(REMOVE_DUPLICATES unique_commands)
-if(NOT catalog_commands OR NOT "${catalog_commands}" STREQUAL "${tested_commands}"
-   OR NOT "${tested_commands}" STREQUAL "${unique_commands}")
-    message(FATAL_ERROR "Basalt Shell catalogue/test mismatch: [${catalog_commands}] vs [${tested_commands}]")
-endif()
-foreach(command IN LISTS tested_commands)
-    add_test(NAME "shell.command.${command}" COMMAND basalt_shell_commands_test "${command}")
-endforeach()
+add_test(NAME shell.catalogue COMMAND basalt_shell_commands_test --catalogue)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shell-runner-$<CONFIG>.txt"
+    CONTENT "$<TARGET_FILE:basalt_shell_commands_test>")
+configure_file(shell_cases.cmake.in shell_cases.cmake @ONLY)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/shell_cases.cmake")
 
 add_executable(basalt_shell_file_limits_test shell_file_limits_test.cpp)
 target_link_libraries(basalt_shell_file_limits_test PRIVATE basalt_core)

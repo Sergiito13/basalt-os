@@ -240,3 +240,7 @@ add_executable(basalt_peripheral_recovery_test peripheral_recovery_test.cpp)
 target_include_directories(basalt_peripheral_recovery_test PRIVATE ../firmware/cardputer-adv/main)
 target_link_libraries(basalt_peripheral_recovery_test PRIVATE basalt_core)
 add_test(NAME device.peripheral_recovery COMMAND basalt_peripheral_recovery_test)
+
+get_target_property(desktop_sources basalt_core SOURCES)
+add_test(NAME build.source_manifest COMMAND "${CMAKE_COMMAND}"
+    "-DDESKTOP_SOURCES=${desktop_sources}" -P "${CMAKE_CURRENT_SOURCE_DIR}/source_manifest_test.cmake")

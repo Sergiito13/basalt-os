@@ -55,6 +55,41 @@ cualquier inspección visual manual y las plataformas que no se ejecutaron.
   con `render_row` y comparar los 240 valores RGB565 de cada una. Evitar
   comparar directamente bytes de estructuras con punteros y padding.
 
+## Composición de texto y despacho
+
+Antes de modificar los [contratos de pantalla y sesión](adr/0003-text-and-dispatch.md),
+ejecuta en la revisión de partida y tras el cambio los mismos casos con el
+mismo compilador y configuración. Ejemplo para Windows tras compilar Debug.
+
+~~~powershell
+ctest --preset desktop-debug -R 'ui[.](text_surfaces|render_equivalence|session_projection)|core[.](lock_dispatch|lock_flow|app_lifecycle|settings_|stability_)' --no-tests=error -j 2
+./build/desktop-debug/tests/basalt_text_surfaces_test.exe build/antes.bin
+# Tras recompilar la otra revisión con los mismos casos
+./build/desktop-debug/tests/basalt_text_surfaces_test.exe build/despues.bin
+py -3 -B -c "from pathlib import Path; assert Path('build/antes.bin').read_bytes() == Path('build/despues.bin').read_bytes()"
+~~~
+
+- `ui.text_surfaces` usa modelos activos, seis temas, dos teclados, ambas
+  fuentes de lectura, historial, paleta, sugerencias, desplazamiento,
+  selección, búsqueda UTF-8 y confirmación. Comprueba las regiones de
+  parpadeo y el cursor fijo del Visor. La captura opcional intercala por
+  fila cursor apagado y encendido en RGB565 nativo. En Windows x86_64,
+  `7f91300` y el resultado de REF-005 coinciden en 528 fotogramas
+  (34214400 bytes). SHA-256 de la captura
+  `a354a1d951468e0ffb6d3a704302d2ef7d314fec9607849ce1ec3742e9b0df81`.
+- Se mantienen los 504 casos de `ui.render_equivalence` y las referencias
+  originales. La comparación local adicional de REF-003 con ambos
+  adaptadores volvió a coincidir para 56 fotogramas (3628800 bytes).
+  SHA-256 de esa secuencia
+  `ed1278ba090fc20f8c5cba7d4359cbeb484d855a2c1037dfbd16ba00b5b6d74e`.
+- `core.lock_dispatch` funciona también sin UI. Observa el estado durante
+  la escritura, el rechazo, el reintento, la publicación de favoritos y
+  el aviso de guardado. Cubre la prioridad del vencimiento al salir de
+  una app o guardar, el bloqueo rápido en la prueba de teclado y la vuelta
+  a un borrador con confirmación abierta.
+- Añade `basalt_text_surfaces_test` y `basalt_lock_dispatch_test` a los
+  destinos del perfil con sanitizadores y selecciona sus casos en CTest.
+
 ## Firmware
 
 Mantén las tres variantes de [CI](../.github/workflows/cardputer-adv.yml).

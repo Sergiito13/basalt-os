@@ -4,6 +4,9 @@ Decisión adoptada en REF-002 y REF-003. Complementa el [ADR 0001](0001-portable
 
 ## Manifiesto de core
 
+Las cantidades corresponden a REF-002. Véase el [ADR 0003](0003-text-and-dispatch.md)
+para los cambios posteriores en el reparto de fuentes.
+
 Desktop y ADV usaban listas parciales en tres CMakeLists. El registro de
 `lock_flow.cpp` pertenecía a la raíz desktop. Ahora `core/sources.cmake`
 declara cada ruta una sola vez y conserva la composición por destino.

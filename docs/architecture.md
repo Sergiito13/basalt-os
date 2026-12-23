@@ -16,6 +16,11 @@ outlive their consumers, and borrowed UI state is valid only while its owners
 are alive. See [ADR 0001](adr/0001-portable-core.md), the
 [quality gates](quality-gates.md) and [REF baseline](architecture/refactoring-baseline.md).
 
+The [session projection](adr/0002-session-projection.md) borrows models
+from `LockFlow`. Session expiry and quick lock precede the screen handlers
+for settings, workspace and navigation. See [ADR 0003](adr/0003-text-and-dispatch.md)
+for event ownership, text layout boundaries and resource measurements.
+
 The root `CMakeLists.txt` supplies the desktop version. The console prints
 `basalt::system_identity()` using static-lifetime views. Enabling pixel UI
 adds the local bridge and, on Windows, the native preview. Each adapter maps
@@ -53,7 +58,10 @@ The private renderer files separate responsibilities:
 - `pixel_ui.cpp`: public row dispatch and final brightness scaling.
 - `render_primitives.cpp`: glyphs, text, outline and key hints.
 - `render_chrome.cpp`: lock screen, menu, common header and footer.
-- `render_terminal.cpp`: terminal, editor and file viewer.
+- `render_terminal.cpp` composes Terminal and resolves shared text colors.
+- `render_text.hpp` declares private text helpers and key hints.
+- `render_welcome.cpp` draws the two welcome variants.
+- `render_documents.cpp` renders Editor and Viewer.
 - `render_system.cpp`: settings, file browser, monitor and recovery presentation.
 - `render_apps.cpp`: application cards and utility presentation.
 

@@ -2,7 +2,13 @@ name: Cardputer ADV
 on:
   pull_request:
     branches: [develop]
+  push:
+    branches: [develop]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +31,10 @@ jobs:
         run: python3 tools/test-app-budget.py
       - name: Build and measure offline
         run: |
-          docker pull espressif/idf:v5.5.4
+          # ESP-IDF v5.5.4: identical pull digest verified by all three jobs of PR #50.
+          image="espressif/idf@sha256:b9f2d6ea1c19e0c9f7959bdb74a9e3c775642f9d0f3b841937c5fa3363db892b"
+          docker pull "$image"
+          echo "ESP-IDF pinned image: $image"
           docker run --rm --pull=never --network none \
-            -v "$GITHUB_WORKSPACE:/src:ro" -w /src espressif/idf:v5.5.4 \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src "$image" \
             bash tools/check-cardputer.sh "${{ matrix.variant }}"

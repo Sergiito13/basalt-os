@@ -2,7 +2,7 @@
 
 ## Controles de integración
 
-- En una PR a develop, [CI de host](../.github/workflows/basalt-shell-ci.yml)
+- En una PR o push a develop, [CI de host](../.github/workflows/basalt-shell-ci.yml)
   compila y ejecuta CTest en Windows/Linux Debug y Release sin aceptar una
   suite vacía. CTest coteja el catálogo compilado y sus pruebas. CMake
   valida el tamaño de Teide. [CI ADV](../.github/workflows/cardputer-adv.yml) prueba el guardián
@@ -32,14 +32,12 @@ informativas y no bloquean por tamaño.
 
 ## Perfiles de host y casos compilados
 
-En CI de host `-DBASALT_REVIEW_WARNINGS=ON` añade en GNU y Clang con
-interfaz GNU `-Wformat=2 -Wswitch -Werror=return-type` solo a la compilación
-de core y UI. Un camino sin retorno en una función de valor impide el
-build. Formatos y enumeraciones siguen siendo diagnósticos de revisión.
-La opción está desactivada por defecto y no afecta a MSVC ni al proyecto
-de ESP-IDF. Ubuntu Debug configura además sin UI y construye y prueba
-catálogo, documentos y manifiesto. Ver la [matriz de CI](../.github/workflows/basalt-shell-ci.yml).
-
+En CI de host, `BASALT_REVIEW_WARNINGS=ON` aplica a targets propios de
+producto y pruebas: GNU/Clang `-Wall -Wextra -Wshadow -Wformat=2 -Wswitch`,
+errores selectivos de retorno y formato; MSVC `/W4 /we4715 /we4477`.
+El componente propio ADV exige formato y retorno correctos, sin imponer
+`-Werror` global a ESP-IDF. El perfil normal conserva sus flags. Ubuntu
+Debug configura además sin UI y prueba catálogo, documentos y manifiesto.
 `basalt_shell_commands_test --list` permite a CTest descubrir las claves ya
 compiladas sin interpretar líneas de C++. `shell.catalogue` compara el
 conjunto de pares de nombres con la paleta sin filtro. Cada caso debe
@@ -116,3 +114,98 @@ la medición falla. Comparar primero las listas `tests` de ambos JSON. Para cada
 métrica dividir la suma de elementos cubiertos por la suma de elementos
 mapeados. Registrar ambos enteros junto al porcentaje. No extrapolar estas
 muestras a toda la suite ni imponer un umbral sin una serie comparable.
+
+## QA automatizado (candidato a integración)
+
+La matriz previa de siete trabajos se conserva y se ejecuta en PR y push a
+develop. La concurrencia distingue workflow, evento y ref: no cancela un
+push a develop por una PR distinta. Cancela ejecuciones obsoletas de la
+misma ref y evento. Se mantienen permisos de lectura, checkout y subida de
+artefactos fijados por SHA; se conserva Docker offline. El workflow fija el digest de ESP-IDF v5.5.4 verificado en los tres perfiles de la [CI del PR #50](https://github.com/Sergiito13/basalt-os/actions/runs/51335990243), y ejecuta sin repull ni red. Cualquier cambio de digest exige revisión y validación de los tres perfiles.
+
+**Obligatorios:** builds y CTest de la matriz, guardas de arquitectura,
+manifiesto, catálogo y presupuesto de flash; errores de retorno y formato
+en compilaciones propias; suite completa GNU ASan+UBSan (errores no
+recuperables), integridad de cobertura y límite de no regresión por módulo.
+Cada test tiene etiqueta de subsistema y 30 s de timeout, salvo los plazos
+más estrictos preexistentes y el test PowerShell Windows (60 s, claves
+sintéticas, sin conexiones externas). El test Windows requiere PowerShell 7
+y OpenSSH incluidos en el entorno de CI.
+
+**Informativos para revisión:** restantes avisos GNU/Clang/MSVC/IDF,
+clang-tidy 18 sobre core/UI (analizadores core y C++, tres checks bugprone
+seleccionados) y diff de clang-format 18 limitado a líneas C++ añadidas o
+modificadas; errores de ejecución de herramientas no se ignoran. Los
+avisos históricos no justifican desactivar checks. No se convierte toda
+la familia de shadow, conversiones, inicializadores o switch en error:
+el perfil estricto REF mostró deuda heterogénea, con falsos positivos y
+duplicación por cabeceras, y la revisión ampliada establece una baseline real: en el primer job
+instrumentado del PR #51 se observaron 13 diagnósticos GCC (12 shadow,
+1 unused-parameter), y en cada matriz MSVC 10 diagnósticos principales
+(6 C4456, 1 C4996, 1 C4100, 2 C4244; 22 líneas incluyendo detalles).
+Los dos avisos C4244 proceden de instanciaciones de pruebas; revisar cada
+conversión cuando se modifique su contrato, no ocultar el diagnóstico.
+clang-tidy no emitió hallazgos de las reglas seleccionadas (otros checks
+y cabeceras no propios fueron filtrados). No se declara ausencia de deuda. Cppcheck no se incorpora antes de demostrar señal adicional
+frente a clang-tidy. El formato no reescribe fuentes y permite promover
+`--strict` tras acordar excepciones concretas. No cambiar goldens para
+obtener verde.
+
+### Suite completa, cobertura y baseline
+
+El preset `desktop-instrumented` se ejecuta en Linux con GCC 13, gcov 13
+y gcovr 8.6 en entorno aislado (dependencia de herramientas de CI, no del
+producto). Se compila una vez con ASan, UBSan y cobertura; se ejecuta
+CTest completo. La cobertura se exporta por fuente y módulo (core, UI,
+simulador y adaptadores firmware compilados en host). No es cobertura
+de placa, ni mide RAM o latencia físicas. Se conservan las muestras LLVM
+históricas; el agregado multibinario LLVM produjo advertencias de
+funciones con datos incompatibles en Windows y no se toma como resultado
+válido ni como baseline. No se extrapola.
+
+~~~sh
+cmake --preset desktop-instrumented -DCMAKE_CXX_COMPILER=g++-13
+cmake --build --preset desktop-instrumented
+ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  python3 -B tools/measure-coverage.py build/desktop-instrumented --suite --gcov gcov-13 > cobertura.json
+~~~
+
+El script exige build fresco sin contadores previos, suite no vacía, fuentes
+únicas y contadores válidos. El descubrimiento del catálogo forma parte
+del procedimiento para ambas revisiones. La baseline se obtuvo en el [primer job instrumentado del PR #51](https://github.com/Sergiito13/basalt-os/actions/runs/51337013815)
+desde el commit anterior a QA, `0f94a484ed1e5ba114d2c782c7bac82782281685`,
+con GCC/gcov 13.3.0, gcovr 8.6, ASan/UBSan y la suite Linux completa (108/108).
+Los contadores de referencia y candidato fueron idénticos. Se conserva la
+referencia real en `tools/coverage-baseline.json`; su ausencia falla el job,
+sin recompilar la base en cada PR. Para reproducir la medición inicial,
+prepara un checkout separado de ese commit, configura CMake Debug/Ninja
+con GCC 13, UI y tests y los flags `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer --coverage`;
+compila con dos jobs y ejecuta la versión actual de measure-coverage.py
+sobre ese build fresco. No inventar umbrales absolutos ni equiparar el
+porcentaje gcov anterior a este alcance.
+
+| Módulo host | Líneas cubiertas / total | Funciones | Ramas |
+| --- | ---: | ---: | ---: |
+| core | 5186/5553 | 641/654 | 5707/7581 |
+| UI | 1691/1876 | 101/102 | 1305/1809 |
+| simulador Linux | 314/320 | 39/40 | 293/435 |
+| adaptadores firmware en host | 550/692 | 59/59 | 675/1205 |
+
+Estas cifras no son cobertura completa de firmware ni del preview Windows.
+Respecto al baseline se permite hasta 1 punto porcentual en líneas y 2 en
+funciones y ramas por módulo, y no se permite perder casos CTest existentes.
+Cambiar herramientas o scope exige nueva baseline revisada; no reducirla
+para pasar. Los JSON con factores numerador/denominador, diagnósticos y
+formato se publican como artefactos de CI durante 14 días. Se validan los
+casos sintéticos de pérdida, alcance incompatible, duplicidad y tolerancias
+con `python3 -B tools/test-coverage.py`.
+
+Local: `desktop-debug`, `desktop-release`, `desktop-review` y
+`desktop-instrumented` tienen configure/build/test presets. Arquitectura,
+manifiesto y guardas de presupuesto siguen siendo independientes. Usa el
+perfil apropiado, no repitas builds sin cambios. En Windows, ASan/UBSan y
+cobertura completa quedan fuera de la garantía del job Linux; las herramientas
+instaladas y el compilador deben permitir el perfil seleccionado.
+
+La evidencia final de CI y la baseline fijada deberán constar en el PR antes
+de integrar. Validación física ADV sigue pendiente.

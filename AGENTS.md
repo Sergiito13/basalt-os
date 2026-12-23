@@ -17,3 +17,8 @@ Cada bloque requiere revisión independiente antes de iniciar el siguiente.
 - Al entregar, indica commits, alcance, evidencia por perfil, límites de las
   mediciones, riesgos y revisión pendiente. Distingue simulador y placa.
   No publiques ni integres cambios sin autorización.
+
+- Respeta los controles obligatorios y los diagnósticos de revisión de
+  [quality gates](docs/quality-gates.md). No rebajes una baseline ni omitas
+  sanitizadores, pruebas o presupuestos para conseguir verde. Usa presets
+  y ejecuta solo controles pertinentes; CI automática valida los demás.

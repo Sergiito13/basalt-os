@@ -33,3 +33,9 @@ incidencias sin justificar, recursos, documentación y commits. Aporta el
 resultado antes/después, incluyendo qué no se pudo comprobar. Mantén visibles
 los fallos y validaciones pendientes. Requiere revisión de otra persona o
 agente y resolución de sus hallazgos antes de dar el cambio por terminado.
+
+Antes de integrar, exige las comprobaciones automáticas aplicables del PR
+y registra su SHA exacto. Los cambios en baseline de cobertura o excepciones
+requieren justificación y revisión separadas; un resultado informativo
+no autoriza ocultar avisos. Revisa la CI de develop tras integrar y conserva
+la distinción entre host instrumentado, compilación ADV y validación física.

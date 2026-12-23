@@ -1,5 +1,6 @@
 #include "basalt/shell.hpp"
 #include "basalt/system_identity.hpp"
+#include "card_preview.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -1307,13 +1308,14 @@ void Shell::show_file(const Card::Path &path, std::uint64_t offset, int limit, b
             const auto ch = static_cast<unsigned char>(block[i]);
             if (ch == '\n') { ++line; col = 0; }
             else if (ch != '\r') {
-                if (ch < 32 && ch != '\t') return fail(Card::Error::binary);
+                const char cell = card_preview::cell(ch);
+                if (!cell) return fail(Card::Error::binary);
                 if (col == columns) {
                     ++line;
                     col = 0;
                     if (line == limit) break;
                 }
-                lines_[line].value[col++] = ch == '\t' ? ' ' : ch < 127 ? static_cast<char>(ch) : '?';
+                lines_[line].value[col++] = cell;
             }
             ++i;
             ++offset;
@@ -1351,13 +1353,8 @@ void Shell::show_hex(const Card::Path &path, std::uint64_t offset) noexcept {
     static_assert(17 + 3 * per_line + per_line <= columns);
     std::array<char, per_line * (rows - 1)> block{};
     const auto amount = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), info.bytes - offset));
-    for (std::size_t read = 0; read < amount;) {
-        std::size_t count = 0;
-        const auto error = card_.read_block(resolved, offset + read, block.data() + read, amount - read, count);
-        if (error != Card::Error::none) return fail(error);
-        if (!count || count > amount - read) return fail(Card::Error::io);
-        read += count;
-    }
+    const auto error = card_preview::read_exact(card_, resolved, offset, block.data(), amount);
+    if (error != Card::Error::none) return fail(error);
 
     for (std::size_t start = 0; start < amount; start += per_line) {
         auto &line = lines_[start / per_line].value;
@@ -1409,9 +1406,10 @@ void Shell::tail_file(const Card::Path &path, std::uint64_t size) noexcept {
             if (ch == '\n') {
                 if (offset + i + 1 != size) emit();
             } else if (ch != '\r') {
-                if (ch < 32 && ch != '\t') return fail(Card::Error::binary);
+                const char cell = card_preview::cell(ch);
+                if (!cell) return fail(Card::Error::binary);
                 if (length == suffix.size()) clipped = true;
-                else suffix[length++] = ch == '\t' ? ' ' : ch < 127 ? static_cast<char>(ch) : '?';
+                else suffix[length++] = cell;
             }
         }
         end = offset;

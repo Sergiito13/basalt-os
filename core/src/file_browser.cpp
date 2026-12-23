@@ -1,4 +1,5 @@
 #include "basalt/file_browser.hpp"
+#include "card_preview.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -72,14 +73,14 @@ bool FileBrowser::enter() noexcept {
         const auto ch = static_cast<unsigned char>(block[i]);
         if (ch == '\r') continue;
         if (ch == '\n') { ++line; col = 0; continue; }
-        if (ch < 32 && ch != '\t') {
+        const char cell = card_preview::cell(ch);
+        if (!cell) {
             preview_ = {};
             error_ = Card::Error::binary;
             return true;
         }
         if (col == preview_[line].size() - 1) { ++line; col = 0; }
-        if (line < preview_.size()) preview_[line][col++] = ch == '\t' ? ' ' :
-                                                           ch < 127 ? static_cast<char>(ch) : '?';
+        if (line < preview_.size()) preview_[line][col++] = cell;
     }
     return true;
 }

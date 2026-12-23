@@ -1,4 +1,5 @@
 #include "basalt/shell_search.hpp"
+#include "card_preview.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -57,13 +58,8 @@ Error ShellSearch::begin_text(const Card &card, const Card::Path &cwd, TextTool 
     while (end > floor) {
         const auto amount = static_cast<std::size_t>(std::min<std::uint64_t>(block.size(), end - floor));
         const auto start = end - amount;
-        for (std::size_t read = 0; read < amount;) {
-            std::size_t got = 0;
-            const auto error = card.read_block(path_, start + read, block.data() + read, amount - read, got);
-            if (error != Error::none) return error;
-            if (!got || got > amount - read) return Error::io;
-            read += got;
-        }
+        const auto error = card_preview::read_exact(card, path_, start, block.data(), amount);
+        if (error != Error::none) return error;
         for (auto i = amount; i > 0; --i) {
             const auto boundary = start + i;
             // A final newline terminates the last line; it doesn't introduce another one.
@@ -181,12 +177,12 @@ Error ShellSearch::scan_text(const Card &card, Page &page) noexcept {
             if (count_only) { if (ch == '\n') ++line_no_; continue; }
             if (ch == '\n') { flush(); continue; }
             if (ch == '\r') continue;
-            if (ch < 32 && ch != '\t') return Error::binary;
+            const char cell = card_preview::cell(ch);
+            if (!cell) return Error::binary;
             line_open_ = true;
             const auto width = static_cast<unsigned>(preview ? columns : 24);
             if (preview_size_ < width)
-                current_line_[preview_size_++] = ch == '\t' ? ' ' :
-                                                 ch < 127 ? static_cast<char>(ch) : '?';
+                current_line_[preview_size_++] = cell;
             else line_clipped_ = true;
             if (!preview && !line_hit_) {
                 const auto byte = fold_ascii(static_cast<char>(ch), ignore_case_);

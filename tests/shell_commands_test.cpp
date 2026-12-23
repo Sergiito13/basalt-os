@@ -535,6 +535,10 @@ const Case cases[] = {
     }, "chacho"},
     {"alias", [](Fixture &f) {
         CHECK(f.run(u"alias hogar pwd") && f.run(u"hogar") && f.line() == "/");
+        CHECK(f.run(u"alias abcdefghijkl checksum"));
+        CHECK(f.run(u"alias") && f.line() == "hogar -> pwd" &&
+              f.line(1) == "abcdefghijkl -> checksum");
+        CHECK(f.run(u"alias abcdefghijklm pwd") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"alias hogar2 hogar") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"alias listar pwd") && f.shell().output() == ShellOutput::error);
         CHECK(f.run(u"alias hogar reiniciar") && f.shell().output() == ShellOutput::error);

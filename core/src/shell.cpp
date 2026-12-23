@@ -1524,8 +1524,12 @@ bool Shell::local_command(std::string_view verb, std::string_view args) noexcept
     };
     if (verb == "alias" && args.empty()) {
         unsigned row = 0;
+        constexpr int name_width = static_cast<int>(local_name);
+        constexpr int target_width = columns - name_width - 4;
+        static_assert(target_width > 0);
         for (const auto &slot : aliases_) if (slot.target)
-            std::snprintf(lines_[row++].value.data(), columns+1, "%s -> %s", slot.name.data(), slot.target);
+            std::snprintf(lines_[row++].value.data(), columns+1, "%.*s -> %.*s",
+                          name_width, slot.name.data(), target_width, slot.target);
         if (!row) print("Sin alias locales");
         return true;
     }

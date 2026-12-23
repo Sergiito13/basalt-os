@@ -46,4 +46,16 @@ int main() {
     if (report.keyboard != CheckState::failed) return 19;
     report.keyboard_started(true);
     if (report.keyboard != CheckState::ok) return 20;
+    if (configuration_status(ConfigurationIntegrity::crc_valid) != CheckState::ok ||
+        configuration_status(ConfigurationIntegrity::legacy) != CheckState::warning ||
+        configuration_status(ConfigurationIntegrity::defaults) != CheckState::deferred ||
+        configuration_status(ConfigurationIntegrity::invalid) != CheckState::failed ||
+        configuration_status(ConfigurationIntegrity::unreadable) != CheckState::failed ||
+        configuration_status(ConfigurationIntegrity::unknown) != CheckState::unknown) return 21;
+    if (media_status(MediaDiagnostic::ready) != CheckState::ok ||
+        media_status(MediaDiagnostic::mount_unavailable) != CheckState::warning ||
+        media_status(MediaDiagnostic::deferred) != CheckState::deferred ||
+        media_status(MediaDiagnostic::metadata_pending) != CheckState::deferred ||
+        media_status(MediaDiagnostic::metadata_fault) != CheckState::failed ||
+        media_status(MediaDiagnostic::simulated) != CheckState::simulated) return 22;
 }

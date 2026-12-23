@@ -183,6 +183,15 @@ class LockFlow {
     bool cancel_terminal_action() noexcept;
     bool leave_terminal() noexcept;
 
+    bool press_lock(LockKey key) noexcept;
+    bool press_menu(LockKey key) noexcept;
+    bool press_apps(LockKey key) noexcept;
+    bool press_app_tool(LockKey key) noexcept;
+    bool press_monitor(LockKey key) noexcept;
+    bool press_net_diag(LockKey key) noexcept;
+    bool press_wifi_inspector(LockKey key) noexcept;
+    bool press_recovery(LockKey key) noexcept;
+
     void open_terminal() noexcept;
     void open_apps() noexcept;
     bool launch_selected_app() noexcept;

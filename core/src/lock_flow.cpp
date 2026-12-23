@@ -353,65 +353,6 @@ void LockFlow::open_terminal() noexcept {
     screen_ = LockScreen::terminal;
 }
 
-void LockFlow::open_apps() noexcept {
-    close_app(AppExit::returned);
-    apps_.reset();
-    apps_.configure(app_order_, app_favorites_);
-    screen_ = LockScreen::apps;
-}
-
-bool LockFlow::launch_selected_app() noexcept {
-    const auto id = apps_.selected();
-    if (!app_lifecycle_.begin(id)) return false;
-    apps_.open();
-    utility_return_ = LockScreen::apps;
-    switch (id) {
-    case AppId::monitor:
-        monitor_.open(monitor_source_);
-        screen_ = LockScreen::monitor;
-        break;
-    case AppId::network:
-        net_diagnostic_ = shell_.net_snapshot();
-        net_help_ = false;
-        screen_ = LockScreen::net_diag;
-        break;
-    case AppId::stopwatch:
-        if (!app_clock()) {
-            close_app(AppExit::launch_failed);
-            open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
-            break;
-        }
-        screen_ = LockScreen::app_tool;
-        break;
-    default: screen_ = LockScreen::app_tool; break;
-    }
-    return true;
-}
-
-void LockFlow::close_app(AppExit reason) noexcept {
-    const auto owner = app_lifecycle_.finish(reason);
-    if (!owner) return;
-    if (*owner == AppId::monitor) {
-        monitor_.close();
-        monitor_ = ResourceMonitor{};
-    } else if (*owner == AppId::network) {
-        if (wifi_ && wifi_->available()) wifi_->close();
-        net_diagnostic_ = {};
-        net_help_ = false;
-    }
-    apps_.clear_session();
-}
-
-bool LockFlow::poll_app() noexcept {
-    if (screen_ != LockScreen::app_tool || !app_lifecycle_.foreground()) return false;
-    if (app_lifecycle_.foreground(AppId::stopwatch) && !app_clock()) {
-        close_app(AppExit::provider_failed);
-        open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
-        return true;
-    }
-    return system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
-}
-
 void LockFlow::power_off() noexcept {
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
@@ -456,250 +397,80 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
 }
 
 bool LockFlow::press(LockKey key) noexcept {
+    // An expired session consumes the event before any action on the old screen.
     if (note_activity()) return true;
-    if (screen_ == LockScreen::powered_off) return false;
-    if (key == LockKey::quick_lock && screen_ != LockScreen::keyboard_test) {
+    // Keyboard test reports this shortcut as input. In settings use committed policy.
+    if (key == LockKey::quick_lock && screen_ != LockScreen::keyboard_test &&
+        screen_ != LockScreen::powered_off) {
         const bool enabled = in_settings() ? settings_at_entry_.quick_lock : quick_lock_;
         return screen_ != LockScreen::lock && enabled && lock_and_resume();
     }
-    if (screen_ == LockScreen::apps) {
-        switch (key) {
-        case LockKey::left: return apps_.move(-1, 0);
-        case LockKey::right: return apps_.move(1, 0);
-        case LockKey::up: return apps_.move(0, -1);
-        case LockKey::down: return apps_.move(0, 1);
-        case LockKey::escape: screen_ = LockScreen::menu; return true;
-        case LockKey::commands: {
-            if (!settings_store_) return false;
-            auto pending = settings_values();
-            pending.app_favorites ^= app_bit(apps_.selected());
-            if (!pending.valid() || !settings_store_->write(SettingsStore::encode(pending))) {
-                apps_.favorite_save_failed(true);
-                return true;
-            }
-            settings_on_disk_ = pending;
-            settings_on_disk_known_ = true;
-            settings_need_upgrade_ = false;
-            settings_fault_ = RecoveryFault::none;
-            app_favorites_ = pending.app_favorites;
-            apps_.configure(app_order_, app_favorites_, true);
-            return true;
-        }
-        case LockKey::enter: return launch_selected_app();
-        default: return false;
-        }
-    }
-    if (screen_ == LockScreen::app_tool) {
-        if (key == LockKey::escape) {
-            close_app(AppExit::returned);
-            screen_ = LockScreen::apps;
-            return true;
-        }
-        if (!app_lifecycle_.foreground()) return false;
-        switch (key) {
-        case LockKey::backspace: return apps_.erase();
-        case LockKey::commands: return apps_.secondary();
-        case LockKey::enter:
-            if (app_lifecycle_.foreground(AppId::stopwatch) && !app_clock()) return poll_app();
-            return apps_.activate(system_.monotonic_ms ? system_.monotonic_ms() : 0);
-        default: return false;
-        }
-    }
-    if (screen_ == LockScreen::viewer) return press_viewer(key);
-    if (screen_ == LockScreen::wifi_inspector) {
-        switch (key) {
-        case LockKey::escape:
-            if (!wifi_->escape()) screen_ = LockScreen::net_diag;
-            return true;
-        case LockKey::enter: return wifi_->activate();
-        case LockKey::commands: return wifi_->secondary();
-        case LockKey::left: return wifi_->move(-1, 0);
-        case LockKey::right: return wifi_->move(1, 0);
-        case LockKey::up: return wifi_->move(0, -1);
-        case LockKey::down: return wifi_->move(0, 1);
-        default: return false;
-        }
-    }
-    if (screen_ == LockScreen::net_diag) {
-        switch (key) {
-        case LockKey::escape:
-            if (utility_return_ == LockScreen::apps) close_app(AppExit::returned);
-            screen_ = utility_return_;
-            return true;
-        case LockKey::enter:
-            net_diagnostic_ = shell_.net_snapshot();
-            net_help_ = false;
-            return true;
-        case LockKey::help: net_help_ = !net_help_; return true;
-        case LockKey::commands:
-            if (!wifi_from_red()) return false;
-            wifi_->open(wifi_survey_);
-            screen_ = LockScreen::wifi_inspector;
-            return true;
-        default: return false;
-        }
-    }
-    if (screen_ == LockScreen::monitor) {
-        switch (key) {
-        case LockKey::escape:
-            if (utility_return_ == LockScreen::apps) close_app(AppExit::returned);
-            else monitor_.close();
-            screen_ = utility_return_;
-            return true;
-        case LockKey::up:
-        case LockKey::left: return monitor_.select(false);
-        case LockKey::down:
-        case LockKey::right:
-        case LockKey::enter: return monitor_.select(true);
-        default: return false;
-        }
-    }
-    if (screen_ == LockScreen::editor) return press_editor(key);
-    if (screen_ == LockScreen::files) return press_files(key);
-    if (screen_ == LockScreen::lock) {
-        if (key == LockKey::backspace) {
-            return input_.backspace();
-        }
-        if (key == LockKey::enter) {
-            const bool accepted =
-                verify_ && !input_.value().empty() && verify_(credential_, input_.value());
-            input_.clear();
-            invalid_ = !accepted;
-            if (accepted) {
-                if (resume_after_unlock_) {
-                    // Resume work in progress instead of applying the landing preference.
-                    screen_ = unlock_return_;
-                    app_lifecycle_.resume();
-                    if (refresh_files_after_unlock_) {
-                        refresh_files_after_unlock_ = false;
-                        files_.open();
-                    }
-                } else {
-                    selection_ = 0;
-                    if (settings_fault_ != RecoveryFault::none) {
-                        open_recovery(settings_fault_, LockScreen::menu);
-                    } else switch (unlock_destination_) {
-                    case UnlockDestination::terminal: open_terminal(); break;
-                    case UnlockDestination::apps:
-                        selection_ = 2;
-                        open_apps();
-                        break;
-                    default: screen_ = LockScreen::menu; break;
-                    }
-                }
-                resume_after_unlock_ = false;
-            }
-            return true;
-        }
-        return false;
-    }
-    if (screen_ == LockScreen::terminal) return press_terminal(key);
-    if (screen_ == LockScreen::change_key) return press_change_key(key);
-    if (screen_ == LockScreen::security_settings) return press_security_settings(key);
-    if (screen_ == LockScreen::terminal_settings) return press_terminal_settings(key);
-    if (screen_ == LockScreen::keyboard_test) return press_keyboard_test(key);
-    if (screen_ == LockScreen::recovery) {
-        if (reset_settings_notice_ == ResetSettingsNotice::confirm)
-            return handle_reset_confirmation(key);
-        if (key == LockKey::commands && recovery_can_reset()) {
-            reset_settings_notice_ = ResetSettingsNotice::confirm;
-            return true;
-        }
-        if (key == LockKey::enter) {
-            utility_return_ = LockScreen::recovery;
-            monitor_.open(monitor_source_);
-            screen_ = LockScreen::monitor;
-            return true;
-        }
-        if (key != LockKey::escape) return false;
-        screen_ = recovery_return_;
-        if (screen_ == LockScreen::net_diag) {
-            utility_return_ = LockScreen::apps;
-            app_lifecycle_.leave_recovery();
-        }
-        recovery_fault_ = RecoveryFault::none;
-        reset_settings_notice_ = ResetSettingsNotice::none;
-        return true;
-    }
-    if (screen_ == LockScreen::system_info) return press_system_info(key);
-    if (screen_ == LockScreen::battery_settings) return press_battery_settings(key);
 
-    if (screen_ == LockScreen::settings) return press_settings(key);
-    if (screen_ == LockScreen::unavailable) {
-        if (key != LockKey::escape) {
-            return false;
-        }
+    switch (screen_) {
+    case LockScreen::menu: return press_menu(key);
+    case LockScreen::apps: return press_apps(key);
+    case LockScreen::app_tool: return press_app_tool(key);
+    case LockScreen::viewer: return press_viewer(key);
+    case LockScreen::wifi_inspector: return press_wifi_inspector(key);
+    case LockScreen::net_diag: return press_net_diag(key);
+    case LockScreen::monitor: return press_monitor(key);
+    case LockScreen::editor: return press_editor(key);
+    case LockScreen::files: return press_files(key);
+    case LockScreen::lock: return press_lock(key);
+    case LockScreen::terminal: return press_terminal(key);
+    case LockScreen::change_key: return press_change_key(key);
+    case LockScreen::security_settings: return press_security_settings(key);
+    case LockScreen::terminal_settings: return press_terminal_settings(key);
+    case LockScreen::keyboard_test: return press_keyboard_test(key);
+    case LockScreen::recovery: return press_recovery(key);
+    case LockScreen::system_info: return press_system_info(key);
+    case LockScreen::battery_settings: return press_battery_settings(key);
+    case LockScreen::settings: return press_settings(key);
+    case LockScreen::unavailable:
+        if (key != LockKey::escape) return false;
         screen_ = LockScreen::menu;
         return true;
+    case LockScreen::powered_off: return false;
     }
-    const int previous = selection_;
-    switch (key) {
-    case LockKey::escape:
-        last_terminal_dir_ = {'/'};
-        header_notices_.clear();
-        screen_ = LockScreen::lock;
-        return true;
-    case LockKey::enter:
-        if (selection_ == 1) {
-            file_return_ = LockScreen::menu;
-            files_.open();
-            screen_ = LockScreen::files;
-        } else if (selection_ == 2) {
-            open_apps();
-        } else if (selection_ == 3) {
-            settings_selection_ = 0;
-            settings_at_entry_ = settings_values();
-            settings_saved_ = settings_failed_ = false;
-            screen_ = LockScreen::settings;
-        } else if (selection_ == 0) {
-            open_terminal();
-        } else {
-            screen_ = LockScreen::unavailable;
+    return false;
+}
+
+bool LockFlow::press_lock(LockKey key) noexcept {
+    if (key == LockKey::backspace) {
+        return input_.backspace();
+    }
+    if (key == LockKey::enter) {
+        const bool accepted =
+            verify_ && !input_.value().empty() && verify_(credential_, input_.value());
+        input_.clear();
+        invalid_ = !accepted;
+        if (accepted) {
+            if (resume_after_unlock_) {
+                // Resume work in progress instead of applying the landing preference.
+                screen_ = unlock_return_;
+                app_lifecycle_.resume();
+                if (refresh_files_after_unlock_) {
+                    refresh_files_after_unlock_ = false;
+                    files_.open();
+                }
+            } else {
+                selection_ = 0;
+                if (settings_fault_ != RecoveryFault::none) {
+                    open_recovery(settings_fault_, LockScreen::menu);
+                } else switch (unlock_destination_) {
+                case UnlockDestination::terminal: open_terminal(); break;
+                case UnlockDestination::apps:
+                    selection_ = 2;
+                    open_apps();
+                    break;
+                default: screen_ = LockScreen::menu; break;
+                }
+            }
+            resume_after_unlock_ = false;
         }
         return true;
-    case LockKey::left:
-    case LockKey::right:
-        break;
-    case LockKey::up:
-        selection_ = (selection_ + 7) % 8;
-        break;
-    case LockKey::down:
-        selection_ = (selection_ + 1) % 8;
-        break;
-    case LockKey::backspace:
-    case LockKey::help:
-    case LockKey::commands:
-    case LockKey::clear:
-    case LockKey::tab:
-    case LockKey::output_older:
-    case LockKey::output_newer:
-    case LockKey::output_latest:
-    case LockKey::line_home:
-    case LockKey::line_end:
-    case LockKey::word_left:
-    case LockKey::word_right:
-    case LockKey::erase_word_left:
-    case LockKey::erase_word_right:
-    case LockKey::history_search:
-    case LockKey::select_left:
-    case LockKey::select_right:
-    case LockKey::select_up:
-    case LockKey::select_down:
-    case LockKey::editor_mark:
-    case LockKey::editor_copy:
-    case LockKey::editor_cut:
-    case LockKey::editor_paste:
-    case LockKey::editor_undo:
-    case LockKey::editor_redo:
-    case LockKey::editor_find:
-    case LockKey::editor_replace:
-    case LockKey::editor_next:
-    case LockKey::editor_go:
-    case LockKey::editor_delete:
-    case LockKey::quick_lock:
-        break;
     }
-    return previous != selection_;
+    return false;
 }
 
 } // namespace basalt

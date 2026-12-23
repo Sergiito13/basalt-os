@@ -1,0 +1,261 @@
+#include "basalt/lock_flow.hpp"
+
+namespace basalt {
+
+bool LockFlow::press_menu(LockKey key) noexcept {
+    const int previous = selection_;
+    switch (key) {
+    case LockKey::escape:
+        last_terminal_dir_ = {'/'};
+        header_notices_.clear();
+        screen_ = LockScreen::lock;
+        return true;
+    case LockKey::enter:
+        if (selection_ == 1) {
+            file_return_ = LockScreen::menu;
+            files_.open();
+            screen_ = LockScreen::files;
+        } else if (selection_ == 2) {
+            open_apps();
+        } else if (selection_ == 3) {
+            settings_selection_ = 0;
+            settings_at_entry_ = settings_values();
+            settings_saved_ = settings_failed_ = false;
+            screen_ = LockScreen::settings;
+        } else if (selection_ == 0) {
+            open_terminal();
+        } else {
+            screen_ = LockScreen::unavailable;
+        }
+        return true;
+    case LockKey::up:
+        selection_ = (selection_ + 7) % 8;
+        break;
+    case LockKey::down:
+        selection_ = (selection_ + 1) % 8;
+        break;
+    default:
+        return false;
+    }
+    return previous != selection_;
+}
+
+void LockFlow::open_apps() noexcept {
+    close_app(AppExit::returned);
+    apps_.reset();
+    apps_.configure(app_order_, app_favorites_);
+    screen_ = LockScreen::apps;
+}
+
+bool LockFlow::launch_selected_app() noexcept {
+    const auto id = apps_.selected();
+    if (!app_lifecycle_.begin(id))
+        return false;
+    apps_.open();
+    utility_return_ = LockScreen::apps;
+    switch (id) {
+    case AppId::monitor:
+        monitor_.open(monitor_source_);
+        screen_ = LockScreen::monitor;
+        break;
+    case AppId::network:
+        net_diagnostic_ = shell_.net_snapshot();
+        net_help_ = false;
+        screen_ = LockScreen::net_diag;
+        break;
+    case AppId::stopwatch:
+        if (!app_clock()) {
+            close_app(AppExit::launch_failed);
+            open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
+            break;
+        }
+        screen_ = LockScreen::app_tool;
+        break;
+    default:
+        screen_ = LockScreen::app_tool;
+        break;
+    }
+    return true;
+}
+
+void LockFlow::close_app(AppExit reason) noexcept {
+    const auto owner = app_lifecycle_.finish(reason);
+    if (!owner)
+        return;
+    if (*owner == AppId::monitor) {
+        monitor_.close();
+        monitor_ = ResourceMonitor{};
+    } else if (*owner == AppId::network) {
+        if (wifi_ && wifi_->available())
+            wifi_->close();
+        net_diagnostic_ = {};
+        net_help_ = false;
+    }
+    apps_.clear_session();
+}
+
+bool LockFlow::poll_app() noexcept {
+    if (screen_ != LockScreen::app_tool || !app_lifecycle_.foreground())
+        return false;
+    if (app_lifecycle_.foreground(AppId::stopwatch) && !app_clock()) {
+        close_app(AppExit::provider_failed);
+        open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
+        return true;
+    }
+    return system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
+}
+
+bool LockFlow::press_apps(LockKey key) noexcept {
+    switch (key) {
+    case LockKey::left:
+        return apps_.move(-1, 0);
+    case LockKey::right:
+        return apps_.move(1, 0);
+    case LockKey::up:
+        return apps_.move(0, -1);
+    case LockKey::down:
+        return apps_.move(0, 1);
+    case LockKey::escape:
+        screen_ = LockScreen::menu;
+        return true;
+    case LockKey::commands: {
+        if (!settings_store_)
+            return false;
+        auto pending = settings_values();
+        pending.app_favorites ^= app_bit(apps_.selected());
+        if (!pending.valid() || !settings_store_->write(SettingsStore::encode(pending))) {
+            apps_.favorite_save_failed(true);
+            return true;
+        }
+        settings_on_disk_ = pending;
+        settings_on_disk_known_ = true;
+        settings_need_upgrade_ = false;
+        settings_fault_ = RecoveryFault::none;
+        app_favorites_ = pending.app_favorites;
+        apps_.configure(app_order_, app_favorites_, true);
+        return true;
+    }
+    case LockKey::enter:
+        return launch_selected_app();
+    default:
+        return false;
+    }
+}
+
+bool LockFlow::press_app_tool(LockKey key) noexcept {
+    if (key == LockKey::escape) {
+        close_app(AppExit::returned);
+        screen_ = LockScreen::apps;
+        return true;
+    }
+    if (!app_lifecycle_.foreground())
+        return false;
+    switch (key) {
+    case LockKey::backspace:
+        return apps_.erase();
+    case LockKey::commands:
+        return apps_.secondary();
+    case LockKey::enter:
+        if (app_lifecycle_.foreground(AppId::stopwatch) && !app_clock())
+            return poll_app();
+        return apps_.activate(system_.monotonic_ms ? system_.monotonic_ms() : 0);
+    default:
+        return false;
+    }
+}
+
+bool LockFlow::press_monitor(LockKey key) noexcept {
+    switch (key) {
+    case LockKey::escape:
+        if (utility_return_ == LockScreen::apps)
+            close_app(AppExit::returned);
+        else
+            monitor_.close();
+        screen_ = utility_return_;
+        return true;
+    case LockKey::up:
+    case LockKey::left:
+        return monitor_.select(false);
+    case LockKey::down:
+    case LockKey::right:
+    case LockKey::enter:
+        return monitor_.select(true);
+    default:
+        return false;
+    }
+}
+
+bool LockFlow::press_net_diag(LockKey key) noexcept {
+    switch (key) {
+    case LockKey::escape:
+        if (utility_return_ == LockScreen::apps)
+            close_app(AppExit::returned);
+        screen_ = utility_return_;
+        return true;
+    case LockKey::enter:
+        net_diagnostic_ = shell_.net_snapshot();
+        net_help_ = false;
+        return true;
+    case LockKey::help:
+        net_help_ = !net_help_;
+        return true;
+    case LockKey::commands:
+        if (!wifi_from_red())
+            return false;
+        wifi_->open(wifi_survey_);
+        screen_ = LockScreen::wifi_inspector;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool LockFlow::press_wifi_inspector(LockKey key) noexcept {
+    switch (key) {
+    case LockKey::escape:
+        if (!wifi_->escape())
+            screen_ = LockScreen::net_diag;
+        return true;
+    case LockKey::enter:
+        return wifi_->activate();
+    case LockKey::commands:
+        return wifi_->secondary();
+    case LockKey::left:
+        return wifi_->move(-1, 0);
+    case LockKey::right:
+        return wifi_->move(1, 0);
+    case LockKey::up:
+        return wifi_->move(0, -1);
+    case LockKey::down:
+        return wifi_->move(0, 1);
+    default:
+        return false;
+    }
+}
+
+bool LockFlow::press_recovery(LockKey key) noexcept {
+    if (reset_settings_notice_ == ResetSettingsNotice::confirm)
+        return handle_reset_confirmation(key);
+    if (key == LockKey::commands && recovery_can_reset()) {
+        reset_settings_notice_ = ResetSettingsNotice::confirm;
+        return true;
+    }
+    if (key == LockKey::enter) {
+        utility_return_ = LockScreen::recovery;
+        monitor_.open(monitor_source_);
+        screen_ = LockScreen::monitor;
+        return true;
+    }
+    if (key != LockKey::escape)
+        return false;
+    screen_ = recovery_return_;
+    if (screen_ == LockScreen::net_diag) {
+        utility_return_ = LockScreen::apps;
+        app_lifecycle_.leave_recovery();
+    }
+    recovery_fault_ = RecoveryFault::none;
+    reset_settings_notice_ = ResetSettingsNotice::none;
+    return true;
+}
+
+} // namespace basalt

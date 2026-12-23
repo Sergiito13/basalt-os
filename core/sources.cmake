@@ -15,7 +15,8 @@ set(basalt_apps "${basalt_src}/apps.cpp")
 set(basalt_flow
     "${basalt_src}/lock_flow.cpp"
     "${basalt_src}/lock_settings.cpp"
-    "${basalt_src}/lock_workspace.cpp")
+    "${basalt_src}/lock_workspace.cpp"
+    "${basalt_src}/lock_navigation.cpp")
 set(BASALT_CORE_WIFI "${basalt_src}/wifi_inspector.cpp")
 
 set(BASALT_CORE_DESKTOP

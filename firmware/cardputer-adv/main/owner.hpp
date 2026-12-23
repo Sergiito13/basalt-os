@@ -75,6 +75,7 @@ class Owner {
     }
     bool waiting() const { return store.now_ms() < deadline; }
     bool ready() const { return stage == Stage::locked && !waiting(); }
+    bool blocked() const noexcept { return stage == Stage::blocked; }
     static bool verify(const void *ctx, std::u16string_view value) noexcept {
         return const_cast<Owner *>(static_cast<const Owner *>(ctx))->check(value);
     }

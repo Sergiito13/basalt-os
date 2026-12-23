@@ -12,6 +12,38 @@ void render_setup_footer_row(bool can_cancel, int y, std::uint16_t* out, int acc
     key_hint(row, 145, "ESC", can_cancel ? "Cancelar" : "Cerrar");
 }
 
+namespace {
+void boot_trace(const Row &row, const BootTrace &boot) noexcept {
+    constexpr auto green = rgb(98, 215, 132);
+    constexpr auto amber = rgb(255, 170, 61);
+    constexpr auto red = rgb(244, 98, 96);
+    constexpr auto white = rgb(225, 228, 230);
+    row.fill(0, 0, screen_width, screen_height, 0);
+    text(row, 5, 6, "BasaltOS  |  Boot", amber);
+    text(row, 5, 16, boot.simulated ? "Modo simulador - RAM" : "Cardputer ADV / ESP32-S3", white);
+    row.fill(4, 27, 232, 1, rgb(55, 55, 55));
+    const auto item = [&](int index, const char *status, Color ink, const char *label) {
+        if (boot.visible <= index) return;
+        const int y = 33 + index * 13;
+        text(row, 5, y, status, ink);
+        text(row, 53, y, label, white);
+    };
+    item(0, "[ OK ]", green, "Nucleo iniciado");
+    item(1, "[ OK ]", green, boot.simulated ? "LCD virtual" : "Pantalla disponible");
+    item(2, boot.simulated ? "[INFO]" : boot.access_store ? "[ OK ]" : "[WARN]",
+         boot.simulated ? amber : boot.access_store ? green : amber,
+         boot.simulated ? "Almacen temporal" : boot.access_store ? "NVS disponible" : "NVS no disponible");
+    item(3, boot.keyboard ? "[ OK ]" : "[FAIL]", boot.keyboard ? green : red,
+         boot.simulated ? "Entrada virtual" : boot.keyboard ? "Teclado disponible" : "Teclado no disponible");
+    item(4, "[INFO]", amber, boot.simulated ? "microSD simulada" : "microSD tras desbloqueo");
+    item(5, boot.access_blocked ? "[FAIL]" : "[INFO]", boot.access_blocked ? red : amber,
+         boot.access_blocked ? "Acceso bloqueado" : boot.simulated ? "Iniciando demo" : "Pantalla de acceso");
+    row.fill(4, 117, 232, 1, rgb(55, 55, 55));
+    row.fill(4, 123, 232, 5, rgb(35, 38, 40));
+    row.fill(4, 123, 232 * std::clamp(boot.visible, 0, BootTrace::lines) / BootTrace::lines, 5, amber);
+}
+} // namespace
+
 void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     if (y < 0 || y >= screen_height || !out) {
         return;
@@ -19,6 +51,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     const auto &theme = state.theme ? *state.theme : basalt_dark;
     const Row row{y, out, theme, theme.accent(state.accent_index), state.accent_index != 0,
                   state.battery_percent, state.battery_saver_active, state.header_notice};
+    if (state.boot) { boot_trace(row, *state.boot); return; }
     switch (state.screen) {
     case Screen::terminal: {
         static constexpr Shell welcome{};

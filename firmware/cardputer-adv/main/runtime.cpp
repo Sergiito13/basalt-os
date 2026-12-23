@@ -34,7 +34,7 @@ constexpr char tag[] = "Basalt ADV";
 
 using Access = Owner<LocalStore>;
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs_ready, bool &show_boot) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -68,7 +68,22 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
             sd.unmount();
         }
     } cleanup{gate};
-    if (!controller.start()) {
+    const bool keyboard_ready = controller.start();
+    if (show_boot) {
+        // Reveal only states we actually know. No SD mount, radio, or extra write.
+        BootTrace boot{1, false, nvs_ready, keyboard_ready, gate.blocked()};
+        UiState state{};
+        state.boot = &boot;
+        show_boot = false;
+        for (; boot.visible <= BootTrace::lines; ++boot.visible) {
+            if (!paint(state, flow.effective_brightness()))
+                return {PeripheralFault::lcd_transfer};
+            vTaskDelay(pdMS_TO_TICKS(190) + 1);
+            if (keyboard_ready && !controller.discard_pending())
+                return {PeripheralFault::keyboard_io};
+        }
+    }
+    if (!keyboard_ready) {
         if (paint(snapshot(flow, false, "Teclado no disponible")))
             vTaskDelay(pdMS_TO_TICKS(2000));
         return {PeripheralFault::keyboard_init};
@@ -166,12 +181,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller) {
 void run() {
     LocalStore store;
     Access gate(store);
-    if (nvs_flash_init() == ESP_OK) gate.start();
+    const bool nvs_ready = nvs_flash_init() == ESP_OK;
+    if (nvs_ready) gate.start();
     else ESP_LOGW(tag, "Access storage unavailable; locked (no erase)");
     KeyboardController controller;
     PeripheralRetry retry;
+    bool show_boot = true;
     for (;;) {
-        const auto outcome = open_display() ? session(gate, controller) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const auto outcome = open_display() ? session(gate, controller, nvs_ready, show_boot) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
         const auto delay = retry.next(outcome.healthy_ms);

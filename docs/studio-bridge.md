@@ -10,7 +10,7 @@ cmake --build --preset desktop-debug --target basalt_studio_bridge
 
 This console executable is separate from the native Windows preview and
 ordinary console target. It links the real BasaltOS core, shared RGB565 renderer
-and bounded in-memory demo Card. The first screen is the actual simulated menu.
+and bounded in-memory demo Card. The first screen is the shared boot trace. Six clock ticks reveal the remaining lines and then the actual simulated menu; keys during boot are discarded.
 If the demo is locked, its public demo key is `studio`; it is not a real PIN.
 No host credential, history, file, network, SSH or hardware provider is loaded.
 All simulated data disappear when the process exits.

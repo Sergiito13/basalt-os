@@ -33,6 +33,9 @@ add_test(
         -P "${CMAKE_CURRENT_SOURCE_DIR}/simulator_smoke.cmake"
 )
 if(TARGET basalt_studio_bridge)
+    add_executable(basalt_boot_trace_test boot_trace_test.cpp)
+    target_link_libraries(basalt_boot_trace_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.boot_trace COMMAND basalt_boot_trace_test)
     add_test(NAME simulator.studio_bridge COMMAND ${CMAKE_COMMAND}
         -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_bridge_test.cmake)

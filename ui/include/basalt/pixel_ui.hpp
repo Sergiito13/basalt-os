@@ -138,7 +138,18 @@ inline constexpr int top = 36, pitch = 11, height = 9;
 constexpr int row_top(int index) noexcept { return top + index * pitch; }
 } // namespace monitor_layout
 
+// A bounded, presentation-only boot trace, never a credential or hardware probe.
+struct BootTrace {
+    static constexpr int lines = 6;
+    int visible = 1;
+    bool simulated = false;
+    bool access_store = false;
+    bool keyboard = false;
+    bool access_blocked = false;
+};
+
 struct UiState {
+    const BootTrace *boot = nullptr;
     Screen screen = Screen::lock;
     int selection = 0;
     int password_length = 0;

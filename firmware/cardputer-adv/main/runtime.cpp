@@ -72,6 +72,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
     const bool keyboard_ready = controller.start();
     if (show_boot) {
         diagnostics.record_memory(read_memory());
+        diagnostics.record_flash(read_flash());
         // Reveal only states we actually know. No SD mount, radio, or extra write.
         BootTrace boot{1, false, nvs_ready, keyboard_ready, gate.blocked()};
         UiState state{};

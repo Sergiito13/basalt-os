@@ -37,7 +37,28 @@ constexpr CheckState memory_status(const MemoryObservation &m) noexcept {
     return stack == CheckState::unknown ? CheckState::unknown : CheckState::ok;
 }
 
+inline constexpr std::uint64_t diagnostic_flash_reserve = 32 * 1024;
+
+struct FlashObservation {
+    Bytes partition, image;
+    bool read_failed = false;
+};
+
 struct BootDiagnostics {
+    CheckState flash = CheckState::unknown;
+    Bytes flash_reserve{};
+    void record_flash(const FlashObservation &sample) noexcept {
+        flash_reserve.reset();
+        if (sample.read_failed) { flash = CheckState::failed; return; }
+        if (!sample.partition || !sample.image) { flash = CheckState::unknown; return; }
+        if (!*sample.partition || !*sample.image || *sample.image > *sample.partition) {
+            flash = CheckState::failed;
+            return;
+        }
+        flash_reserve = *sample.partition - *sample.image;
+        flash = *flash_reserve == 0 ? CheckState::failed :
+            *flash_reserve < diagnostic_flash_reserve ? CheckState::warning : CheckState::ok;
+    }
     CheckState memory = CheckState::unknown;
     void record_memory(const MemoryObservation &sample) noexcept {
         memory = memory_status(sample);

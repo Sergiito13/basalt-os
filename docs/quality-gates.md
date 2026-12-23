@@ -121,10 +121,7 @@ La matriz previa de siete trabajos se conserva y se ejecuta en PR y push a
 develop. La concurrencia distingue workflow, evento y ref: no cancela un
 push a develop por una PR distinta. Cancela ejecuciones obsoletas de la
 misma ref y evento. Se mantienen permisos de lectura, checkout y subida de
-artefactos fijados por SHA; se conserva Docker offline. El workflow registra
-el digest realmente descargado de ESP-IDF v5.5.4 y usa ese digest para
-ejecutar sin repull. Fijar permanentemente el digest solo tras verificar
-los tres perfiles; no inventar ni cambiar silenciosamente la versión.
+artefactos fijados por SHA; se conserva Docker offline. El workflow fija el digest de ESP-IDF v5.5.4 verificado en los tres perfiles de la [CI del PR #50](https://github.com/Sergiito13/basalt-os/actions/runs/51335990243), y ejecuta sin repull ni red. Cualquier cambio de digest exige revisión y validación de los tres perfiles.
 
 **Obligatorios:** builds y CTest de la matriz, guardas de arquitectura,
 manifiesto, catálogo y presupuesto de flash; errores de retorno y formato

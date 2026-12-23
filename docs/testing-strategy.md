@@ -103,6 +103,25 @@ py -3 -B -c "from pathlib import Path; assert Path('build/antes.bin').read_bytes
   el preview Win32. La pérdida de foco y los tiempos reales requieren una
   sesión interactiva aparte.
 
+## Reinicios y fallos de lectura
+
+- `ui.file_viewer` cierra durante una página pendiente. `shell.local_documents`
+  alterna búsquedas con líneas y recuentos, reinicia tras errores y vuelve
+  a abrir Archivos. Ver [costes y límites de host](resource-budgets.md).
+- `core.card_stream` usa un proveedor sintético que puede comunicar un fallo
+  parcial, longitud superior al destino o falta de progreso. `Card::read_block`
+  devuelve cero bytes en error y conserva la causa original. Si el proveedor
+  comunica éxito con una longitud excesiva, devuelve error de E/S. Una
+  lectura sin progreso sigue dependiendo del contexto de cada consumidor.
+  Descartar siempre el destino en error. El proveedor debe respetar la
+  capacidad al escribir, antes de devolver su recuento.
+- `device.peripheral_recovery` comprueba la cadencia antes, durante y después
+  de la vuelta del contador, invalidación de la caché, desmontaje único,
+  reintento y recuperación ante metadatos incoherentes. Completar con
+  `core.settings_integrity`, `core.settings_recovery` y los casos de
+  estabilidad para cubrir formatos, escrituras rechazadas y retirada de
+  medios durante una sesión bloqueada.
+
 ## Firmware
 
 Mantén las tres variantes de [CI](../.github/workflows/cardputer-adv.yml).

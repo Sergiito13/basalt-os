@@ -51,7 +51,8 @@ function(check_variant profile)
             firmware/cardputer-adv/main/runtime.cpp firmware/cardputer-adv/main/runtime_snapshot.cpp
             firmware/cardputer-adv/main/display.cpp firmware/cardputer-adv/main/wifi_survey.cpp
             core/src/wifi_inspector.cpp ui/src/pixel_ui.cpp ui/src/render_primitives.cpp
-            ui/src/render_chrome.cpp ui/src/render_terminal.cpp ui/src/render_system.cpp
+            ui/src/render_chrome.cpp ui/src/render_terminal.cpp ui/src/render_welcome.cpp
+            ui/src/render_documents.cpp ui/src/render_system.cpp
             ui/src/render_apps.cpp core/src/lock_flow.cpp core/src/apps.cpp core/src/file_browser.cpp
             core/src/text_editor.cpp core/src/resource_monitor.cpp core/src/file_viewer.cpp)
     endif()

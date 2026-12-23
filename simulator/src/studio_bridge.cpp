@@ -89,7 +89,11 @@ int main() {
     // Start in the simulated menu. If locked by the user, the public demo key is studio.
     for (auto c : std::u16string_view{u"studio"}) flow.type(c);
     flow.press(LockKey::enter);
-    BootTrace boot{1, true, false, true, false};
+    BootDiagnostics diagnostics{};
+    diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::simulated;
+    diagnostics.configuration = ConfigurationIntegrity::defaults;
+    diagnostics.storage = MediaDiagnostic::simulated;
+    BootTrace boot{1, true, &diagnostics};
     if (flow.screen() != LockScreen::menu || !frame(flow, &boot)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         if (boot.visible <= BootTrace::lines) {

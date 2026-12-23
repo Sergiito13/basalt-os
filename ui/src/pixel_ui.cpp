@@ -22,25 +22,37 @@ void boot_trace(const Row &row, const BootTrace &boot) noexcept {
     text(row, 5, 6, "BasaltOS  |  Boot", amber);
     text(row, 5, 16, boot.simulated ? "Modo simulador - RAM" : "Cardputer ADV / ESP32-S3", white);
     row.fill(4, 27, 232, 1, rgb(55, 55, 55));
-    const auto item = [&](int index, const char *status, Color ink, const char *label) {
+    const BootDiagnostics empty{};
+    const auto &d = boot.diagnostics ? *boot.diagnostics : empty;
+    const auto item = [&](int index, CheckState state, const char *label) {
         if (boot.visible <= index) return;
-        const int y = 33 + index * 13;
+        const int y = 30 + index * 10;
+        const char *status = state == CheckState::ok ? "[ OK ]" :
+            state == CheckState::failed ? "[FAIL]" : state == CheckState::warning ? "[WARN]" :
+            state == CheckState::simulated ? "[SIM ]" : state == CheckState::deferred ? "[INFO]" : "[ -- ]";
+        const Color ink = state == CheckState::ok ? green : state == CheckState::failed ? red :
+            state == CheckState::unknown ? rgb(126, 128, 132) : amber;
         text(row, 5, y, status, ink);
         text(row, 53, y, label, white);
     };
-    item(0, "[ OK ]", green, "Nucleo iniciado");
-    item(1, "[ OK ]", green, boot.simulated ? "LCD virtual" : "Pantalla disponible");
-    item(2, boot.simulated ? "[INFO]" : boot.access_store ? "[ OK ]" : "[WARN]",
-         boot.simulated ? amber : boot.access_store ? green : amber,
-         boot.simulated ? "Almacen temporal" : boot.access_store ? "NVS disponible" : "NVS no disponible");
-    item(3, boot.keyboard ? "[ OK ]" : "[FAIL]", boot.keyboard ? green : red,
-         boot.simulated ? "Entrada virtual" : boot.keyboard ? "Teclado disponible" : "Teclado no disponible");
-    item(4, "[INFO]", amber, boot.simulated ? "microSD simulada" : "microSD tras desbloqueo");
-    item(5, boot.access_blocked ? "[FAIL]" : "[INFO]", boot.access_blocked ? red : amber,
-         boot.access_blocked ? "Acceso bloqueado" : boot.simulated ? "Iniciando demo" : "Pantalla de acceso");
-    row.fill(4, 117, 232, 1, rgb(55, 55, 55));
-    row.fill(4, 123, 232, 5, rgb(35, 38, 40));
-    row.fill(4, 123, 232 * std::clamp(boot.visible, 0, BootTrace::lines) / BootTrace::lines, 5, amber);
+    item(0, CheckState::ok, "Nucleo iniciado");
+    item(1, d.display, boot.simulated ? "LCD virtual" : "Transferencia LCD");
+    item(2, d.memory, "Margen RAM / pila");
+    item(3, d.flash, "Particion firmware");
+    item(4, d.nvs, boot.simulated ? "Almacen temporal" : "Almacen NVS");
+    const char *config = d.configuration == ConfigurationIntegrity::crc_valid ? "Ajustes CRC32 valido" :
+        d.configuration == ConfigurationIntegrity::legacy ? "Ajustes antiguos sin CRC" :
+        d.configuration == ConfigurationIntegrity::defaults ? "Ajustes por defecto" :
+        d.configuration == ConfigurationIntegrity::invalid ? "Ajustes invalidos" :
+        d.configuration == ConfigurationIntegrity::unreadable ? "Ajustes no legibles" : "Ajustes sin comprobar";
+    item(5, configuration_status(d.configuration), config);
+    item(6, d.keyboard, boot.simulated ? "Entrada virtual" : "Controlador teclado");
+    item(7, media_status(d.storage), boot.simulated ? "microSD simulada" : "microSD tras desbloqueo");
+    item(8, d.access, d.access == CheckState::failed ? "Acceso bloqueado" :
+        boot.simulated ? "Iniciando demo" : "Pantalla de acceso");
+    row.fill(4, 120, 232, 1, rgb(55, 55, 55));
+    row.fill(4, 125, 232, 5, rgb(35, 38, 40));
+    row.fill(4, 125, 232 * std::clamp(boot.visible, 0, BootTrace::lines) / BootTrace::lines, 5, amber);
 }
 } // namespace
 

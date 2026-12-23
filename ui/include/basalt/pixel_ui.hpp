@@ -140,12 +140,10 @@ constexpr int row_top(int index) noexcept { return top + index * pitch; }
 
 // A bounded, presentation-only boot trace, never a credential or hardware probe.
 struct BootTrace {
-    static constexpr int lines = 6;
+    static constexpr int lines = 9;
     int visible = 1;
     bool simulated = false;
-    bool access_store = false;
-    bool keyboard = false;
-    bool access_blocked = false;
+    const BootDiagnostics *diagnostics = nullptr;
 };
 
 struct UiState {

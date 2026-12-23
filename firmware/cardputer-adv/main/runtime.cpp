@@ -35,7 +35,7 @@ constexpr char tag[] = "Basalt ADV";
 
 using Access = Owner<LocalStore>;
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs_ready, bool &show_boot, BootDiagnostics &diagnostics) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -78,7 +78,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
         diagnostics.record_flash(read_flash());
         diagnostics.configuration = flow.settings_integrity();
         // Reveal only states we actually know. No SD mount, radio, or extra write.
-        BootTrace boot{1, false, nvs_ready, keyboard_ready, gate.blocked()};
+        BootTrace boot{1, false, &diagnostics};
         UiState state{};
         state.boot = &boot;
         show_boot = false;
@@ -191,7 +191,7 @@ void run() {
     for (;;) {
         const bool display_ready = open_display();
         diagnostics.display_opened(display_ready);
-        const auto outcome = display_ready ? session(gate, controller, nvs_ready, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
         const auto delay = retry.next(outcome.healthy_ms);

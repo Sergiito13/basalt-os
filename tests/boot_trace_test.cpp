@@ -5,7 +5,8 @@
 
 int main() {
     using namespace basalt;
-    BootTrace boot{};
+    BootDiagnostics diagnostics{};
+    BootTrace boot{1, false, &diagnostics};
     UiState state{};
     state.boot = &boot;
     std::array<std::uint16_t, screen_width + 2> pixels{};
@@ -29,13 +30,16 @@ int main() {
     }
     boot.visible = BootTrace::lines;
     const auto unavailable = hash();
-    boot.access_store = boot.keyboard = true;
+    diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::ok;
+    diagnostics.record_memory({131072u, 98304u, 65536u, 65536u, 4096u});
+    diagnostics.record_flash({1048576u, 970000u});
+    diagnostics.configuration = ConfigurationIntegrity::crc_valid;
     const auto available = hash();
     if (!available || available == unavailable) return 3;
     boot.simulated = true;
     const auto demo = hash();
     if (!demo || demo == available) return 4;
-    boot.access_blocked = true;
+    diagnostics.access = CheckState::failed;
     if (hash() == demo) return 5;
     state.boot = nullptr;
     if (hash() == demo) return 6;

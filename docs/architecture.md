@@ -25,6 +25,8 @@ The root `CMakeLists.txt` supplies the desktop version. The console prints
 `basalt::system_identity()` using static-lifetime views. Enabling pixel UI
 adds the local bridge and, on Windows, the native preview. Each adapter maps
 platform events to shared logic and decorates its own snapshots.
+[ADR 0004](adr/0004-local-commands-and-input.md) describes local file
+commands, text previews, keyboard batches and platform polling order.
 
 The [source manifest and projection decision](adr/0002-session-projection.md)
 describes the shared core inputs, profile order and model lifetimes.

@@ -90,6 +90,19 @@ py -3 -B -c "from pathlib import Path; assert Path('build/antes.bin').read_bytes
 - Añade `basalt_text_surfaces_test` y `basalt_lock_dispatch_test` a los
   destinos del perfil con sanitizadores y selecciona sus casos en CTest.
 
+## Comandos locales y adaptadores
+
+- `shell.local_documents` y `shell.utility_limits` verifican las diferencias
+  [de lectura y rutas](adr/0004-local-commands-and-input.md), también sin UI.
+  Mantén el catálogo bilingüe, historial y autocompletado en la selección.
+- `device.cardputer_input` inyecta pérdida de eventos y fallos en la
+  confirmación final del lote. Ejecuta también `device.peripheral_recovery`,
+  `device.cardputer_owner` y `simulator.studio_bridge`. El último ejecuta el
+  binario contra solicitudes BSF1 durante y después del arranque.
+- `simulator.windows_input` prueba la traducción de teclas cuando se compila
+  el preview Win32. La pérdida de foco y los tiempos reales requieren una
+  sesión interactiva aparte.
+
 ## Firmware
 
 Mantén las tres variantes de [CI](../.github/workflows/cardputer-adv.yml).

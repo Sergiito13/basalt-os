@@ -12,7 +12,7 @@ set(basalt_files "${basalt_src}/file_browser.cpp" "${basalt_src}/text_editor.cpp
 set(basalt_viewer "${basalt_src}/file_viewer.cpp")
 set(basalt_monitor "${basalt_src}/resource_monitor.cpp")
 set(basalt_apps "${basalt_src}/apps.cpp")
-set(basalt_flow "${basalt_src}/lock_flow.cpp")
+set(basalt_flow "${basalt_src}/lock_flow.cpp" "${basalt_src}/lock_settings.cpp")
 set(BASALT_CORE_WIFI "${basalt_src}/wifi_inspector.cpp")
 
 set(BASALT_CORE_DESKTOP

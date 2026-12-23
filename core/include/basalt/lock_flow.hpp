@@ -165,6 +165,16 @@ class LockFlow {
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
 
   private:
+    bool press_settings(LockKey key) noexcept;
+    bool press_battery_settings(LockKey key) noexcept;
+    bool press_terminal_settings(LockKey key) noexcept;
+    bool press_keyboard_test(LockKey key) noexcept;
+    bool press_system_info(LockKey key) noexcept;
+    bool press_security_settings(LockKey key) noexcept;
+    bool press_change_key(LockKey key) noexcept;
+    bool adjust_setting(SettingsRow row, int direction) noexcept;
+    bool activate_setting(SettingsRow row) noexcept;
+
     void open_terminal() noexcept;
     void open_apps() noexcept;
     bool launch_selected_app() noexcept;

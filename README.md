@@ -11,11 +11,14 @@ FreeRTOS, offline builds and recovery. Hardware validation is pending.
 
 ## Current scope
 
-Phase 01 is partially implemented. The C++17 desktop foundation includes a
-portable core and a console simulator that prints the shared system name and
-version. The root `CMakeLists.txt` supplies the version. The simulator has no
-hardware emulation, UI, lifecycle, authentication, or services. The separate
-ADV firmware defaults to an interactive local lock and read-only SD access.
+The C++17 desktop build includes a portable core and a console simulator
+that prints the system name and version. The root `CMakeLists.txt` supplies
+the version.
+With pixel UI enabled, the [Studio bridge](docs/studio-bridge.md) and native
+Windows preview exercise the shared session and renderer. See the
+[architecture](docs/architecture.md) and [contribution guide](CONTRIBUTING.md).
+
+The ADV firmware defaults to an interactive local lock and read-only SD access.
 Calibrated millivolts and simulated interface diagnostics are opt-in. The
 [Wi-Fi Inspector](docs/wifi-inspector.md) offers passive 2.4 GHz scans,
 coverage readings and a channel view from Apps → Red. Connecting to Wi-Fi,

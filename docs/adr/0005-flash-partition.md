@@ -60,4 +60,3 @@ medida en placa. No alterar los presupuestos ni pruebas de RAM.
 Antes de un flasheo, verificar modelo y capacidad física, fuente y hash,
 tabla generada, compatibilidad de datos, recuperación y autorización
 específica del propietario. No ejecutar erase, OTA ni cambios de eFuses.
-

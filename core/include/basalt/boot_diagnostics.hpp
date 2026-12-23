@@ -37,7 +37,7 @@ constexpr CheckState memory_status(const MemoryObservation &m) noexcept {
     return stack == CheckState::unknown ? CheckState::unknown : CheckState::ok;
 }
 
-inline constexpr std::uint64_t diagnostic_flash_reserve = 32 * 1024;
+inline constexpr std::uint64_t diagnostic_flash_reserve = 32768;
 
 struct FlashObservation {
     Bytes partition, image;

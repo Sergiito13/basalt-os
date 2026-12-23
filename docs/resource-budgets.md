@@ -19,12 +19,16 @@ crítica. Los límites de ADV no se aplican a la RAM del ordenador. Las pruebas
 de host verifican estados y transiciones con muestras sintéticas. La calibración
 física sigue pendiente.
 
-Los tres perfiles ESP32-S3 de CI comprueban que el binario deja como mínimo
-32 KiB de reserva en la partición de aplicación factory efectivamente generada
-por ESP-IDF. El resultado imprime tamaños y porcentaje; el trabajo falla si
-no se puede determinar la capacidad o no queda la reserva. No es el tamaño de
-flash total (8 MB), ni SRAM. No se modifica la tabla de particiones ni se
-flashea ningún dispositivo.
+Los tres perfiles ESP32-S3 de CI comprueban el binario real frente a la
+partición factory generada por ESP-IDF, y fallan con menos de 32 KiB libres.
+El [ADR 0005](adr/0005-flash-partition.md) documenta la tabla propia de
+2,5 MiB, preservando NVS y PHY y los 8 MiB configurados de flash total.
+El gate compara la tabla generada con el CSV versionado, verifica alineación,
+solapes, capacidad configurada y reserva. El literal de reserva en
+`core/include/basalt/boot_diagnostics.hpp` es compartido con Python: el gate
+falla si no puede leerlo inequívocamente y su test exige 32 KiB. No cambia
+la RAM ni flashea dispositivos. Los tamaños finales se miden en los tres
+trabajos CI y la capacidad física sigue pendiente de comprobación en placa.
 
 Referencia anterior (PR #42, perfil interactivo): 985904 / 1048576 bytes,
 62672 bytes de margen (5.98%). Es evidencia histórica, no la medida de esta

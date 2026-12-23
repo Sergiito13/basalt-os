@@ -100,7 +100,7 @@ Rehearse the build with the board disconnected in a native Bash shell with the p
 
 ```bash
 set -euo pipefail
-test "$(git branch --show-current)" = feature/cardputer-hardware-integration
+git rev-parse --verify HEAD # compare with the separately approved review commit
 git status --short
 idf.py --version
 export IDF_TARGET=esp32s3 IDF_COMPONENT_MANAGER=0
@@ -110,7 +110,10 @@ cd firmware/cardputer-adv
 idf=(idf.py -B "$out/build" -DSDKCONFIG="$out/sdkconfig" -DSDKCONFIG_DEFAULTS="$PWD/sdkconfig.defaults")
 "${idf[@]}" build size
 grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' "$out/sdkconfig"
-grep -Fx 'CONFIG_ESPTOOLPY_FLASHSIZE="8MB"' "$out/sdkconfig"
+python "$IDF_PATH/components/partition_table/gen_esp32part.py" \
+    "$out/build/partition_table/partition-table.bin" "$out/partitions.csv"
+python ../../tools/check-app-budget.py "$out/partitions.csv" \
+    "$out/build/basalt_cardputer_adv.bin" "$out/sdkconfig"
 if grep -E '^CONFIG_BASALT_(SD_SMOKE|MOCK_NETWORK|BATTERY_MV)=y$' "$out/sdkconfig"; then exit 1; fi
 sha256sum "$out/build/basalt_cardputer_adv.bin"
 ```

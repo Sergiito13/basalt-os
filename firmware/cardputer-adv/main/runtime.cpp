@@ -16,6 +16,7 @@
 #include "keyboard_controller.hpp"
 #include "peripheral_recovery.hpp"
 #include "runtime_snapshot.hpp"
+#include "boot_probe.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -34,7 +35,7 @@ constexpr char tag[] = "Basalt ADV";
 
 using Access = Owner<LocalStore>;
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs_ready, bool &show_boot) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs_ready, bool &show_boot, BootDiagnostics &diagnostics) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -70,6 +71,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
     } cleanup{gate};
     const bool keyboard_ready = controller.start();
     if (show_boot) {
+        diagnostics.record_memory(read_memory());
         // Reveal only states we actually know. No SD mount, radio, or extra write.
         BootTrace boot{1, false, nvs_ready, keyboard_ready, gate.blocked()};
         UiState state{};
@@ -105,20 +107,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool nvs
     flow.set_monitor_probe(ResourceMonitor::Source::cardputer,
         [](void *data, ResourceSample &out) noexcept {
             const auto &c = *static_cast<const ProbeContext *>(data);
-            constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-            const auto total = heap_caps_get_total_size(caps);
-            if (total) {
-                multi_heap_info_t info{};
-                heap_caps_get_info(&info, caps);
-                out.memory_total = total;
-                out.memory_free = info.total_free_bytes;
-                out.largest_free_block = info.largest_free_block;
-                out.heap_min_free = info.minimum_free_bytes;
-            }
-            // IDF returns historical minimum free stack in bytes for this task.
-            #if INCLUDE_uxTaskGetStackHighWaterMark
-            out.stack_min_free = uxTaskGetStackHighWaterMark(nullptr);
-            #endif
+            sample_memory(out);
             using State = ResourceSample::State;
             out.sd_mounted = c.sd.mounted() ? State::yes : State::no;
             Card::Space space{};
@@ -187,8 +176,9 @@ void run() {
     KeyboardController controller;
     PeripheralRetry retry;
     bool show_boot = true;
+    BootDiagnostics diagnostics{};
     for (;;) {
-        const auto outcome = open_display() ? session(gate, controller, nvs_ready, show_boot) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const auto outcome = open_display() ? session(gate, controller, nvs_ready, show_boot, diagnostics) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
         const auto delay = retry.next(outcome.healthy_ms);

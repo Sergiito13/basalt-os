@@ -1,3 +1,7 @@
+add_executable(basalt_boot_diagnostics_test boot_diagnostics_test.cpp)
+target_link_libraries(basalt_boot_diagnostics_test PRIVATE basalt_core)
+add_test(NAME core.boot_diagnostics COMMAND basalt_boot_diagnostics_test)
+
 add_executable(basalt_network_test network_diagnostics_test.cpp)
 target_link_libraries(basalt_network_test PRIVATE basalt_core)
 add_test(NAME core.network_diagnostics COMMAND basalt_network_test)

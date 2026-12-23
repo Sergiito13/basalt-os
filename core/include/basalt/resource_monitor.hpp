@@ -1,5 +1,6 @@
 #pragma once
 
+#include "basalt/boot_diagnostics.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -24,8 +25,8 @@ class ResourceMonitor {
     using Mask = std::uint8_t;
     static constexpr int rows = 7, pages = 3, margin_rows = 4, value_columns = 23;
     // Conservative diagnostic review thresholds, not allocation guarantees.
-    static constexpr std::uint64_t heap_warn = 32 * 1024, heap_critical = 16 * 1024;
-    static constexpr std::uint64_t stack_warn = 2 * 1024, stack_critical = 1024;
+    static constexpr std::uint64_t heap_warn = diagnostic_heap_warn, heap_critical = diagnostic_heap_critical;
+    static constexpr std::uint64_t stack_warn = diagnostic_stack_warn, stack_critical = diagnostic_stack_critical;
     static constexpr std::uint32_t interval_ms = 2000;
     using Value = std::array<char, value_columns + 1>;
 

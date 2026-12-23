@@ -12,7 +12,6 @@ if(WIN32 AND MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 
 add_subdirectory(core)
-target_sources(basalt_core PRIVATE core/src/lock_flow.cpp)
 
 option(BASALT_BUILD_PIXEL_UI "Build the shared pixel UI and desktop preview" ON)
 if(BASALT_BUILD_PIXEL_UI)

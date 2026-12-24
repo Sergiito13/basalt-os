@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <type_traits>
 
 namespace basalt {
 
@@ -28,7 +27,6 @@ struct BootProgress {
         inverse = 0;
     }
 };
-static_assert(std::is_trivial_v<BootProgress>);
 static_assert(sizeof(BootProgress) == 8);
 
 } // namespace basalt

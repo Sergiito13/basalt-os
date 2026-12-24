@@ -8,6 +8,7 @@
 #include "wifi_survey.hpp"
 #include "local_store.hpp"
 #include <optional>
+#include <type_traits>
 #include "display.hpp"
 #include "sd_card.hpp"
 #include "media_poll.hpp"
@@ -33,6 +34,8 @@ int read_pin_mv() noexcept;
 #endif
 namespace {
 constexpr char tag[] = "Basalt ADV";
+// RTC_NOINIT must not acquire a C++ initialization path.
+static_assert(std::is_trivial_v<BootProgress>);
 RTC_NOINIT_ATTR volatile BootProgress boot_progress;
 
 bool unexpected_reset() noexcept {

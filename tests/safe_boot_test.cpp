@@ -2,8 +2,10 @@
 #include "basalt/lock_flow.hpp"
 
 #include <cstdio>
+#include <type_traits>
 
 using namespace basalt;
+static_assert(std::is_trivial_v<BootProgress>);
 namespace {
 using K = LockKey;
 using S = LockScreen;

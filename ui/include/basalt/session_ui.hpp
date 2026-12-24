@@ -82,6 +82,7 @@ inline void project_settings(UiState &state, const LockFlow &flow) noexcept {
     state.reset_settings_notice = flow.reset_settings_notice();
     state.recovery_fault = flow.recovery_fault();
     state.recovery_can_reset = flow.recovery_can_reset();
+    state.safe_boot = flow.safe_boot();
     state.accent_index = flow.accent_index();
 }
 } // namespace detail

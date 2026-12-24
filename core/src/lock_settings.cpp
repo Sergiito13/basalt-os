@@ -234,10 +234,14 @@ bool LockFlow::press_keyboard_test(LockKey key) noexcept {
 }
 
 bool LockFlow::press_system_info(LockKey key) noexcept {
+    if (key == LockKey::help && safe_boot_) {
+        open_recovery(RecoveryFault::boot_interrupted, LockScreen::menu);
+        return true;
+    }
     if (reset_settings_notice_ == ResetSettingsNotice::confirm)
         return handle_reset_confirmation(key);
     if (key == LockKey::commands) {
-        reset_settings_notice_ = ResetSettingsNotice::confirm;
+        reset_settings_notice_ = safe_boot_ ? ResetSettingsNotice::failed : ResetSettingsNotice::confirm;
         return true;
     }
     if (key == LockKey::enter) {

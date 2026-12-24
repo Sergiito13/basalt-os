@@ -242,7 +242,7 @@ bool LockFlow::type(char16_t character) noexcept {
     return true;
 }
 
-void LockFlow::load_settings(SettingsStore &store) noexcept {
+void LockFlow::load_settings(SettingsStore &store, bool safe_boot) noexcept {
     settings_store_ = &store;
     SettingsStore::Record record{};
     SettingsValues values{};
@@ -254,6 +254,17 @@ void LockFlow::load_settings(SettingsStore &store) noexcept {
         RecoveryFault::none;
     if (settings_on_disk_known_) settings_on_disk_ = values;
     // Incomplete, unknown or invalid records never prevent the lock screen.
+    safe_boot_ = safe_boot && settings_fault_ == RecoveryFault::none;
+    if (safe_boot_) {
+        // Overlay only startup preferences; never weaken an existing lock policy.
+        values.brightness = SettingsValues{}.brightness;
+        values.accent = SettingsValues{}.accent;
+        values.display_timeout = DisplayTimeout::never;
+        values.key_repeat = KeyRepeatMode::normal;
+        values.unlock_destination = UnlockDestination::menu;
+        values.terminal_start = TerminalStart::home;
+        values.battery_saver = BatterySaver::auto20;
+    }
     apply_settings(settings_on_disk_known_ ? values : SettingsValues{});
     refresh_battery_saver(true);
 }
@@ -273,7 +284,8 @@ SettingsStatus LockFlow::settings_status() const noexcept {
 }
 
 bool LockFlow::persist_settings(SettingsValues pending) noexcept {
-    if (!settings_store_ || !pending.valid() ||
+    // Safe preferences are temporary; never overwrite the durable record with them.
+    if (safe_boot_ || !settings_store_ || !pending.valid() ||
         ((!settings_on_disk_known_ || settings_need_upgrade_ || !(pending == settings_on_disk_)) &&
          !settings_store_->write(SettingsStore::encode(pending)))) {
         settings_failed_ = true;
@@ -302,6 +314,20 @@ bool LockFlow::handle_reset_confirmation(LockKey key) noexcept {
     if (screen_ == LockScreen::recovery) apps_.configure(app_order_, app_favorites_, true);
     refresh_battery_saver(true);
     reset_settings_notice_ = ResetSettingsNotice::restored;
+    return true;
+}
+
+bool LockFlow::restore_boot_preferences() noexcept {
+    if (!safe_boot_) return false;
+    safe_boot_ = false;
+    apply_settings(settings_on_disk_known_ ? settings_on_disk_ : SettingsValues{});
+    settings_at_entry_ = settings_values();
+    settings_failed_ = settings_saved_ = false;
+    refresh_battery_saver(true);
+    if (journal_) journal_->record(EventCode::safe_boot_restored,
+        system_.monotonic_ms ? system_.monotonic_ms() : 0);
+    recovery_fault_ = RecoveryFault::none;
+    screen_ = LockScreen::menu;
     return true;
 }
 
@@ -478,6 +504,8 @@ bool LockFlow::press_lock(LockKey key) noexcept {
                 selection_ = 0;
                 if (settings_fault_ != RecoveryFault::none) {
                     open_recovery(settings_fault_, LockScreen::menu);
+                } else if (safe_boot_) {
+                    open_recovery(RecoveryFault::boot_interrupted, LockScreen::menu);
                 } else switch (unlock_destination_) {
                 case UnlockDestination::terminal: open_terminal(); break;
                 case UnlockDestination::apps:

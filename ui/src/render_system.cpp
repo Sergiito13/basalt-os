@@ -183,6 +183,10 @@ void recovery_screen(const Row &row, const UiState &state) noexcept {
         fault = "No se puede abrir Wi-Fi";
         detail = "No se pudo iniciar el escaneo.";
         break;
+    case RecoveryFault::boot_interrupted:
+        fault = "Inicio interrumpido";
+        detail = "Ajustes seguros temporales en RAM.";
+        break;
     case RecoveryFault::none: break;
     }
     if (state.reset_settings_notice == ResetSettingsNotice::restored &&
@@ -198,7 +202,9 @@ void recovery_screen(const Row &row, const UiState &state) noexcept {
         (state.recovery_fault == RecoveryFault::stopwatch || state.recovery_fault == RecoveryFault::wifi))
         text(row, 120, 91, "Ajustes restablecidos.", row.theme.muted, 1, true);
     key_hint(row, 8, "OK", "Diagnostico", row.highlight, row.theme.text, 122);
-    if (state.recovery_can_reset)
+    if (state.recovery_fault == RecoveryFault::boot_interrupted && state.safe_boot)
+        key_hint(row, 83, state.physical_keyboard ? "Fn+1" : "F1", "Original", row.highlight, row.theme.text, 122);
+    else if (state.recovery_can_reset)
         key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Restablecer", row.highlight, row.theme.text, 122);
     key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text, 122);
 }
@@ -232,9 +238,11 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
         const auto notice = state.reset_settings_notice;
         description(row, 14, 105, notice == ResetSettingsNotice::restored ? "Ajustes restablecidos" :
             notice == ResetSettingsNotice::failed ? "No se pudo guardar. Sin cambios." :
-            "Memoria, microSD y bateria en vivo", notice == ResetSettingsNotice::failed ? row.theme.danger : row.theme.muted);
+            state.safe_boot ? "Ajustes temporales: Recuperar" : "Memoria, microSD y bateria en vivo", notice == ResetSettingsNotice::failed ? row.theme.danger : row.theme.muted);
         key_hint(row, 8, "OK", "Diagnostico", highlight, row.theme.text, 122);
-        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Restablecer", highlight, row.theme.text, 122);
+        if (state.safe_boot)
+            key_hint(row, 83, state.physical_keyboard ? "Fn+1" : "F1", "Recuperar", highlight, row.theme.text, 122);
+        else key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Restablecer", highlight, row.theme.text, 122);
     } else {
         const int accent_id = std::clamp(state.accent_index, 0, system_accent_count - 1);
         const int selected = std::clamp(state.settings_selection, 0, settings_row_count - 1);

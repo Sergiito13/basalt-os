@@ -100,6 +100,7 @@ class LockFlow {
     }
     HeaderNotice header_notice() const noexcept {
         if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off) return HeaderNotice::none;
+        if (safe_boot_) return HeaderNotice::safe_boot;
         const auto &mode = system_.degraded;
         const auto sd = mode.has(DegradedCause::sd);
         const auto ram = mode.has(DegradedCause::ram);
@@ -149,12 +150,13 @@ class LockFlow {
     bool open_security_settings() noexcept;
     int settings_selection() const noexcept { return settings_selection_; }
     int accent_index() const noexcept { return accent_index_; }
-    void load_settings(SettingsStore &store) noexcept;
+    void load_settings(SettingsStore &store, bool safe_boot = false) noexcept;
     SettingsStatus settings_status() const noexcept;
     ConfigurationIntegrity settings_integrity() const noexcept;
     ResetSettingsNotice reset_settings_notice() const noexcept { return reset_settings_notice_; }
     RecoveryFault recovery_fault() const noexcept { return recovery_fault_; }
-    bool recovery_can_reset() const noexcept { return settings_store_ != nullptr; }
+    bool recovery_can_reset() const noexcept { return settings_store_ != nullptr && !safe_boot_; }
+    bool safe_boot() const noexcept { return safe_boot_; }
     const char *firmware_version() const noexcept {
         return system_.firmware_version ? system_.firmware_version() : nullptr;
     }
@@ -270,10 +272,12 @@ class LockFlow {
     bool persist_settings(SettingsValues values) noexcept;
     bool handle_reset_confirmation(LockKey key) noexcept;
     void open_recovery(RecoveryFault fault, LockScreen return_to) noexcept;
+    bool restore_boot_preferences() noexcept;
     RecoveryFault settings_fault_ = RecoveryFault::none, recovery_fault_ = RecoveryFault::none;
     LockScreen recovery_return_ = LockScreen::menu;
     ResetSettingsNotice reset_settings_notice_ = ResetSettingsNotice::none;
     SettingsStore *settings_store_ = nullptr;
+    bool safe_boot_ = false;
     SettingsValues settings_at_entry_{}, settings_on_disk_{};
     bool settings_on_disk_known_ = false, settings_need_upgrade_ = false, settings_saved_ = false, settings_failed_ = false;
     Verify verify_;

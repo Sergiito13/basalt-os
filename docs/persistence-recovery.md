@@ -26,6 +26,9 @@ truncado o con CRC incorrecto inicia con valores de fábrica en RAM y
 lleva a Recuperación solo tras validar el PIN. El restablecimiento
 duradero requiere confirmación; un fallo de escritura no lo aplica.
 
+Para la recuperación temporal tras un arranque interrumpido, véase
+[recuperación de arranque seguro](safe-boot-recovery.md).
+
 ## Evidencia reproducible
 
 - `core.settings_integrity`: fixture CRC32 conocido, 200 cambios de un bit

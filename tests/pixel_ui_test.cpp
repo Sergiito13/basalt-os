@@ -55,6 +55,24 @@ bool check_recovery_layout() {
     return true;
 }
 
+bool check_safe_boot_layout() {
+    UiState normal{};
+    normal.screen = Screen::recovery;
+    normal.recovery_fault = RecoveryFault::boot_interrupted;
+    auto safe = normal;
+    safe.safe_boot = true;
+    // The safe-mode action is rendered only in the footer, without changing
+    // the recovery message or clipping the diagnostic/back keycaps.
+    for (bool physical : {false, true}) {
+        normal.physical_keyboard = safe.physical_keyboard = physical;
+        for (int accent = 0; accent < system_accent_count; ++accent) {
+            normal.accent_index = safe.accent_index = accent;
+            if (!bounded_change(normal, safe, {83, 122, 175, 132})) return false;
+        }
+    }
+    return true;
+}
+
 bool check_reset_settings_layout() {
     UiState system{};
     system.screen = Screen::system_info;
@@ -517,7 +535,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_recovery_layout() || !check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_recovery_layout() || !check_safe_boot_layout() || !check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

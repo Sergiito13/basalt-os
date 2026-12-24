@@ -122,6 +122,10 @@ bool LockFlow::press_apps(LockKey key) noexcept {
     case LockKey::commands: {
         if (!settings_store_)
             return false;
+        if (safe_boot_) {
+            apps_.favorite_save_failed(true);
+            return true;
+        }
         auto pending = settings_values();
         pending.app_favorites ^= app_bit(apps_.selected());
         if (!pending.valid() || !settings_store_->write(SettingsStore::encode(pending))) {
@@ -235,6 +239,8 @@ bool LockFlow::press_wifi_inspector(LockKey key) noexcept {
 }
 
 bool LockFlow::press_recovery(LockKey key) noexcept {
+    if (key == LockKey::help && recovery_fault_ == RecoveryFault::boot_interrupted)
+        return restore_boot_preferences();
     if (reset_settings_notice_ == ResetSettingsNotice::confirm)
         return handle_reset_confirmation(key);
     if (key == LockKey::commands && recovery_can_reset()) {

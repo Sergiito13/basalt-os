@@ -199,6 +199,7 @@ struct UiState {
     ResetSettingsNotice reset_settings_notice = ResetSettingsNotice::none;
     RecoveryFault recovery_fault = RecoveryFault::none;
     bool recovery_can_reset = false;
+    bool safe_boot = false;
     int accent_index = 0;
     const UiTheme *theme = nullptr; // null uses Basalto dark
     bool settings_sd_available = false;

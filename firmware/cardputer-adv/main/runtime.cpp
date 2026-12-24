@@ -8,6 +8,7 @@
 #include "wifi_survey.hpp"
 #include "local_store.hpp"
 #include <optional>
+#include <type_traits>
 #include "display.hpp"
 #include "sd_card.hpp"
 #include "media_poll.hpp"
@@ -17,6 +18,8 @@
 #include "peripheral_recovery.hpp"
 #include "runtime_snapshot.hpp"
 #include "boot_probe.hpp"
+#include "basalt/boot_progress.hpp"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -31,6 +34,19 @@ int read_pin_mv() noexcept;
 #endif
 namespace {
 constexpr char tag[] = "Basalt ADV";
+// RTC_NOINIT must not acquire a C++ initialization path.
+static_assert(std::is_trivial_v<BootProgress>);
+RTC_NOINIT_ATTR volatile BootProgress boot_progress;
+
+bool unexpected_reset() noexcept {
+    switch (esp_reset_reason()) {
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+    case ESP_RST_PANIC: return true;
+    default: return false;
+    }
+}
 
 
 using Access = Owner<LocalStore>;
@@ -53,7 +69,7 @@ void record_reset(EventLog &journal) noexcept {
     }
 }
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal, bool &safe_boot, bool &boot_stable) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -65,7 +81,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     auto &flow = storage.emplace(Access::verify, &gate, Card{sd}, false, network, nullptr, &history);
     flow.set_event_log(&journal);
     static NvsSettingsStore settings;
-    flow.load_settings(settings);
+    flow.load_settings(settings, safe_boot);
     flow.set_change_key(Access::change, &gate);
     static WifiInspector inspector;
     flow.set_wifi_inspector(inspector, board_wifi_survey());
@@ -176,6 +192,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             return fail(result == Poll::lost ? PeripheralFault::keyboard_lost : PeripheralFault::keyboard_io);
         }
         dirty |= result == Poll::changed;
+        // Keep a deliberate return to original preferences across peripheral retries.
+        if (safe_boot && !flow.safe_boot() && flow.settings_integrity() != ConfigurationIntegrity::invalid &&
+            flow.settings_integrity() != ConfigurationIntegrity::unreadable) safe_boot = false;
         dirty |= flow.poll_network();
         dirty |= flow.poll_viewer();
         if (sd.io_fault() && media.update(sd, unlocked, now * portTICK_PERIOD_MS, true)) {
@@ -214,6 +233,12 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             light = effective;
             if (redraw != Redraw::none) dirty = false;
         }
+        // Only a sustained, successfully polled session with working access
+        // storage clears the boot marker. The first painted frame is not enough.
+        if (!boot_stable && first_paint && BootProgress::session_stable(ms - *first_paint, !gate.blocked())) {
+            boot_progress.ready();
+            boot_stable = true;
+        }
         vTaskDelay(pdMS_TO_TICKS(10) + 1);
     }
 }
@@ -222,6 +247,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
 void run() {
     static EventLog journal;
     record_reset(journal);
+    bool safe_boot = boot_progress.begin(unexpected_reset());
+    bool boot_stable = false;
+    if (safe_boot) journal.record(EventCode::boot_interrupted, boot_ms());
     LocalStore store;
     Access gate(store);
     const bool nvs_ready = nvs_flash_init() == ESP_OK;
@@ -238,7 +266,7 @@ void run() {
     for (;;) {
         const bool display_ready = open_display();
         diagnostics.display_opened(display_ready);
-        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics, journal) : PeripheralOutcome{PeripheralFault::lcd_init};
+        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics, journal, safe_boot, boot_stable) : PeripheralOutcome{PeripheralFault::lcd_init};
         const bool keyboard_closed = controller.close();
         const bool display_closed = close_display();
         const auto now = boot_ms();

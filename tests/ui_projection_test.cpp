@@ -62,7 +62,7 @@ bool common(const UiState &s, const LockFlow &flow, Screen screen) {
     CHECK(s.settings_status == flow.settings_status());
     CHECK(s.reset_settings_notice == flow.reset_settings_notice());
     CHECK(s.recovery_fault == flow.recovery_fault() &&
-          s.recovery_can_reset == flow.recovery_can_reset());
+          s.recovery_can_reset == flow.recovery_can_reset() && s.safe_boot == flow.safe_boot());
     CHECK(s.accent_index == flow.accent_index() && s.appearance == &flow.appearance());
     CHECK(s.apps == &flow.apps() && s.app_clock == flow.app_clock());
     CHECK(s.wifi == flow.wifi() && s.wifi_from_red == flow.wifi_from_red());
@@ -95,6 +95,27 @@ bool inspect(const LockFlow &flow, Screen screen, bool demo) {
     CHECK(host.editor == (screen == Screen::editor ? &flow.editor() : nullptr));
     CHECK(host.viewer == (screen == Screen::viewer ? &flow.viewer() : nullptr));
     CHECK(host.monitor == (screen == Screen::monitor ? &flow.monitor() : nullptr));
+    return true;
+}
+
+bool recovery() {
+    struct Store : SettingsStore {
+        Read read(Record &out) noexcept override {
+            SettingsValues values{};
+            values.brightness = 40;
+            out = encode(values);
+            return Read::ready;
+        }
+        bool write(const Record &) noexcept override { return false; }
+    } store;
+    LockFlow flow(verify, nullptr);
+    flow.load_settings(store, true);
+    CHECK(submit(flow, u"x") && flow.screen() == LockScreen::recovery);
+    CHECK(flow.safe_boot() && flow.recovery_fault() == RecoveryFault::boot_interrupted &&
+          !flow.recovery_can_reset());
+    CHECK(inspect(flow, Screen::recovery, true));
+    CHECK(flow.press(Key::help) && !flow.safe_boot() && flow.brightness() == 40);
+    CHECK(inspect(flow, Screen::menu, true));
     return true;
 }
 
@@ -169,7 +190,7 @@ bool apps() {
 
 int main() {
     using namespace basalt;
-    return session() && files() && apps() &&
+    return session() && recovery() && files() && apps() &&
                    settings(SettingsRow::information, Screen::system_info) &&
                    settings(SettingsRow::information, Screen::system_info, false) &&
                    settings(SettingsRow::battery, Screen::battery_settings) &&

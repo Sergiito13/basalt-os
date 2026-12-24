@@ -341,6 +341,7 @@ void floating_notice(const Row& row) noexcept {
     case HeaderNotice::degraded_ram: label = "Degradado RAM"; break;
     case HeaderNotice::degraded_wifi: label = "Degradado RED"; break;
     case HeaderNotice::degraded_multiple: label = "Degradado +"; break;
+    case HeaderNotice::safe_boot: label = "Modo seguro"; break;
     default: return;
     }
     // A longer future label must be shortened rather than covering status or title.

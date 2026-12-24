@@ -222,6 +222,10 @@ target_link_libraries(basalt_settings_persistence_test PRIVATE basalt_core)
 add_test(NAME core.settings_integrity COMMAND basalt_settings_persistence_test records)
 add_test(NAME core.settings_recovery COMMAND basalt_settings_persistence_test recovery)
 
+add_executable(basalt_safe_boot_test safe_boot_test.cpp)
+target_link_libraries(basalt_safe_boot_test PRIVATE basalt_core)
+add_test(NAME core.safe_boot COMMAND basalt_safe_boot_test)
+
 # No hardware access: exercise the exact lifetime/backoff logic used by ADV.
 add_executable(basalt_peripheral_recovery_test peripheral_recovery_test.cpp)
 target_include_directories(basalt_peripheral_recovery_test PRIVATE ../firmware/cardputer-adv/main)

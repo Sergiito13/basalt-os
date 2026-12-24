@@ -16,7 +16,8 @@ enum class EventCode : std::uint8_t {
     nvs_failed, configuration_warning, configuration_failed, memory_warning, memory_failed,
     flash_warning, flash_failed, lcd_init, lcd_transfer, keyboard_init, keyboard_io,
     keyboard_lost, cleanup_pending, session_ready, sd_ready, sd_unavailable, sd_failed,
-    degraded_sd, recovered_sd, degraded_ram, recovered_ram, degraded_wifi, recovered_wifi
+    degraded_sd, recovered_sd, degraded_ram, recovered_ram, degraded_wifi, recovered_wifi,
+    boot_interrupted, safe_boot_restored
 };
 
 struct EventDescription {
@@ -56,6 +57,8 @@ constexpr EventDescription describe(EventCode code) noexcept {
     case EventCode::recovered_ram: return {L::info, "RAM recuperada"};
     case EventCode::degraded_wifi: return {L::warning, "Degradado RED"};
     case EventCode::recovered_wifi: return {L::info, "RED recuperada"};
+    case EventCode::boot_interrupted: return {L::warning, "Inicio interrumpido"};
+    case EventCode::safe_boot_restored: return {L::info, "Ajustes recuperados"};
     }
     return {L::warning, "Evento desconocido"};
 }

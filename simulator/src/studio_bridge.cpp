@@ -1,7 +1,9 @@
 #include "preview_state.hpp"
 #include "sim_card.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <chrono>
 #include <cstdio>
 #include <optional>
@@ -15,6 +17,60 @@ using namespace basalt;
 constexpr std::size_t header = 8;
 constexpr std::size_t frame_bytes = header + screen_width * screen_height * 2;
 static_assert(screen_width == 240 && screen_height == 135);
+constexpr std::size_t diagnostic_bytes = 8 + EventLog::capacity * 5;
+struct Lab {
+    preview::SimCard &card;
+    EventLog &journal;
+    LockFlow &flow;
+    BootDiagnostics &diagnostics;
+    bool keyboard = false, display = false;
+
+    void inject(int code, std::uint64_t now) noexcept {
+        switch (code) {
+        case 135: media(false, now); break;
+        case 136: media(true, now); break;
+        case 137:
+            if (!keyboard) journal.record(EventCode::keyboard_lost, now);
+            keyboard = true;
+            diagnostics.keyboard = CheckState::failed;
+            break;
+        case 138: keyboard = false; diagnostics.keyboard = CheckState::simulated; break;
+        case 139:
+            if (!display) journal.record(EventCode::lcd_transfer, now);
+            display = true;
+            diagnostics.display = CheckState::failed;
+            break;
+        case 140: display = false; diagnostics.display = CheckState::simulated; break;
+        }
+    }
+
+    void media(bool present, std::uint64_t now) noexcept {
+        const auto before = diagnostics.storage;
+        card.set_present(present);
+        flow.storage_changed(present);
+        diagnostics.storage = present ? MediaDiagnostic::ready : MediaDiagnostic::mount_unavailable;
+        journal.observe_media(before, diagnostics.storage, now);
+        flow.observe_media_health(diagnostics.storage);
+    }
+
+    static void u32(unsigned char *out, std::uint32_t value) noexcept {
+        for (unsigned i = 0; i < 4; ++i) out[i] = static_cast<unsigned char>(value >> (i * 8));
+    }
+
+    void encode(unsigned char *out, const BootTrace *boot) const noexcept {
+        out[0] = boot ? static_cast<unsigned char>(boot->visible) : 0;
+        out[1] = static_cast<unsigned char>((card.mounted() ? 0 : 1) | (keyboard ? 2 : 0) | (display ? 4 : 0));
+        out[2] = flow.degraded_mode().mask();
+        out[3] = static_cast<unsigned char>(journal.size());
+        u32(out + 4, journal.overwritten());
+        for (std::size_t i = 0; i < EventLog::capacity; ++i) {
+            auto *record = out + 8 + i * 5;
+            const auto event = journal.newest(i);
+            record[0] = event ? static_cast<unsigned char>(event->code) : 0;
+            u32(record + 1, event ? event->seconds : 0);
+        }
+    }
+};
 
 std::uint64_t monotonic() noexcept {
     using namespace std::chrono;
@@ -25,9 +81,9 @@ std::uint64_t monotonic() noexcept {
 // Public, synthetic demo identity only. No credentials or host stores are loaded.
 bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"studio"; }
 
-bool frame(const LockFlow &flow, const BootTrace *boot = nullptr) noexcept {
-    static std::array<unsigned char, frame_bytes> data{};
-    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = '1';
+bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab) noexcept {
+    static std::array<unsigned char, frame_bytes + diagnostic_bytes> data{};
+    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = lab ? '2' : '1';
     data[4] = screen_width & 255; data[5] = screen_width >> 8;
     data[6] = screen_height & 255; data[7] = screen_height >> 8;
     std::array<std::uint16_t, screen_width> row{};
@@ -43,7 +99,14 @@ bool frame(const LockFlow &flow, const BootTrace *boot = nullptr) noexcept {
             data[offset + 1] = static_cast<unsigned char>(row[x] >> 8);
         }
     }
-    return std::fwrite(data.data(), 1, data.size(), stdout) == data.size() &&
+    if (lab) {
+        if (lab->display) {
+            std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
+        }
+        lab->encode(data.data() + frame_bytes, boot);
+    }
+    const auto length = frame_bytes + (lab ? diagnostic_bytes : 0);
+    return std::fwrite(data.data(), 1, length, stdout) == length &&
            std::fflush(stdout) == 0;
 }
 
@@ -75,7 +138,9 @@ void poll_session(LockFlow &flow) noexcept {
 }
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const bool diagnostic_mode = argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0;
+    if (argc != 1 && !diagnostic_mode) return 2;
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 ||
         _setmode(_fileno(stdout), _O_BINARY) < 0) return 1;
@@ -99,22 +164,26 @@ int main() {
         [](void *context, ResourceSample &out) noexcept {
             out.diagnostics = static_cast<const BootDiagnostics *>(context)->summary();
         }, &diagnostics);
+    Lab lab{card, journal, flow, diagnostics};
+    const auto *output_lab = diagnostic_mode ? &lab : nullptr;
     BootTrace boot{1, true, &diagnostics};
-    if (flow.screen() != LockScreen::menu || !frame(flow, &boot)) return 1;
+    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         // Validate the same request alphabet during the trace and the live session.
         const auto key = studio_key(code);
         const bool tick = code == 1;
-        if (!key && !tick && (code < 32 || code > 126)) return 2;
+        const bool injection = diagnostic_mode && code >= 135 && code <= 140;
+        if (!key && !tick && !injection && (code < 32 || code > 126)) return 2;
         if (boot.visible <= BootTrace::lines) {
             // Only ticks advance boot. Discard other input before polling the session.
             if (tick) ++boot.visible;
-            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr)) return 1;
+            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr, output_lab)) return 1;
         } else {
-            if (key) flow.press(*key);
-            else if (!tick) flow.type(static_cast<char16_t>(code));
+            if (injection) lab.inject(code, monotonic());
+            else if (!lab.keyboard && key) flow.press(*key);
+            else if (!lab.keyboard && !tick) flow.type(static_cast<char16_t>(code));
             poll_session(flow);
-            if (!frame(flow)) return 1;
+            if (!frame(flow, nullptr, output_lab)) return 1;
         }
     }
     return std::ferror(stdin) ? 1 : 0;

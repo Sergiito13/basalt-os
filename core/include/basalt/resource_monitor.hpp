@@ -20,6 +20,9 @@ struct ResourceSample {
     std::optional<DiagnosticSummary> diagnostics{};
 };
 
+enum class HardwareStep : std::uint8_t { off, overview, red, green, blue, white, black, keys, results };
+enum class ManualResult : std::uint8_t { pending, passed, failed, unavailable };
+
 class ResourceMonitor {
   public:
     enum class Source { unknown, windows, cardputer };
@@ -33,7 +36,7 @@ class ResourceMonitor {
     using Value = std::array<char, value_columns + 1>;
 
     void open(Source, const EventLog *log = nullptr) noexcept;
-    void close() noexcept { active_ = sampled_ = false; }
+    void close() noexcept { active_ = sampled_ = false; cancel_hardware(); }
     bool due(std::uint32_t now) const noexcept {
         return active_ && (!sampled_ || now - last_ >= interval_ms);
     }
@@ -50,6 +53,18 @@ class ResourceMonitor {
     const std::optional<DiagnosticSummary> &diagnostics() const noexcept { return diagnostics_; }
     CheckState diagnostic_state(int row) const noexcept;
 
+    bool start_hardware() noexcept;
+    bool cancel_hardware() noexcept;
+    bool confirm_hardware(ManualResult result) noexcept;
+    bool hardware_key(std::uint8_t bit) noexcept;
+    HardwareStep hardware_step() const noexcept { return hardware_step_; }
+    ManualResult pixel_result() const noexcept { return pixel_result_; }
+    ManualResult key_result() const noexcept { return key_result_; }
+    std::uint8_t hardware_keys() const noexcept { return hardware_keys_; }
+    const char* hardware_value(int row) const noexcept;
+    const char* hardware_result(ManualResult result) const noexcept;
+    bool hardware_simulated() const noexcept { return source_ == Source::windows; }
+
   private:
     std::array<std::array<Value, rows>, 2> lines_{};
     std::optional<DiagnosticSummary> diagnostics_{};
@@ -60,6 +75,9 @@ class ResourceMonitor {
     int page_ = 0;
     Source source_ = Source::unknown;
     bool active_ = false, sampled_ = false;
+    HardwareStep hardware_step_ = HardwareStep::off;
+    ManualResult pixel_result_ = ManualResult::pending, key_result_ = ManualResult::pending;
+    std::uint8_t hardware_keys_ = 0;
 };
 
 } // namespace basalt

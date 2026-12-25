@@ -55,6 +55,7 @@ void margin(Value &line, Number value, std::uint64_t warn, std::uint64_t critica
 } // namespace
 
 void ResourceMonitor::open(Source source, const EventLog *log) noexcept {
+    cancel_hardware();
     events_ = log;
     event_revision_ = log ? log->revision() : 0;
     source_ = source;
@@ -85,6 +86,7 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     last_ = now;
     sampled_ = true;
     Mask dirty = 0;
+    const bool hardware_summary = hardware_step_ == HardwareStep::overview || hardware_step_ == HardwareStep::results;
     const auto set = [&](int page, int row, auto format) {
         Value text{};
         format(text);
@@ -92,6 +94,7 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
         if (target != text) {
             target = text;
             if (page == page_) dirty |= static_cast<Mask>(1u << row);
+            if (hardware_summary && page == 1 && row == 1) dirty |= 127;
         }
     };
     set(0, 0, [&](auto &line) { bytes(line, s.memory_total); });
@@ -135,13 +138,93 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     set(2, 3, [&](auto &line) { margin(line, stack, stack_warn, stack_critical); });
     if (diagnostics_ != s.diagnostics) {
         diagnostics_ = s.diagnostics;
-        if (page_ == 3) dirty |= 127;
+        if (page_ == 3 || hardware_summary) dirty |= 127;
     }
     if (events_ && event_revision_ != events_->revision()) {
         event_revision_ = events_->revision();
         if (page_ == pages) dirty |= 127;
     }
     return dirty;
+}
+
+bool ResourceMonitor::start_hardware() noexcept {
+    if (!active_ || page_ != 3 || hardware_step_ != HardwareStep::off) return false;
+    hardware_step_ = HardwareStep::overview;
+    return true;
+}
+
+bool ResourceMonitor::cancel_hardware() noexcept {
+    if (hardware_step_ == HardwareStep::off) return false;
+    hardware_step_ = HardwareStep::off;
+    pixel_result_ = key_result_ = ManualResult::pending;
+    hardware_keys_ = 0;
+    return true;
+}
+
+bool ResourceMonitor::confirm_hardware(ManualResult result) noexcept {
+    if (hardware_step_ == HardwareStep::overview) {
+        if (result != ManualResult::passed) return false;
+        hardware_step_ = HardwareStep::red;
+        return true;
+    }
+    if (hardware_step_ >= HardwareStep::red && hardware_step_ <= HardwareStep::black) {
+        if (result == ManualResult::pending) return false;
+        // A failed color cannot be turned into a pass by later colors.
+        if (result == ManualResult::failed || pixel_result_ == ManualResult::pending ||
+            (result == ManualResult::unavailable && pixel_result_ == ManualResult::passed))
+            pixel_result_ = result;
+        hardware_step_ = static_cast<HardwareStep>(static_cast<unsigned>(hardware_step_) + 1);
+        return true;
+    }
+    if (hardware_step_ != HardwareStep::keys || result == ManualResult::pending ||
+        (result == ManualResult::passed && hardware_keys_ != 15)) return false;
+    key_result_ = result;
+    hardware_step_ = HardwareStep::results;
+    return true;
+}
+
+bool ResourceMonitor::hardware_key(std::uint8_t bit) noexcept {
+    if (hardware_step_ != HardwareStep::keys || (bit != 1 && bit != 2 && bit != 4 && bit != 8) ||
+        (hardware_keys_ & bit)) return false;
+    hardware_keys_ |= bit;
+    return true;
+}
+
+const char* ResourceMonitor::hardware_result(ManualResult result) const noexcept {
+    switch (result) {
+    case ManualResult::pending: return "Pendiente";
+    case ManualResult::passed: return hardware_simulated() ? "Sim: OK" : source_ == Source::cardputer ? "OK observado" : "Sin medicion fisica";
+    case ManualResult::failed: return hardware_simulated() ? "Sim: fallo" : source_ == Source::cardputer ? "Fallo observado" : "Sin medicion fisica";
+    case ManualResult::unavailable: return "No disponible";
+    }
+    return "No disponible";
+}
+
+const char* ResourceMonitor::hardware_value(int row) const noexcept {
+    if (hardware_simulated()) return "Simulado";
+    if (source_ != Source::cardputer) return "No disponible";
+    if (row == 3) return lines_[1][1].data(); // existing driver reading, not health
+    if (!sampled_) return "Pendiente";
+    if (!diagnostics_) return "No disponible";
+    const auto &d = *diagnostics_;
+    if (row == 2) {
+        switch (d.storage) {
+        case MediaDiagnostic::ready: return "Metadatos OK";
+        case MediaDiagnostic::metadata_fault: return "Fallo de lectura";
+        case MediaDiagnostic::mount_unavailable: return "No montada";
+        case MediaDiagnostic::simulated: return "Simulado";
+        default: return "Pendiente";
+        }
+    }
+    const auto status = row == 0 ? d.display : d.keyboard;
+    switch (status) {
+    case CheckState::ok: return "OK observado";
+    case CheckState::failed: return "Fallo observado";
+    case CheckState::simulated: return "Simulado";
+    case CheckState::deferred: return "Pendiente";
+    case CheckState::warning: return "Aviso";
+    default: return "No disponible";
+    }
 }
 
 const char* ResourceMonitor::title() const noexcept {

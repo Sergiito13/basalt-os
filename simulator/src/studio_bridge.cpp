@@ -18,6 +18,7 @@ constexpr std::size_t header = 8;
 constexpr std::size_t frame_bytes = header + screen_width * screen_height * 2;
 static_assert(screen_width == 240 && screen_height == 135);
 constexpr std::size_t diagnostic_bytes = 8 + EventLog::capacity * 5;
+constexpr std::size_t hardware_bytes = 5;
 struct Lab {
     preview::SimCard &card;
     EventLog &journal;
@@ -81,9 +82,9 @@ std::uint64_t monotonic() noexcept {
 // Public, synthetic demo identity only. No credentials or host stores are loaded.
 bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"studio"; }
 
-bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab) noexcept {
-    static std::array<unsigned char, frame_bytes + diagnostic_bytes> data{};
-    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = lab ? '2' : '1';
+bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool hardware) noexcept {
+    static std::array<unsigned char, frame_bytes + diagnostic_bytes + hardware_bytes> data{};
+    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = hardware ? '3' : lab ? '2' : '1';
     data[4] = screen_width & 255; data[5] = screen_width >> 8;
     data[6] = screen_height & 255; data[7] = screen_height >> 8;
     std::array<std::uint16_t, screen_width> row{};
@@ -105,7 +106,16 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab) noexcept
         }
         lab->encode(data.data() + frame_bytes, boot);
     }
-    const auto length = frame_bytes + (lab ? diagnostic_bytes : 0);
+    if (hardware) {
+        const auto &monitor = flow.monitor();
+        auto *out = data.data() + frame_bytes + diagnostic_bytes;
+        out[0] = static_cast<unsigned char>(monitor.hardware_step());
+        out[1] = static_cast<unsigned char>(monitor.pixel_result());
+        out[2] = static_cast<unsigned char>(monitor.key_result());
+        out[3] = monitor.hardware_keys();
+        out[4] = flow.screen() == LockScreen::monitor && monitor.page() == 3 ? 1 : 0;
+    }
+    const auto length = frame_bytes + (lab ? diagnostic_bytes : 0) + (hardware ? hardware_bytes : 0);
     return std::fwrite(data.data(), 1, length, stdout) == length &&
            std::fflush(stdout) == 0;
 }
@@ -139,7 +149,8 @@ void poll_session(LockFlow &flow) noexcept {
 } // namespace
 
 int main(int argc, char **argv) {
-    const bool diagnostic_mode = argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0;
+    const bool hardware = argc == 2 && std::strcmp(argv[1], "--hardware-check") == 0;
+    const bool diagnostic_mode = hardware || (argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0);
     if (argc != 1 && !diagnostic_mode) return 2;
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 ||
@@ -160,14 +171,14 @@ int main(int argc, char **argv) {
     diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::simulated;
     diagnostics.configuration = ConfigurationIntegrity::defaults;
     diagnostics.storage = MediaDiagnostic::simulated;
-    flow.set_monitor_probe(ResourceMonitor::Source::unknown,
+    flow.set_monitor_probe(hardware ? ResourceMonitor::Source::windows : ResourceMonitor::Source::unknown,
         [](void *context, ResourceSample &out) noexcept {
             out.diagnostics = static_cast<const BootDiagnostics *>(context)->summary();
         }, &diagnostics);
     Lab lab{card, journal, flow, diagnostics};
     const auto *output_lab = diagnostic_mode ? &lab : nullptr;
     BootTrace boot{1, true, &diagnostics};
-    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab)) return 1;
+    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab, hardware)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         // Validate the same request alphabet during the trace and the live session.
         const auto key = studio_key(code);
@@ -177,13 +188,13 @@ int main(int argc, char **argv) {
         if (boot.visible <= BootTrace::lines) {
             // Only ticks advance boot. Discard other input before polling the session.
             if (tick) ++boot.visible;
-            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr, output_lab)) return 1;
+            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr, output_lab, hardware)) return 1;
         } else {
             if (injection) lab.inject(code, monotonic());
             else if (!lab.keyboard && key) flow.press(*key);
             else if (!lab.keyboard && !tick) flow.type(static_cast<char16_t>(code));
             poll_session(flow);
-            if (!frame(flow, nullptr, output_lab)) return 1;
+            if (!frame(flow, nullptr, output_lab, hardware)) return 1;
         }
     }
     return std::ferror(stdin) ? 1 : 0;

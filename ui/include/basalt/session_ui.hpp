@@ -107,6 +107,7 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.invalid = flow.invalid();
     state.appearance = &flow.appearance();
     state.apps = &flow.apps();
+    state.supervisor = &flow.app_lifecycle();
     state.sessions = flow.session_view();
     state.wifi = flow.wifi();
     state.wifi_from_red = flow.wifi_from_red();

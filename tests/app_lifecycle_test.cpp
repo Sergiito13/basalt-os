@@ -9,7 +9,8 @@ namespace {
 using K = LockKey;
 using S = LockScreen;
 std::uint64_t clock_ms = 100;
-std::uint64_t now() noexcept { return clock_ms; }
+std::uint64_t increment = 0;
+std::uint64_t now() noexcept { const auto value = clock_ms; clock_ms += increment; return value; }
 bool verify(const void *, std::u16string_view input) noexcept { return input == u"ok"; }
 bool unlock(LockFlow &flow) { return flow.type(u'o') && flow.type(u'k') && flow.press(K::enter); }
 
@@ -54,6 +55,42 @@ bool state_machine() {
     CHECK(app.suspend() && app.resume() && app.state() == AppState::recovering);
     CHECK(app.leave_recovery() && app.foreground(AppId::network));
     CHECK(app.finish(AppExit::powered_off) == AppId::network && app.state() == AppState::idle);
+    return true;
+}
+
+bool supervisor_steps() {
+    AppLifecycle life;
+    CHECK(life.supervision() == SupervisorState::idle && !life.request_cancel());
+    CHECK(life.begin(AppId::calculator) && life.supervision() == SupervisorState::active);
+    CHECK(!life.observe_step(100, 99) && !life.observe_step(100, 150));
+    CHECK(life.observe_step(100, 151) && life.over_budget());
+    CHECK(!life.observe_step(100, 500));
+    CHECK(life.suspend() && life.supervision() == SupervisorState::paused);
+    CHECK(!life.request_cancel() && !life.observe_step(0, 1000));
+    CHECK(life.resume() && life.request_cancel() && !life.suspend());
+    CHECK(life.supervision() == SupervisorState::cancellation_requested);
+    CHECK(life.finish(AppExit::returned) == AppId::calculator && life.supervision() == SupervisorState::finished);
+    CHECK(life.begin(AppId::stopwatch) && !life.over_budget());
+    CHECK(life.finish(AppExit::provider_failed) && life.supervision() == SupervisorState::failed);
+    Settings settings;
+    EventLog journal;
+    LockFlow flow(verify, nullptr);
+    flow.set_clocks(now, nullptr);
+    flow.set_event_log(&journal);
+    flow.load_settings(settings);
+    CHECK(unlock(flow) && flow.press(K::enter) && flow.type(u'7'));
+    increment = 51;
+    CHECK(flow.press(K::enter) && flow.app_lifecycle().over_budget());
+    CHECK(std::string_view(flow.apps().result()) == "7");
+    const auto revision = journal.revision();
+    CHECK(journal.newest(0)->code == EventCode::app_step_overrun);
+    CHECK(flow.press(K::enter) && journal.revision() == revision);
+    increment = 0;
+    CHECK(flow.press(K::quick_lock) && flow.app_lifecycle().supervision() == SupervisorState::paused);
+    CHECK(unlock(flow) && std::string_view(flow.apps().result()) == "7");
+    CHECK(flow.press(K::escape) && flow.app_lifecycle().supervision() == SupervisorState::finished);
+    CHECK(journal.newest(0)->code == EventCode::app_finished && journal.newest(1)->code == EventCode::app_cancel_requested);
+    CHECK(settings.writes == 0);
     return true;
 }
 
@@ -143,4 +180,4 @@ bool resource_owners() {
     return true;
 }
 }
-int main() { return state_machine() && foreground_apps() && resource_owners() ? 0 : 1; }
+int main() { return state_machine() && supervisor_steps() && foreground_apps() && resource_owners() ? 0 : 1; }

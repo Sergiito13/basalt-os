@@ -58,18 +58,23 @@ struct Lab {
         for (unsigned i = 0; i < 4; ++i) out[i] = static_cast<unsigned char>(value >> (i * 8));
     }
 
-    void encode(unsigned char *out, const BootTrace *boot) const noexcept {
+    void encode(unsigned char *out, const BootTrace *boot, bool extended) const noexcept {
         out[0] = boot ? static_cast<unsigned char>(boot->visible) : 0;
         out[1] = static_cast<unsigned char>((card.mounted() ? 0 : 1) | (keyboard ? 2 : 0) | (display ? 4 : 0));
         out[2] = flow.degraded_mode().mask();
-        out[3] = static_cast<unsigned char>(journal.size());
+        // BSF2 clients reject event IDs beyond the original vocabulary. Preserve the
+        // old wire contract; BSF3 adds the extended authentic supervisor vocabulary.
+        std::fill_n(out + 8, EventLog::capacity * 5, 0);
         u32(out + 4, journal.overwritten());
-        for (std::size_t i = 0; i < EventLog::capacity; ++i) {
-            auto *record = out + 8 + i * 5;
+        unsigned exported = 0;
+        for (std::size_t i = 0; i < journal.size(); ++i) {
             const auto event = journal.newest(i);
-            record[0] = event ? static_cast<unsigned char>(event->code) : 0;
-            u32(record + 1, event ? event->seconds : 0);
+            if (!event || (!extended && event->code > EventCode::safe_boot_restored)) continue;
+            auto *record = out + 8 + exported++ * 5;
+            record[0] = static_cast<unsigned char>(event->code);
+            u32(record + 1, event->seconds);
         }
+        out[3] = static_cast<unsigned char>(exported);
     }
 };
 
@@ -104,7 +109,7 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
         if (lab->display) {
             std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
         }
-        lab->encode(data.data() + frame_bytes, boot);
+        lab->encode(data.data() + frame_bytes, boot, hardware);
     }
     if (hardware) {
         const auto &monitor = flow.monitor();

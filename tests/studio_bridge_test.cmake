@@ -151,6 +151,35 @@ if(NOT rgb MATCHES "^0+$")
     message(FATAL_ERROR "Injected LCD failure did not blank the simulated transfer")
 endif()
 
+# Closing a local app adds supervisor events to the on-screen journal; the older
+# BSF2 metadata must still be readable by the strict legacy decoder.
+string(ASCII 27 escape)
+file(WRITE "${WORK}/studio-requests.bin" "${ticks}${down}${down}${enter}${enter}${escape}")
+execute_process(COMMAND "${BRIDGE}" --diagnostics INPUT_FILE "${WORK}/studio-requests.bin"
+    OUTPUT_FILE "${WORK}/studio-frames.bin" RESULT_VARIABLE status TIMEOUT 10)
+file(SIZE "${WORK}/studio-frames.bin" count)
+math(EXPR expected "${frame_bytes} * (${boot_ticks} + 6)")
+if(NOT status EQUAL 0 OR NOT count EQUAL expected)
+    message(FATAL_ERROR "Unexpected supervised-app BSF2 frame count")
+endif()
+file(READ "${WORK}/studio-frames.bin" frames HEX)
+math(EXPR app_closed "${boot_ticks} + 5")
+lab_at(${app_closed} app_meta)
+string(SUBSTRING "${app_meta}" 6 2 app_count)
+string(SUBSTRING "${app_meta}" 16 2 legacy_event)
+if(NOT app_count STREQUAL "01" OR NOT legacy_event STREQUAL "01")
+    message(FATAL_ERROR "Supervisor events broke the original BSF2 vocabulary")
+endif()
+
+math(EXPR app_launcher "${boot_ticks} + 3")
+math(EXPR before_pixels "${app_launcher} * ${frame_bytes} * 2 + 16")
+string(SUBSTRING "${frames}" ${before_pixels} 129600 app_before)
+math(EXPR after_pixels "${app_closed} * ${frame_bytes} * 2 + 16")
+string(SUBSTRING "${frames}" ${after_pixels} 129600 app_after)
+if(app_before STREQUAL app_after)
+    message(FATAL_ERROR "Local app lifecycle did not change the launcher")
+endif()
+
 # BSF3 uses the actual ResourceMonitor hardware wizard and native RGB565 renderer.
 set(frame_bytes 64981)
 string(ASCII 132 help)
@@ -210,3 +239,25 @@ foreach(index RANGE 0 4)
         message(FATAL_ERROR "Native RGB pattern mismatch for color ${index}: ${actual_color}")
     endif()
 endforeach()
+
+
+# BSF3 exports the genuine supervisor records while BSF2 above remains filtered.
+file(WRITE "${WORK}/studio-requests.bin" "${ticks}${down}${down}${enter}${enter}${escape}")
+execute_process(COMMAND "${BRIDGE}" --hardware-check INPUT_FILE "${WORK}/studio-requests.bin"
+    OUTPUT_FILE "${WORK}/studio-frames.bin" RESULT_VARIABLE status TIMEOUT 10)
+file(SIZE "${WORK}/studio-frames.bin" count)
+math(EXPR expected "${frame_bytes} * (${boot_ticks} + 6)")
+if(NOT status EQUAL 0 OR NOT count EQUAL expected)
+    message(FATAL_ERROR "Unexpected supervised-app BSF3 frame count")
+endif()
+file(READ "${WORK}/studio-frames.bin" frames HEX)
+math(EXPR meta_start "${app_closed} * ${frame_bytes} * 2 + 64808 * 2")
+string(SUBSTRING "${frames}" ${meta_start} 336 app_meta)
+string(SUBSTRING "${app_meta}" 6 2 app_count)
+string(SUBSTRING "${app_meta}" 16 2 finished_event)
+string(SUBSTRING "${app_meta}" 26 2 cancel_event)
+string(SUBSTRING "${app_meta}" 36 2 boot_event)
+if(NOT app_count STREQUAL "03" OR NOT finished_event STREQUAL "21" OR
+   NOT cancel_event STREQUAL "20" OR NOT boot_event STREQUAL "01")
+    message(FATAL_ERROR "BSF3 supervisor journal incorrect: ${app_count}/${finished_event}/${cancel_event}/${boot_event}")
+endif()

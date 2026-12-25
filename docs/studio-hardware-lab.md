@@ -13,3 +13,7 @@ supplies battery or hardware measurements, and no new hardware/data
 capabilities are added. Its existing RAM-only card and fault injection
 remain isolated. Native RGB/keyboard transitions are validated through
 the bridge CTest. Merge the companion before Studio's BSST-013.
+BSF2 filters the journal to the original event codes 0-30; BSF3
+additionally carries codes 31-34 (step overrun, cancel requested,
+app finished, app failed) from the real supervisor. No events are
+fabricated by the protocol.

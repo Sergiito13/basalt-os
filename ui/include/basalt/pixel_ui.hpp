@@ -9,6 +9,7 @@
 #include "basalt/settings_store.hpp"
 #include "basalt/header_notice.hpp"
 #include "basalt/wifi_inspector.hpp"
+#include "basalt/session_dock.hpp"
 
 #include <cstdint>
 
@@ -16,7 +17,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions };
 
 namespace terminal_layout {
 inline constexpr int footer_top = 119;
@@ -172,6 +173,7 @@ struct UiState {
     const WifiInspector *wifi = nullptr;
     const ResourceMonitor *monitor = nullptr;
     const Apps *apps = nullptr;
+    SessionView sessions{};
     bool app_clock = false, app_clock_changed = false;
     ResourceMonitor::Mask monitor_changed = 0;
     int brightness = 100;

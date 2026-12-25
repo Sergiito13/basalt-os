@@ -21,6 +21,8 @@ int main() {
     CHECK(lock_key(VK_LEFT, true) == LockKey::word_left &&
           lock_key(VK_RIGHT, false) == LockKey::right);
     CHECK(lock_key(VK_F2, false) == LockKey::commands && !lock_key(VK_F9, false));
+    CHECK(session_key(VK_F8, 0) == LockKey::sessions && !session_key(VK_F8, 1));
+    CHECK(!session_key(VK_F8, 2) && !session_key(VK_F9, 0));
     CHECK(!editor_key('Z', false, true) && editor_key('Z', true, true) == LockKey::editor_redo);
     CHECK(editor_key('Z', true, false) == LockKey::editor_undo &&
           editor_key('S', true, false) == LockKey::commands);

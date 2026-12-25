@@ -51,6 +51,8 @@ constexpr Screen session_screen(LockScreen screen) noexcept {
         return Screen::monitor;
     case LockScreen::powered_off:
         return Screen::powered_off;
+    case LockScreen::sessions:
+        return Screen::sessions;
     }
     return Screen::lock;
 }
@@ -105,6 +107,7 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.invalid = flow.invalid();
     state.appearance = &flow.appearance();
     state.apps = &flow.apps();
+    state.sessions = flow.session_view();
     state.wifi = flow.wifi();
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();

@@ -124,6 +124,8 @@ class Keyboard {
         case 4: arrow = LockKey::output_older; break;
         case 5: arrow = LockKey::output_newer; break;
         case 6: return sink.press(editor ? LockKey::line_end : LockKey::output_latest);
+        case 8: return held == ((std::uint64_t{1} << 8) | (std::uint64_t{1} << 28)) &&
+                       sink.press(LockKey::sessions);
         case 9: {
             const bool changed = quick_chord && sink.press(LockKey::quick_lock);
             if (changed && sink.screen() == LockScreen::lock) waking = true;

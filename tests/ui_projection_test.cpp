@@ -119,6 +119,20 @@ bool recovery() {
     return true;
 }
 
+bool dock() {
+    LockFlow flow(verify, nullptr);
+    CHECK(!flow.session_view().enabled && submit(flow, u"x"));
+    CHECK(flow.session_view().enabled && flow.press(Key::enter));
+    CHECK(flow.type(u'a') && flow.press(Key::sessions));
+    CHECK(inspect(flow, Screen::sessions, true));
+    const auto device_state = device::snapshot(flow, false, notice);
+    const auto host_state = preview::ui_state(flow, WelcomeArt::peren);
+    CHECK(device_state.sessions.workspace == WorkspaceSession::terminal &&
+          host_state.sessions.workspace == WorkspaceSession::terminal && host_state.sessions.select_apps);
+    CHECK(flow.press(Key::escape) && std::string_view(flow.shell().input()) == "a");
+    return true;
+}
+
 bool session() {
     LockFlow flow(verify, nullptr);
     flow.set_clocks([]() noexcept -> std::uint64_t { return 1000; }, nullptr);
@@ -190,7 +204,7 @@ bool apps() {
 
 int main() {
     using namespace basalt;
-    return session() && recovery() && files() && apps() &&
+    return session() && dock() && recovery() && files() && apps() &&
                    settings(SettingsRow::information, Screen::system_info) &&
                    settings(SettingsRow::information, Screen::system_info, false) &&
                    settings(SettingsRow::battery, Screen::battery_settings) &&

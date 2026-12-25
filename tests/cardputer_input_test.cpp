@@ -109,6 +109,17 @@ int main() {
         keyboard.apply(131, sink);
         CHECK(keyboard.apply(128 + raw_for(chord.key), sink) && sink.key == chord.action);
     }
+    const auto eight = raw_for(8);
+    keyboard.reset();
+    CHECK(keyboard.apply(128 + eight, sink) && sink.character == '8');
+    keyboard.reset();
+    keyboard.apply(131, sink);
+    CHECK(keyboard.apply(128 + eight, sink) && sink.key == LockKey::sessions);
+    CHECK(!keyboard.apply(128 + eight, sink) && !keyboard.repeat(400, sink));
+    keyboard.reset();
+    keyboard.apply(131, sink);
+    keyboard.apply(135, sink);
+    CHECK(!keyboard.apply(128 + eight, sink));
     const auto nine = raw_for(9);
     keyboard.reset();
     CHECK(keyboard.apply(128 + nine, sink) && sink.character == '9');

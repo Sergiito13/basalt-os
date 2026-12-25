@@ -62,7 +62,9 @@ bool LockFlow::lock_and_resume() noexcept {
         viewer_.cancel_search();
     }
     if (screen_ == LockScreen::wifi_inspector && wifi_) wifi_->cancel_task();
-    app_lifecycle_.suspend();
+    // Only suspend/resume a foreground owner for the lock itself. A parked app
+    // must not be resumed behind a different workspace when authentication succeeds.
+    resume_app_after_unlock_ = app_lifecycle_.suspend();
     input_.clear();
     last_terminal_dir_ = {'/'};
     invalid_ = false;
@@ -175,11 +177,19 @@ bool LockFlow::record_degradation(DegradedChange change, EventCode enter, EventC
 }
 
 bool LockFlow::observe_media_health(MediaDiagnostic state) noexcept {
-    return record_degradation(system_.degraded.media(state), EventCode::degraded_sd, EventCode::recovered_sd);
+    const auto change = system_.degraded.media(state);
+    if (change == DegradedChange::entered && dock_.workspace != WorkspaceSession::none) {
+        shell_.storage_lost();
+        last_terminal_dir_ = {'/'};
+        invalidate_parked_documents(true);
+    }
+    return record_degradation(change, EventCode::degraded_sd, EventCode::recovered_sd);
 }
 
 bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
-    return record_degradation(system_.degraded.memory(largest), EventCode::degraded_ram, EventCode::recovered_ram);
+    const auto change = system_.degraded.memory(largest);
+    if (change == DegradedChange::entered) invalidate_parked_documents(false);
+    return record_degradation(change, EventCode::degraded_ram, EventCode::recovered_ram);
 }
 
 bool LockFlow::observe_wifi_health(bool failed) noexcept {
@@ -189,12 +199,17 @@ bool LockFlow::observe_wifi_health(bool failed) noexcept {
 void LockFlow::storage_changed(bool mounted) noexcept {
     if (screen_ == LockScreen::powered_off) return;
     const bool locked = screen_ == LockScreen::lock;
-    if (locked && !resume_after_unlock_) return;
+    if (locked && !resume_after_unlock_ && !dock_.occupied()) return;
+    if (!mounted || dock_.workspace == WorkspaceSession::files)
+        invalidate_parked_documents(!mounted);
     // Invalidate suspended work without reading media or leaving the lock screen.
-    auto &session_screen = locked ? unlock_return_ : screen_;
     if (!mounted) {
         shell_.storage_lost();
         last_terminal_dir_ = {'/'};
+    }
+    if (locked && !resume_after_unlock_) return;
+    auto &session_screen = locked ? unlock_return_ : screen_;
+    if (!mounted) {
         if (session_screen == LockScreen::viewer) {
             viewer_.close();
             session_screen = LockScreen::terminal;
@@ -388,6 +403,7 @@ bool LockFlow::save_settings() noexcept {
 }
 
 void LockFlow::open_terminal() noexcept {
+    if (resume_workspace()) return;
     if (terminal_start_ == TerminalStart::sd)
         shell_.set_start_directory("/sd");
     else if (terminal_start_ == TerminalStart::last)
@@ -407,7 +423,8 @@ void LockFlow::power_off() noexcept {
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key)
         apply_settings(settings_at_entry_);
     reset_key_change();
-    resume_after_unlock_ = refresh_files_after_unlock_ = false;
+    resume_after_unlock_ = refresh_files_after_unlock_ = resume_app_after_unlock_ = false;
+    dock_ = {};
     last_terminal_dir_ = {'/'};
     last_test_key_.fill(0);
     test_key_count_ = 0;
@@ -453,7 +470,10 @@ bool LockFlow::press(LockKey key) noexcept {
         return screen_ != LockScreen::lock && enabled && lock_and_resume();
     }
 
+    if (key == LockKey::sessions && screen_ != LockScreen::keyboard_test)
+        return open_session_dock();
     switch (screen_) {
+    case LockScreen::sessions: return press_session_dock(key);
     case LockScreen::menu: return press_menu(key);
     case LockScreen::apps: return press_apps(key);
     case LockScreen::app_tool: return press_app_tool(key);
@@ -495,7 +515,8 @@ bool LockFlow::press_lock(LockKey key) noexcept {
             if (resume_after_unlock_) {
                 // Resume work in progress instead of applying the landing preference.
                 screen_ = unlock_return_;
-                app_lifecycle_.resume();
+                if (resume_app_after_unlock_) app_lifecycle_.resume();
+                resume_app_after_unlock_ = false;
                 if (refresh_files_after_unlock_) {
                     refresh_files_after_unlock_ = false;
                     files_.open();

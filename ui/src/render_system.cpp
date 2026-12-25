@@ -354,7 +354,39 @@ void settings_screen(const Row &row, const UiState &state, bool info) noexcept {
     key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", highlight, row.theme.text, 122);
 }
 
+void simulated_power_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "ENERGIA SIM", row.theme.text, 2);
+    const auto mode = state.battery_saver_pending;
+    char automatic[18]{}, idle[12]{}, sleep[12]{}, dim[10]{};
+    const int threshold = battery_threshold(mode);
+    if (threshold) std::snprintf(automatic, sizeof automatic, "Auto %d%%", threshold);
+    std::snprintf(idle, sizeof idle, "%u s", static_cast<unsigned>(state.power_profile.idle_seconds));
+    std::snprintf(sleep, sizeof sleep, "%u s", static_cast<unsigned>(state.power_profile.sleep_seconds));
+    std::snprintf(dim, sizeof dim, "%u%%", static_cast<unsigned>(state.power_profile.idle_brightness));
+    constexpr const char *names[] = {"Ahorro bateria", "Idle corto", "Idle largo", "Brillo idle"};
+    const char *values[] = {threshold ? automatic : mode == BatterySaver::manual ? "Manual" : "Desactivado", idle, sleep, dim};
+    for (int i = 0; i < 4; ++i) {
+        const int y = 40 + i * 15;
+        if (state.power_selection == i) outline(row, {8, y - 3, 232, y + 11}, row.highlight);
+        text(row, 15, y, names[i], row.theme.text);
+        text(row, 221 - static_cast<int>(std::strlen(values[i])) * 6, y, values[i], row.highlight);
+    }
+    const auto status = state.power_selection == 0 ? state.settings_status : state.power_status;
+    const char *notice = status == SettingsStatus::failed ? "No se pudo guardar" :
+        status == SettingsStatus::saved ? "Guardado" :
+        status == SettingsStatus::dirty ? "Cambios sin guardar" : "F10: apagado SIM";
+    description(row, 13, 105, notice, status == SettingsStatus::failed ? row.theme.danger : row.theme.muted);
+    row.fill(8, 117, 224, 1, row.theme.text);
+    key_hint(row, 8, "F2", "Guardar", row.highlight, row.theme.text, 122);
+    key_hint(row, 160, "ESC", "Volver", row.highlight, row.theme.text, 122);
+}
+
 void battery_settings_screen(const Row &row, const UiState &state) noexcept {
+    if (state.power_settings_available) {
+        simulated_power_screen(row, state);
+        return;
+    }
     launcher_header(row, state.menu_demo_status);
     text(row, 10, 21, "BATERIA", row.theme.text, 2);
     outline(row, {8, 41, 232, 60}, row.highlight);

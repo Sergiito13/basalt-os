@@ -33,6 +33,7 @@ struct PowerMeasurement {
     std::array<std::uint64_t, static_cast<unsigned>(PowerState::count)> dwell_ms{};
     std::uint32_t wakes = 0;
     std::optional<std::uint64_t> last_wake_to_paint_ms;
+    std::optional<std::uint64_t> first_key_dispatch_ms;
 };
 
 class PowerManager {
@@ -100,6 +101,7 @@ public:
         if (consume) {
             if (measurement_.wakes != std::numeric_limits<std::uint32_t>::max()) ++measurement_.wakes;
             wake_started_ = now;
+            awaiting_first_key_ = true;
         }
         last_activity_ = now;
         state_ = PowerState::active;
@@ -111,6 +113,13 @@ public:
             measurement_.last_wake_to_paint_ms = now - *wake_started_;
             wake_started_.reset();
         }
+    }
+
+    bool first_key_dispatched(std::uint64_t latency_ms) noexcept {
+        if (!awaiting_first_key_ || off()) return false;
+        awaiting_first_key_ = false;
+        measurement_.first_key_dispatch_ms = latency_ms;
+        return true;
     }
 
     // Missing or untrusted readings cannot themselves assert low/critical.
@@ -189,7 +198,7 @@ private:
     PowerState state_ = PowerState::active;
     ShutdownReason pending_ = ShutdownReason::none;
     std::uint8_t inhibitors_ = 0;
-    bool initialized_ = false, low_ = false, critical_ = false, failed_ = false;
+    bool initialized_ = false, low_ = false, critical_ = false, failed_ = false, awaiting_first_key_ = false;
     std::uint64_t last_activity_ = 0, last_tick_ = 0;
     std::optional<std::uint64_t> wake_started_;
     PowerMeasurement measurement_{};

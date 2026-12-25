@@ -8,6 +8,7 @@
 #include "basalt/apps.hpp"
 #include "basalt/app_lifecycle.hpp"
 #include "basalt/settings_store.hpp"
+#include "basalt/power_manager.hpp"
 #include "basalt/header_notice.hpp"
 #include "basalt/wifi_inspector.hpp"
 #include "basalt/session_dock.hpp"
@@ -162,6 +163,11 @@ struct UiState {
     int battery_percent = -1; // Unknown; only a validated provider may supply 0–100.
     bool battery_saver_active = false;
     BatterySaver battery_saver_pending = BatterySaver::auto20;
+    // Only the desktop energy lab sets this; physical firmware keeps old settings UI.
+    bool power_settings_available = false;
+    PowerProfile power_profile{};
+    int power_selection = 0;
+    SettingsStatus power_status = SettingsStatus::current;
     HeaderNotice header_notice = HeaderNotice::none;
     DegradedMode degraded{};
     const Shell *terminal = nullptr;

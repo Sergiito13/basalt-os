@@ -17,8 +17,9 @@ bool transitions() {
     CHECK(p.update(160000) && p.state() == PowerState::idle_long && p.brightness(100) == 0 && !p.deadline());
     CHECK(p.activity(161000) && p.transfers_allowed());
     p.presented(161004);
+    CHECK(p.first_key_dispatched(2) && !p.first_key_dispatched(9));
     auto m = p.measurement(161004);
-    CHECK(m.wakes == 1 && m.last_wake_to_paint_ms == 4);
+    CHECK(m.wakes == 1 && m.last_wake_to_paint_ms == 4 && m.first_key_dispatch_ms == 2);
     CHECK(m.dwell_ms[0] == 150004 && m.dwell_ms[1] == 9900 && m.dwell_ms[2] == 1000);
     CHECK(!p.configure({30, 30, 20}, 161005));
     CHECK(p.configure({15, 120, 10}, 161005) && p.deadline() == 176005);

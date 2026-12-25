@@ -4,6 +4,8 @@
 #include "windows_history.hpp"
 #include "windows_theme.hpp"
 #include "windows_settings.hpp"
+#include "windows_power.hpp"
+#include "preview_power.hpp"
 #include "windows_network.hpp"
 #include "demo_wifi.hpp"
 #include "windows_ssh.hpp"
@@ -16,6 +18,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <optional>
+#include <string>
 #include <ctime>
 
 namespace {
@@ -25,7 +28,7 @@ using namespace basalt::preview;
 constexpr int scale = 3;
 constexpr int client_width = screen_width * scale;
 constexpr int client_height = screen_height * scale;
-constexpr UINT_PTR clock_timer = 1, utility_timer = 2, repeat_timer = 3;
+constexpr UINT_PTR clock_timer = 1, utility_timer = 2, repeat_timer = 3, power_timer = 4;
 constexpr wchar_t window_class[] = L"BasaltOSPreview";
 
 enum class Setup { none, choose, confirm };
@@ -37,6 +40,7 @@ class Preview {
         flow_.set_event_log(&journal_);
         flow_.set_theme_store(&theme_);
         flow_.load_settings(settings_);
+        power_.load(GetTickCount64());
         BootDiagnostics observed{};
         observed.configuration = flow_.settings_integrity();
         journal_.observe_boot(observed, GetTickCount64());
@@ -80,39 +84,62 @@ class Preview {
         const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         const bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
         if (!focused_ || (!down && !up)) return false;
+        const auto now = GetTickCount64();
+        // An explicitly simulated sample, never the laptop's battery or ADV telemetry.
+        if (down && message.wParam == VK_F11 && modifiers() == 2 &&
+            !(message.lParam & (1L << 30)) && setup_ == Setup::none) {
+            simulate_battery(message.hwnd, now);
+            wake_key_ = message.wParam;
+            return true;
+        }
         if (wake_key_) {
             if (up && message.wParam == wake_key_) wake_key_ = 0;
             return true;
         }
-        if (!down) return false;
-        const auto was = display_.state();
-        const auto now = GetTickCount64();
-        display_.update(now, setup_ == Setup::none ? flow_.effective_display_timeout() : DisplayTimeout::never,
-                        flow_.dim_before_off());
-        if (display_.off() && setup_ == Setup::none && message.wParam == VK_F9 &&
+        if (!down || setup_ != Setup::none) return false;
+        auto &energy = power_.manager();
+        const auto was = energy.state();
+        const bool locked = flow_.poll_auto_lock();
+        if (locked) { overlay_ = LockOverlay::none; stop_arrow(message.hwnd); }
+        update_power(now);
+        if (energy.off() && message.wParam == VK_F9 &&
             !(message.lParam & (1L << 30)) && modifiers() == 0 &&
             flow_.screen() != LockScreen::keyboard_test && flow_.press(LockKey::quick_lock)) {
             wake_key_ = message.wParam;
             control_pending_ = false;
             stop_arrow(message.hwnd);
             refresh(message.hwnd);
-            return true; // Keep the display dark; the next ordinary key only wakes it.
+            return true;
         }
-        const bool wake = display_.activity(now);
+        const bool wake = energy.activity(now);
+        // F10 models the device's power button, without closing Windows or the preview.
+        if (!wake && message.wParam == VK_F10 && modifiers() == 0 && !(message.lParam & (1L << 30))) {
+            if (energy.request_shutdown(ShutdownReason::requested, now)) power_.checkpoint(resume_hint(), now);
+            wake_key_ = message.wParam;
+            control_pending_ = false;
+            refresh(message.hwnd);
+            return true;
+        }
         if (wake) {
             wake_key_ = message.wParam;
             control_pending_ = false;
         }
-        if (wake || was != DisplayIdle::State::on) refresh(message.hwnd);
+        if (wake || was != energy.state() || locked) refresh(message.hwnd);
+        else sync_power_timers(message.hwnd);
         return wake;
+    }
+
+    void observe_dispatched_key(const MSG &message) {
+        if (message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) return;
+        // GetMessage timestamps and GetTickCount share the wrapping 32-bit host clock.
+        const auto latency = static_cast<std::uint32_t>(GetTickCount() - message.time);
+        if (power_.manager().first_key_dispatched(latency)) update_power_caption(message.hwnd);
     }
 
     LRESULT dispatch(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         switch (message) {
         case WM_CREATE:
-            if (!SetTimer(window, clock_timer, 1000, nullptr)) {
-                return -1;
-            }
+            update_power(GetTickCount64());
             update_clock();
             refresh(window);
             if (!credential_.valid && setup_ == Setup::none) {
@@ -123,12 +150,23 @@ class Preview {
             }
             return 0;
         case WM_TIMER:
-            if (wparam == clock_timer) {
-                const bool changed = display_.update(GetTickCount64(),
-                    setup_ == Setup::none ? flow_.effective_display_timeout() : DisplayTimeout::never,
-                    flow_.dim_before_off());
+            if (wparam == power_timer) {
+                KillTimer(window, power_timer);
+                armed_deadline_.reset();
                 const bool locked = flow_.poll_auto_lock();
                 if (locked) { overlay_ = LockOverlay::none; stop_arrow(window); }
+                const bool changed = update_power(GetTickCount64());
+                if (changed || locked) refresh(window);
+                else sync_power_timers(window);
+            } else if (wparam == clock_timer) {
+                const bool locked = flow_.poll_auto_lock();
+                if (locked) { overlay_ = LockOverlay::none; stop_arrow(window); }
+                const bool changed = update_power(GetTickCount64());
+                if (!power_.manager().transfers_allowed() && setup_ == Setup::none) {
+                    if (changed || locked) refresh(window);
+                    else sync_power_timers(window);
+                    return 0;
+                }
                 const bool network_changed = flow_.poll_network();
                 if (changed || locked || network_changed) refresh(window);
                 if (flow_.poll_app()) invalidate(window, 0, app_clock_layout::top, screen_width,
@@ -143,16 +181,17 @@ class Preview {
                 }
                 refresh_clock(window);
             } else if (wparam == utility_timer) {
+                if (!power_.manager().transfers_allowed()) return 0;
                 flow_.expire_header_notice();
                 if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi() ||
                     (painted_state_ && painted_state_->header_notice != flow_.header_notice()))
                     refresh(window);
             } else if (wparam == repeat_timer) {
-                if (!focused_ || display_.off() || flow_.screen() != repeat_screen_ ||
+                if (!focused_ || power_.manager().off() || flow_.screen() != repeat_screen_ ||
                     modifiers() != repeat_modifiers_ || !(GetKeyState(static_cast<int>(held_arrow_)) & 0x8000)) {
                     stop_arrow(window);
                 } else if (arrow_repeat_.tick(GetTickCount(), flow_.key_repeat_mode())) {
-                    display_.activity(GetTickCount64());
+                    power_.manager().activity(GetTickCount64());
                     key_down(window, held_arrow_);
                 }
             }
@@ -234,6 +273,7 @@ class Preview {
             return 0;
         case WM_DESTROY:
             KillTimer(window, clock_timer);
+            KillTimer(window, power_timer);
             KillTimer(window, utility_timer);
             stop_arrow(window);
             PostQuitMessage(0);
@@ -289,8 +329,15 @@ class Preview {
         state.date = date_.data();
         state.cursor = focused_;
         state.overlay = overlay_;
-        if (display_.off()) state.screen = Screen::powered_off;
-        else state.brightness = display_.brightness(state.brightness);
+        state.power_settings_available = true;
+        state.power_profile = power_.draft();
+        state.power_selection = power_.selection();
+        state.power_status = power_.status();
+        const auto &energy = power_.manager();
+        if (energy.checkpoint_failed()) state.header_notice = HeaderNotice::power_save_failed;
+        else if (energy.low_battery()) state.header_notice = HeaderNotice::power_low;
+        if (energy.off()) state.screen = Screen::powered_off;
+        else state.brightness = energy.brightness(state.brightness);
         return state;
     }
 
@@ -303,8 +350,87 @@ class Preview {
         invalidate(window, b.left, b.top, b.right, b.bottom);
     }
 
+    ResumeHint resume_hint() const noexcept {
+        switch (flow_.screen()) {
+        case LockScreen::lock: return ResumeHint::lock;
+        case LockScreen::menu: return ResumeHint::menu;
+        case LockScreen::terminal: return ResumeHint::terminal;
+        case LockScreen::files: case LockScreen::editor: case LockScreen::viewer: return ResumeHint::files;
+        case LockScreen::apps: case LockScreen::app_tool: case LockScreen::monitor: return ResumeHint::apps;
+        default: return ResumeHint::other;
+        }
+    }
+
+    bool update_power(std::uint64_t now) noexcept {
+        if (setup_ != Setup::none) return false;
+        auto &energy = power_.manager();
+        const auto before = energy.state();
+        auto profile = power_.profile();
+        // Keep the earlier explicit legacy display timeout (and battery-saver cap).
+        const auto legacy = display_timeout_ms(flow_.effective_display_timeout()) / 1000;
+        if (legacy && legacy < profile.sleep_seconds) {
+            profile.sleep_seconds = static_cast<std::uint16_t>(legacy);
+            profile.idle_seconds = std::min<std::uint16_t>(profile.idle_seconds, profile.sleep_seconds - 5);
+            if (!flow_.dim_before_off()) profile.idle_brightness = 100;
+        }
+        if (energy.profile() != profile) energy.configure(profile, now);
+        energy.update(now);
+        if (energy.pending_shutdown() != ShutdownReason::none) power_.checkpoint(resume_hint(), now);
+        return before != energy.state();
+    }
+
+    void update_power_caption(HWND window) {
+        auto &energy = power_.manager();
+        const wchar_t *label = energy.state() == PowerState::active ? L"Activo" :
+            energy.state() == PowerState::idle_short ? L"Idle corto" :
+            energy.state() == PowerState::idle_long ? L"Light sleep" : L"Deep sleep";
+        const wchar_t *notice = energy.checkpoint_failed() ? L" | Error guardado" :
+            energy.low_battery() ? L" | Bateria baja" : L"";
+        wchar_t title[96]{};
+        std::swprintf(title, 96, L"BasaltOS Preview [SIM: %ls%ls]", label, notice);
+        std::wstring next(title);
+        const auto measurement = energy.measurement(GetTickCount64());
+        if (measurement.last_wake_to_paint_ms) next += L" wake " + std::to_wstring(*measurement.last_wake_to_paint_ms) + L" ms";
+        if (measurement.first_key_dispatch_ms) next += L" tecla " + std::to_wstring(*measurement.first_key_dispatch_ms) + L" ms";
+        if (shown_power_caption_ != next) {
+            shown_power_caption_ = next;
+            SetWindowTextW(window, shown_power_caption_.c_str());
+        }
+    }
+
+    void sync_power_timers(HWND window) {
+        auto &energy = power_.manager();
+        const bool clock_needed = setup_ != Setup::none || energy.transfers_allowed();
+        if (clock_needed && !clock_timer_active_) clock_timer_active_ = SetTimer(window, clock_timer, 1000, nullptr) != 0;
+        else if (!clock_needed && clock_timer_active_) {
+            KillTimer(window, clock_timer);
+            clock_timer_active_ = false;
+        }
+        const auto deadline = setup_ == Setup::none ? energy.deadline() : std::nullopt;
+        if (deadline != armed_deadline_) {
+            KillTimer(window, power_timer);
+            armed_deadline_.reset();
+            if (deadline) {
+                const auto now = GetTickCount64();
+                const auto delay = static_cast<UINT>(std::min<std::uint64_t>(0x7fffffffu, *deadline > now ? *deadline - now : 1));
+                if (SetTimer(window, power_timer, delay, nullptr)) armed_deadline_ = deadline;
+            }
+        }
+        update_power_caption(window);
+    }
+
+    void simulate_battery(HWND window, std::uint64_t now) {
+        constexpr int samples[] = {-1, 80, 15, 5, 30};
+        simulated_battery_index_ = (simulated_battery_index_ + 1) % 5;
+        const int percent = samples[simulated_battery_index_];
+        flow_.update_battery_percent(percent);
+        power_.manager().sample_battery(percent, now);
+        update_power(now);
+        refresh(window);
+    }
+
     void refresh_clock(HWND window) {
-        if (!update_clock() || setup_ != Setup::none) return;
+        if (!power_.manager().transfers_allowed() || !update_clock() || setup_ != Setup::none) return;
         if (flow_.screen() == LockScreen::lock) {
             invalidate(window, lock_layout::clock_date);
         } else if (flow_.screen() == LockScreen::unavailable) {
@@ -313,7 +439,8 @@ class Preview {
     }
 
     void refresh(HWND window, bool editing = false) {
-        const bool running = setup_ == Setup::none &&
+        sync_power_timers(window);
+        const bool running = setup_ == Setup::none && power_.manager().transfers_allowed() &&
             ((flow_.screen() == LockScreen::terminal && flow_.shell().utility_running()) ||
              (flow_.screen() == LockScreen::viewer && flow_.viewer().busy()) ||
              flow_.screen() == LockScreen::wifi_inspector || flow_.header_notice() != HeaderNotice::none);
@@ -340,7 +467,10 @@ class Preview {
             painted_state_->battery_percent != state.battery_percent ||
             (state.screen == Screen::battery_settings &&
              (painted_state_->battery_saver_pending != state.battery_saver_pending ||
-              painted_state_->settings_status != state.settings_status)) ||
+              painted_state_->settings_status != state.settings_status ||
+              painted_state_->power_profile != state.power_profile ||
+              painted_state_->power_selection != state.power_selection ||
+              painted_state_->power_status != state.power_status)) ||
             (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
                 painted_state_->settings_status != state.settings_status ||
                 painted_state_->settings_brightness != state.settings_brightness ||
@@ -446,6 +576,27 @@ class Preview {
                 break;
             }
         }
+        if (flow_.screen() == LockScreen::battery_settings) {
+            if (key == VK_UP || key == VK_DOWN) {
+                power_.select(key == VK_DOWN ? 1 : -1);
+                refresh(window);
+                return;
+            }
+            if (power_.selection() != 0) {
+                if (key == VK_LEFT || key == VK_RIGHT || key == VK_RETURN) {
+                    power_.adjust(key == VK_LEFT ? -1 : 1);
+                    refresh(window);
+                    return;
+                }
+                if (key == VK_F2) {
+                    power_.save(GetTickCount64());
+                    update_power(GetTickCount64());
+                    refresh(window);
+                    return;
+                }
+            }
+            if (key == VK_ESCAPE) power_.begin_settings();
+        }
         // Preview-only hotplug: in-memory demo media, no host files or real SD.
         if (key == VK_F8 && modifiers() == 1 && flow_.screen() != LockScreen::lock &&
             flow_.screen() != LockScreen::powered_off) {
@@ -467,6 +618,8 @@ class Preview {
         if (key == VK_F9 && modifiers() == 0) action = LockKey::quick_lock;
         if (!action) action = lock_key(key, screen == LockScreen::terminal && control);
         if (action && flow_.press(*action)) {
+            if (screen != LockScreen::battery_settings && flow_.screen() == LockScreen::battery_settings)
+                power_.begin_settings();
             if (screen != LockScreen::monitor && flow_.screen() == LockScreen::monitor)
                 flow_.poll_monitor(GetTickCount());
             if (flow_.screen() == LockScreen::powered_off) {
@@ -494,6 +647,7 @@ class Preview {
                     credential_ = next;
                     flow_.press(LockKey::escape);
                     setup_ = Setup::none;
+                    power_.manager().activity(GetTickCount64());
                 } else {
                     setup_status_ = L"The credential could not be saved. Try again.";
                 }
@@ -557,6 +711,10 @@ class Preview {
             }
         }
         EndPaint(window, &paint);
+        if (power_.manager().transfers_allowed()) {
+            power_.manager().presented(GetTickCount64());
+            update_power_caption(window);
+        }
     }
 
     std::filesystem::path path_ = credential_path();
@@ -570,6 +728,8 @@ class Preview {
                                  path_.parent_path() / L"preview-history.bin"};
     WindowsThemeStore theme_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
     WindowsSettingsStore settings_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
+    WindowsPowerStore energy_store_{path_.empty() ? std::filesystem::path{} : path_.parent_path()};
+    PreviewPower power_{energy_store_};
     EventLog journal_{GetTickCount64()};
     LockFlow flow_{verify_current, &path_, Card{card_}, true, &network_, &ssh_, &history_};
     TerminalView painted_terminal_view_ = TerminalView::live;
@@ -580,7 +740,10 @@ class Preview {
     LockOverlay overlay_ = LockOverlay::none;
     bool control_pending_ = false;
     WelcomeArt art_;
-    DisplayIdle display_;
+    std::optional<std::uint64_t> armed_deadline_;
+    std::wstring shown_power_caption_;
+    int simulated_battery_index_ = 0;
+    bool clock_timer_active_ = false;
     WPARAM wake_key_ = 0, held_arrow_ = 0;
     KeyRepeat arrow_repeat_;
     LockScreen repeat_screen_{};
@@ -637,6 +800,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         if (message.hwnd == window && preview.consume_idle_key(message)) continue;
         TranslateMessage(&message);
         DispatchMessageW(&message);
+        if (message.hwnd == window) preview.observe_dispatched_key(message);
     }
     return result < 0 ? 1 : static_cast<int>(message.wParam);
 }

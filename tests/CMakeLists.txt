@@ -286,6 +286,12 @@ target_include_directories(basalt_preview_power_test PRIVATE ../simulator/src)
 target_link_libraries(basalt_preview_power_test PRIVATE basalt_core)
 add_test(NAME simulator.power_settings_checkpoint COMMAND basalt_preview_power_test)
 
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_power_ui_test power_ui_test.cpp)
+    target_link_libraries(basalt_power_ui_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.power_settings COMMAND basalt_power_ui_test)
+endif()
+
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

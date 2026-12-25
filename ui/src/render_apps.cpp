@@ -60,12 +60,27 @@ void app_icon(const Row &row, AppId id, int x, int y) noexcept {
 }
 
 
+namespace {
+const char *supervisor_label(SupervisorState state) noexcept {
+    switch (state) {
+    case SupervisorState::idle: return "Apps instaladas";
+    case SupervisorState::active: return "App activa";
+    case SupervisorState::paused: return "App pausada";
+    case SupervisorState::cancellation_requested: return "Cancelacion solicitada";
+    case SupervisorState::finished: return "App finalizada";
+    case SupervisorState::failed: return "App fallo";
+    }
+    return "Apps instaladas";
+}
+}
+
 void apps_screen(const Row &row, const UiState &state) noexcept {
     const auto highlight = row.highlight;
     launcher_header(row, state.menu_demo_status);
     static constexpr Apps fallback{};
     const auto &apps = state.apps ? *state.apps : fallback;
-    text(row, 9, 19, apps.favorite_save_failed() ? "No se pudo guardar" : "Apps instaladas",
+    text(row, 9, 19, apps.favorite_save_failed() ? "No se pudo guardar" : state.supervisor ?
+        supervisor_label(state.supervisor->supervision()) : "Apps instaladas",
          apps.favorite_save_failed() ? row.theme.danger : row.theme.text);
     char count[32]{};
     std::snprintf(count, sizeof count, "%d/%d", apps.selection() + 1, Apps::count);
@@ -149,6 +164,8 @@ void app_tool_screen(const Row &row, const UiState &state) noexcept {
     const auto &app = apps.at(apps.selection());
     app_icon(row, app.id, 12, 22);
     text(row, 44, 27, app.name, row.theme.text, 2);
+    if (state.supervisor) text(row, 44, 18, state.supervisor->over_budget() ? "Paso >50ms" :
+        supervisor_label(state.supervisor->supervision()), state.supervisor->over_budget() ? row.theme.danger : row.theme.muted);
     if (app.id == AppId::subnet) {
         subnet_screen(row, state, apps);
         return;

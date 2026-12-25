@@ -96,6 +96,19 @@ void LockFlow::close_app(AppExit reason) noexcept {
         net_help_ = false;
     }
     apps_.clear_session();
+    if (*owner != AppId::monitor && *owner != AppId::network)
+        record_app_event(reason == AppExit::launch_failed || reason == AppExit::provider_failed
+            ? EventCode::app_failed : EventCode::app_finished);
+}
+
+void LockFlow::record_app_event(EventCode code) noexcept {
+    if (journal_ && system_.monotonic_ms) journal_->record(code, system_.monotonic_ms());
+}
+
+bool LockFlow::observe_app_step(std::uint64_t before) noexcept {
+    if (!system_.monotonic_ms || !app_lifecycle_.observe_step(before, system_.monotonic_ms())) return false;
+    record_app_event(EventCode::app_step_overrun);
+    return true;
 }
 
 bool LockFlow::poll_app() noexcept {
@@ -106,7 +119,11 @@ bool LockFlow::poll_app() noexcept {
         open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
         return true;
     }
-    return system_.monotonic_ms && apps_.poll(system_.monotonic_ms());
+    if (!system_.monotonic_ms || !apps_.running()) return false;
+    const auto before = system_.monotonic_ms();
+    const bool changed = apps_.poll(before);
+    observe_app_step(before);
+    return changed;
 }
 
 bool LockFlow::press_apps(LockKey key) noexcept {
@@ -152,6 +169,7 @@ bool LockFlow::press_apps(LockKey key) noexcept {
 
 bool LockFlow::press_app_tool(LockKey key) noexcept {
     if (key == LockKey::escape) {
+        if (app_lifecycle_.request_cancel()) record_app_event(EventCode::app_cancel_requested);
         close_app(AppExit::returned);
         screen_ = LockScreen::apps;
         return true;
@@ -166,7 +184,11 @@ bool LockFlow::press_app_tool(LockKey key) noexcept {
     case LockKey::enter:
         if (app_lifecycle_.foreground(AppId::stopwatch) && !app_clock())
             return poll_app();
-        return apps_.activate(system_.monotonic_ms ? system_.monotonic_ms() : 0);
+        {
+            const auto before = system_.monotonic_ms ? system_.monotonic_ms() : 0;
+            const bool changed = apps_.activate(before);
+            return observe_app_step(before) || changed;
+        }
     default:
         return false;
     }

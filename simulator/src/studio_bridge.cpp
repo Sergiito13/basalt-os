@@ -61,14 +61,19 @@ struct Lab {
         out[0] = boot ? static_cast<unsigned char>(boot->visible) : 0;
         out[1] = static_cast<unsigned char>((card.mounted() ? 0 : 1) | (keyboard ? 2 : 0) | (display ? 4 : 0));
         out[2] = flow.degraded_mode().mask();
-        out[3] = static_cast<unsigned char>(journal.size());
+        // BSF2 clients reject event IDs beyond the original vocabulary. Preserve the
+        // old wire contract; new supervisor events remain in the on-screen journal.
+        std::fill_n(out + 8, EventLog::capacity * 5, 0);
         u32(out + 4, journal.overwritten());
-        for (std::size_t i = 0; i < EventLog::capacity; ++i) {
-            auto *record = out + 8 + i * 5;
+        unsigned exported = 0;
+        for (std::size_t i = 0; i < journal.size(); ++i) {
             const auto event = journal.newest(i);
-            record[0] = event ? static_cast<unsigned char>(event->code) : 0;
-            u32(record + 1, event ? event->seconds : 0);
+            if (!event || event->code > EventCode::safe_boot_restored) continue;
+            auto *record = out + 8 + exported++ * 5;
+            record[0] = static_cast<unsigned char>(event->code);
+            u32(record + 1, event->seconds);
         }
+        out[3] = static_cast<unsigned char>(exported);
     }
 };
 

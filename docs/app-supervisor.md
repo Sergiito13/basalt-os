@@ -1,0 +1,9 @@
+# Supervisor cooperativo de apps (MVP)
+
+Apps conserva una sesión de primer plano. El supervisor extiende su ciclo de vida existente, no es un scheduler. Muestra activa, pausada (sesión suspendida), finalizada o fallo; la petición de cancelación es visible como evento en Monitor → Registro de eventos. ESC solicita y completa el cierre de las herramientas locales en un límite seguro de entrada, sin forzar reinicio, descartar documentos ni terminar hilos. Bloquear suspende y autenticar reanuda conforme a las reglas existentes. El cronómetro mantiene su semántica de tiempo y pausa propia.
+
+Se observa la duración de activación de herramientas de cálculo/conversión/subredes/cronómetro y el poll de cronómetro en marcha, con el reloj monótono ya existente. Si el paso retorna y tardó **más de 50 ms**, registra un aviso por sesión; no descarta su resultado ni intenta interrumpirlo. Sin reloj o con retroceso del reloj no se inventa una duración. Es un presupuesto de revisión, no una garantía de ejecución. Si un bucle no retorna, este supervisor del mismo hilo no puede actuar; no sustituye al watchdog ni añade otro. Tampoco mide E/S de proveedores, escritura, red ni render.
+
+El registro circular de 32 entradas limita el historial, sin argumentos, contenidos, secretos ni persistencia. El bridge BSF2 mantiene el vocabulario de eventos original para que clientes previos no fallen; los nuevos eventos se leen en la pantalla de Monitor y no en el metadato BSF2 antiguo. No hay tareas en segundo plano, nuevas operaciones externas ni manejo adicional de recursos. El gestor de sesiones sigue conservando los borradores y las restricciones de recuperación.
+
+Prueba: abre Apps → Calculadora, calcula, bloquea y desbloquea con el PIN, vuelve con ESC y revisa el estado final y eventos. En host, un reloj inyectado reproduce exactamente el límite y un exceso; no equivale a una medición física. La prueba de placa y presupuesto ESP32 de los tres perfiles sigue pendiente.

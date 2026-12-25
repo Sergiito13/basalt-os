@@ -279,6 +279,7 @@ target_link_libraries(basalt_power_manager_test PRIVATE basalt_core)
 add_test(NAME core.power_transitions COMMAND basalt_power_manager_test transitions)
 add_test(NAME core.power_inhibitors COMMAND basalt_power_manager_test inhibitors)
 add_test(NAME core.power_battery COMMAND basalt_power_manager_test battery)
+add_test(NAME core.power_record COMMAND basalt_power_manager_test records)
 
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)

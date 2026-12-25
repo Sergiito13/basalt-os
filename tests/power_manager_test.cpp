@@ -1,4 +1,5 @@
 #include "basalt/power_manager.hpp"
+#include "basalt/power_store.hpp"
 #include <cstdio>
 #include <string_view>
 
@@ -65,9 +66,26 @@ bool battery() {
     return true;
 }
 
+bool records() {
+    PowerSaved v{{15, 300, 30}, ResumeHint::apps, true};
+    const auto durable = PowerStore::encode(v);
+    PowerSaved read{};
+    CHECK(PowerStore::decode(durable, read) && read == v);
+    for (unsigned i = 0; i < durable.size(); ++i) {
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            auto damaged = durable;
+            damaged[i] ^= static_cast<std::uint8_t>(1u << bit);
+            CHECK(!PowerStore::decode(damaged, read) && read == v);
+        }
+    }
+    CHECK(!PowerStore::decode(PowerStore::encode({{30, 20, 20}, ResumeHint::lock, false}), read));
+    CHECK(!PowerStore::decode(PowerStore::encode({{}, ResumeHint::terminal, false}), read));
+    return true;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const std::string_view mode(argv[1]);
     return (mode == "transitions" ? transitions() : mode == "inhibitors" ? inhibitors() :
-        mode == "battery" ? battery() : false) ? 0 : 1;
+        mode == "battery" ? battery() : mode == "records" ? records() : false) ? 0 : 1;
 }

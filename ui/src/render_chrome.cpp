@@ -337,6 +337,7 @@ void floating_notice(const Row& row) noexcept {
     case HeaderNotice::settings_saved: label = "Guardado"; break;
     case HeaderNotice::saver_enabled: label = "Ahorro activo"; break;
     case HeaderNotice::saver_disabled: label = "Sin ahorro"; break;
+    case HeaderNotice::sessions_busy: label = "Cierra tarea"; break;
     case HeaderNotice::degraded_sd: label = "Degradado SD"; break;
     case HeaderNotice::degraded_ram: label = "Degradado RAM"; break;
     case HeaderNotice::degraded_wifi: label = "Degradado RED"; break;
@@ -391,13 +392,53 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
 
     row.fill(8, 117, 224, 1, row.theme.text);
     key_hint(row, 13, "OK", "Abrir", highlight, row.theme.text, 122, 6);
-    const int y = row.y - 124;
-    if (y >= 0 && y < 4) {
-        row.fill(93 - y, row.y, 1 + 2 * y, 1, highlight);
-        row.fill(99 + y, row.y, 7 - 2 * y, 1, highlight);
+    if (state.sessions.enabled) {
+        key_hint(row, 79, state.physical_keyboard ? "Fn+8" : "F8", "Sesiones", highlight, row.theme.text, 122, 4);
+    } else {
+        const int y = row.y - 124;
+        if (y >= 0 && y < 4) {
+            row.fill(93 - y, row.y, 1 + 2 * y, 1, highlight);
+            row.fill(99 + y, row.y, 7 - 2 * y, 1, highlight);
+        }
+        description(row, 111, 124, "Navegar", row.theme.text);
     }
-    description(row, 111, 124, "Navegar", row.theme.text);
     key_hint(row, 174, "ESC", "Bloquear", highlight, row.theme.text, 122, 7);
+}
+
+void sessions_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    text(row, 10, 21, "Sesiones", row.theme.text, 2);
+    text(row, 10, 37, "Una activa; sin tareas de fondo", row.theme.muted);
+    const auto &s = state.sessions;
+    const char *workspace = "Abrir Terminal";
+    switch (s.workspace) {
+    case WorkspaceSession::terminal: workspace = "Terminal"; break;
+    case WorkspaceSession::files: workspace = "Archivos"; break;
+    case WorkspaceSession::editor: workspace = s.editor_dirty ? "Editor - borrador" : "Editor"; break;
+    case WorkspaceSession::viewer: workspace = "Visor"; break;
+    case WorkspaceSession::none: break;
+    }
+    const char *app = "Abrir Apps";
+    if (s.apps == AppsSession::launcher) app = "Apps";
+    if (s.apps == AppsSession::tool) {
+        for (const auto &entry : installed_apps) if (entry.id == s.app) { app = entry.name; break; }
+    }
+    const char *title[] = {"Trabajo", "Aplicaciones"};
+    const char *labels[] = {workspace, app};
+    const bool saved[] = {s.workspace != WorkspaceSession::none, s.apps != AppsSession::none};
+    for (int i = 0; i < 2; ++i) {
+        const int top = 48 + i * 32;
+        const bool selected = s.select_apps == (i == 1);
+        row.fill(8, top, 224, 29, selected ? row.theme.selected_app_card : row.theme.app_card);
+        row.box(8, top, 224, 29, selected ? row.highlight : row.theme.border);
+        text(row, 14, top + 5, title[i], row.theme.text);
+        text(row, 14, top + 16, labels[i], row.theme.muted);
+        text(row, 163, top + 10, saved[i] ? "Reanudar" : "Nuevo", selected ? row.highlight : row.theme.muted);
+    }
+    row.fill(8, 117, 224, 1, row.theme.text);
+    key_hint(row, 8, "OK", "Abrir", row.highlight, row.theme.text);
+    key_hint(row, 81, state.physical_keyboard ? "Fn+^v" : "^v", "Elegir", row.highlight, row.theme.text);
+    key_hint(row, 170, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text);
 }
 
 void unavailable_screen(const Row& row, const UiState& state, int selection) noexcept {

@@ -90,7 +90,9 @@ bool session() {
         CHECK(enter(flow, u"local") && flow.screen() == S::recovery);
         CHECK(flow.recovery_fault() == RecoveryFault::boot_interrupted && !flow.recovery_can_reset());
         CHECK(flow.header_notice() == HeaderNotice::safe_boot && !flow.press(K::commands));
+        CHECK(!flow.press(K::sessions) && !flow.session_view().enabled);
         CHECK(flow.press(K::escape) && flow.screen() == S::menu && flow.safe_boot());
+        CHECK(!flow.session_view().enabled && !flow.press(K::sessions));
         // Ordinary preferences and favorite writes cannot persist the overlay.
         CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter) && flow.screen() == S::apps);
         CHECK(flow.press(K::commands) && store.writes == 0);

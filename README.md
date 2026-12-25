@@ -9,6 +9,8 @@ The [firmware and bench guide](docs/cardputer-adv.md) covers ESP-IDF 5.5.4,
 FreeRTOS, offline builds and recovery. Hardware validation is pending.
   The [safe boot recovery guide](docs/safe-boot-recovery.md) explains the temporary
   recovery profile and its warm-reset boundary.
+  The [session manager guide](docs/session-manager.md) documents Fn+8/F8 and
+  the bounded work/application contexts.
 [Official M5Stack Cardputer ADV documentation](https://docs.m5stack.com/en/core/Cardputer-Adv).
 
 ## Current scope

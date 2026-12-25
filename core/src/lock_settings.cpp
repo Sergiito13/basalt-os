@@ -215,6 +215,9 @@ bool LockFlow::press_keyboard_test(LockKey key) noexcept {
     case LockKey::clear:
         label = "Fn+3 / F3";
         break;
+    case LockKey::sessions:
+        label = "Fn+8 / F8";
+        break;
     case LockKey::quick_lock:
         label = "Fn+9 / F9";
         break;

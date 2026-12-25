@@ -53,6 +53,10 @@ inline std::optional<LockKey> editor_key(WPARAM key, bool control, bool shift) n
     return std::nullopt;
 }
 
+inline std::optional<LockKey> session_key(WPARAM key, unsigned modifiers) noexcept {
+    return key == VK_F8 && modifiers == 0 ? std::optional<LockKey>{LockKey::sessions} : std::nullopt;
+}
+
 inline std::optional<LockKey> lock_key(WPARAM key, bool control) noexcept {
     switch (key) {
     case VK_F1:

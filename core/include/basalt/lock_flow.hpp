@@ -7,6 +7,7 @@
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
 #include "basalt/app_lifecycle.hpp"
+#include "basalt/session_dock.hpp"
 #include "basalt/wifi_inspector.hpp"
 
 #include <array>
@@ -40,12 +41,12 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
                      editor_cut, editor_paste, editor_undo, editor_redo, editor_find,
-                     editor_replace, editor_next, editor_go, editor_delete, quick_lock };
+                     editor_replace, editor_next, editor_go, editor_delete, quick_lock, sessions };
 
 class LockFlow {
   public:
@@ -64,6 +65,7 @@ class LockFlow {
     }
 
     LockScreen screen() const noexcept { return screen_; }
+    SessionView session_view() const noexcept;
     bool app_clock() const noexcept { return system_.monotonic_ms != nullptr; }
     AppOrder app_order() const noexcept { return app_order_; }
     const Apps &apps() const noexcept { return apps_; }
@@ -209,6 +211,13 @@ class LockFlow {
     bool press_net_diag(LockKey key) noexcept;
     bool press_wifi_inspector(LockKey key) noexcept;
     bool press_recovery(LockKey key) noexcept;
+    bool open_session_dock() noexcept;
+    bool press_session_dock(LockKey key) noexcept;
+    bool park_session() noexcept;
+    bool terminal_can_park() const noexcept;
+    bool resume_workspace() noexcept;
+    bool resume_apps() noexcept;
+    void invalidate_parked_documents(bool media_lost) noexcept;
 
     void open_terminal() noexcept;
     void open_apps() noexcept;
@@ -261,6 +270,7 @@ class LockFlow {
     AutoLock auto_lock_ = AutoLock::never;
     std::uint64_t last_input_ms_ = 0;
     bool input_clock_started_ = false, resume_after_unlock_ = false, refresh_files_after_unlock_ = false;
+    bool resume_app_after_unlock_ = false;
     LockScreen unlock_return_ = LockScreen::menu;
     int security_selection_ = 0;
     SecurityNotice security_notice_ = SecurityNotice::none;
@@ -298,6 +308,7 @@ class LockFlow {
     void *monitor_context_ = nullptr;
     Apps apps_{};
     AppLifecycle app_lifecycle_{};
+    SessionDock dock_{};
     AppOrder app_order_ = AppOrder::original;
     AppFavorites app_favorites_ = 0;
     WifiInspector *wifi_ = nullptr;

@@ -214,7 +214,8 @@ add_executable(basalt_system_stability_test system_stability_test.cpp)
 target_link_libraries(basalt_system_stability_test PRIVATE basalt_core)
 add_test(NAME core.stability_locked_media COMMAND basalt_system_stability_test locked-media)
 add_test(NAME core.stability_soak COMMAND basalt_system_stability_test soak)
-set_tests_properties(core.stability_locked_media core.stability_soak PROPERTIES TIMEOUT 20)
+add_test(NAME core.session_manager COMMAND basalt_system_stability_test sessions)
+set_tests_properties(core.stability_locked_media core.stability_soak core.session_manager PROPERTIES TIMEOUT 20)
 
 # Fixed-size settings integrity and reboot-boundary recovery tests.
 add_executable(basalt_settings_persistence_test settings_persistence_test.cpp)

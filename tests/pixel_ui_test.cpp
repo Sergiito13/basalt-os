@@ -55,6 +55,22 @@ bool check_recovery_layout() {
     return true;
 }
 
+bool check_sessions_layout() {
+    UiState state{};
+    state.screen = Screen::sessions;
+    state.sessions = {WorkspaceSession::editor, AppsSession::tool, AppId::calculator, false, true, true};
+    auto second = state;
+    second.sessions.select_apps = true;
+    for (bool physical : {false, true}) {
+        state.physical_keyboard = second.physical_keyboard = physical;
+        for (int accent = 0; accent < system_accent_count; ++accent) {
+            state.accent_index = second.accent_index = accent;
+            if (!bounded_change(state, second, {8, 48, 232, 109})) return false;
+        }
+    }
+    return true;
+}
+
 bool check_safe_boot_layout() {
     UiState normal{};
     normal.screen = Screen::recovery;
@@ -535,7 +551,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!check_recovery_layout() || !check_safe_boot_layout() || !check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
+    if (!check_recovery_layout() || !check_sessions_layout() || !check_safe_boot_layout() || !check_reset_settings_layout() || !check_terminal_reading_font() || !check_theme_across_screens() || !check_settings_palette() || !check_unlock_destination_layout() || !check_regions() || !check_mask_dot() || !check_menu() || !check_status_icons() || !check_lock_battery_icon() || !check_floating_notice() || !check_device_notice() || !check_keycap_geometry()) {
         std::cerr << "Missing pixel change or change beyond dirty bounds\n";
         return 1;
     }

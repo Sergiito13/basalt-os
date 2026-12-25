@@ -245,6 +245,113 @@ bool soak() {
                 rounds, media.reads, probe.reads, settings.writes);
     return true;
 }
+
+bool sessions() {
+    Media media;
+    Settings settings;
+    SettingsValues preferences{};
+    CHECK(SettingsStore::decode(settings.record, preferences));
+    preferences.auto_lock = AutoLock::minute1;
+    settings.record = SettingsStore::encode(preferences);
+    LockFlow flow(verify, nullptr, Card{media}, true);
+    flow.set_clocks(now, nullptr);
+    flow.load_settings(settings);
+    CHECK(!flow.press(K::sessions) && !flow.session_view().enabled);
+    CHECK(run(flow, u"wrong") && flow.screen() == S::lock && !flow.press(K::sessions));
+    CHECK(run(flow, u"ok") && flow.screen() == S::terminal);
+    CHECK(run(flow, u"cd /sd"));
+    for (auto ch : std::u16string_view(u"echo pendiente")) CHECK(flow.type(ch));
+    const auto frozen = media.accesses();
+    CHECK(flow.press(K::sessions) && flow.screen() == S::sessions);
+    CHECK(flow.session_view().workspace == WorkspaceSession::terminal && flow.session_view().select_apps);
+    CHECK(flow.press(K::enter) && flow.screen() == S::apps);
+    CHECK(flow.press(K::enter) && run(flow, u"6*7"));
+    CHECK(flow.app_lifecycle().foreground(AppId::calculator) && std::string_view(flow.apps().result()) == "42");
+    CHECK(flow.press(K::sessions) && flow.screen() == S::sessions);
+    CHECK(flow.session_view().apps == AppsSession::tool && flow.session_view().app == AppId::calculator);
+    CHECK(flow.press(K::escape) && flow.screen() == S::app_tool && flow.app_lifecycle().foreground());
+    CHECK(flow.press(K::sessions) && flow.screen() == S::sessions);
+    clock_ms += auto_lock_ms(AutoLock::minute1);
+    CHECK(flow.poll_auto_lock() && flow.screen() == S::lock && !flow.session_view().enabled);
+    CHECK(run(flow, u"wrong") && flow.screen() == S::lock && !flow.press(K::sessions));
+    CHECK(run(flow, u"ok") && flow.screen() == S::sessions && flow.app_lifecycle().state() == AppState::suspended);
+    CHECK(flow.press(K::enter) && flow.screen() == S::terminal);
+    CHECK(std::string_view(flow.shell().input()) == "echo pendiente" && std::string_view(flow.shell().cwd()) == "/sd");
+    CHECK(flow.app_lifecycle().state() == AppState::suspended && media.accesses() == frozen);
+    while (*flow.shell().input()) CHECK(flow.press(K::backspace));
+    CHECK(run(flow, u"wc -l /sd/log.txt") && flow.shell().searching());
+    CHECK(flow.press(K::sessions) && flow.screen() == S::terminal && flow.shell().searching());
+    CHECK(flow.press(K::escape) && !flow.shell().searching());
+    CHECK(run(flow, u"edit note.txt") && flow.screen() == S::editor && flow.editor().ready());
+    CHECK(flow.type(u'Q') && flow.editor().dirty() && flow.editor().content() == "QOLD\n");
+    CHECK(flow.press(K::commands) && flow.editor().mode() == TextEditor::Mode::confirm_save);
+    CHECK(flow.press(K::sessions) && flow.screen() == S::editor && flow.editor().mode() == TextEditor::Mode::confirm_save);
+    CHECK(flow.press(K::escape) && flow.editor().mode() == TextEditor::Mode::edit && !media.writes);
+    const auto parked_accesses = media.accesses();
+    for (cycle = 0; cycle < 1000; ++cycle) {
+        CHECK(flow.press(K::sessions) && flow.screen() == S::sessions && flow.session_view().editor_dirty);
+        CHECK(flow.press(K::enter) && flow.screen() == S::app_tool && flow.app_lifecycle().foreground());
+        CHECK(std::string_view(flow.apps().result()) == "42");
+        CHECK(!flow.poll_network() && !flow.poll_viewer() && !flow.poll_app() && !flow.poll_monitor(0));
+        CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::editor);
+        CHECK(flow.editor().content() == "QOLD\n" && flow.app_lifecycle().state() == AppState::suspended);
+        CHECK(media.accesses() == parked_accesses && !media.writes && !settings.writes);
+    }
+    // Lock over the workspace leaves the parked tool suspended. Only the PIN can resume the foreground.
+    CHECK(flow.press(K::quick_lock) && flow.screen() == S::lock && !flow.session_view().enabled);
+    CHECK(!flow.press(K::sessions) && run(flow, u"wrong") && flow.screen() == S::lock);
+    CHECK(run(flow, u"ok") && flow.screen() == S::editor && flow.app_lifecycle().state() == AppState::suspended);
+    // Hot-unplug while the draft is parked and the tool is locked.
+    CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::app_tool);
+    CHECK(flow.press(K::quick_lock) && flow.screen() == S::lock);
+    media.present = false;
+    flow.storage_changed(false);
+    media.replacement = true;
+    media.present = true;
+    flow.storage_changed(true);
+    CHECK(flow.screen() == S::lock && media.accesses() == parked_accesses && !media.writes);
+    CHECK(run(flow, u"ok") && flow.screen() == S::app_tool && flow.app_lifecycle().foreground());
+    CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::editor);
+    CHECK(flow.editor().dirty() && !flow.editor().writable() && flow.editor().content() == "QOLD\n");
+    CHECK(flow.press(K::commands) && flow.editor().mode() == TextEditor::Mode::edit && !media.writes);
+    CHECK(flow.press(K::escape) && flow.editor().mode() == TextEditor::Mode::confirm_exit);
+    CHECK(flow.press(K::sessions) && flow.screen() == S::editor && flow.editor().dirty());
+    CHECK(flow.press(K::enter) && flow.editor().mode() == TextEditor::Mode::edit);
+    CHECK(flow.press(K::escape) && flow.press(K::escape) && flow.screen() == S::terminal);
+    CHECK(run(flow, u"ver /sd/note.txt") && flow.screen() == S::viewer);
+    for (unsigned i = 0; i < 10 && flow.viewer().busy(); ++i) flow.poll_viewer();
+    CHECK(!flow.viewer().busy() && std::string_view(flow.viewer().row(0)) == "NEW");
+    CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::app_tool);
+    CHECK(flow.observe_memory_margin(diagnostic_heap_critical));
+    CHECK(flow.press(K::sessions) && flow.session_view().workspace == WorkspaceSession::terminal);
+    CHECK(flow.press(K::enter) && flow.screen() == S::terminal && !*flow.viewer().row(0));
+    CHECK(flow.observe_memory_margin(diagnostic_heap_warn));
+    // Stop the calculator normally, then demonstrate that an active stopwatch is never parked.
+    CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::app_tool);
+    CHECK(flow.press(K::escape) && flow.screen() == S::apps);
+    CHECK(flow.press(K::right) && flow.press(K::enter) && flow.apps().selected() == AppId::stopwatch);
+    CHECK(flow.press(K::enter) && flow.apps().running());
+    CHECK(flow.press(K::sessions) && flow.screen() == S::app_tool && flow.apps().running());
+    clock_ms += 2000;
+    CHECK(flow.press(K::enter) && !flow.apps().running() && flow.apps().seconds() == 2);
+    CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::terminal);
+    clock_ms += 3000;
+    CHECK(!flow.poll_app() && flow.apps().seconds() == 2);
+    CHECK(flow.press(K::sessions) && flow.press(K::enter) && flow.screen() == S::app_tool);
+    CHECK(!flow.apps().running() && flow.apps().seconds() == 2);
+    CHECK(flow.press(K::escape) && flow.screen() == S::apps);
+    CHECK(flow.press(K::escape) && flow.screen() == S::menu);
+    // The launcher cannot silently replace a parked workspace, even after explicit lock.
+    CHECK(flow.press(K::escape) && flow.screen() == S::lock);
+    CHECK(run(flow, u"ok") && flow.screen() == S::menu);
+    CHECK(flow.press(K::enter) && flow.screen() == S::terminal);
+    flow.power_off();
+    CHECK(flow.screen() == S::powered_off && !flow.session_view().enabled && !flow.press(K::sessions));
+    CHECK(!flow.app_lifecycle().app() && !*flow.apps().input() && !*flow.apps().result());
+    CHECK(!settings.writes && !media.writes);
+    std::printf("1000 workspace switches; no parked provider polls, saved settings or SD writes\n");
+    return true;
+}
 }
 
 int main(int argc, char **argv) {
@@ -252,5 +359,6 @@ int main(int argc, char **argv) {
     const std::string_view name(argv[1]);
     if (name == "locked-media") return locked_media() ? 0 : 1;
     if (name == "soak") return soak() ? 0 : 1;
+    if (name == "sessions") return sessions() ? 0 : 1;
     return 2;
 }

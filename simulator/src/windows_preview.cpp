@@ -463,6 +463,7 @@ class Preview {
         const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         auto action = screen == LockScreen::editor ? editor_key(key, control && !(GetKeyState(VK_MENU) & 0x8000), shift)
                                                    : std::nullopt;
+        if (const auto session_action = session_key(key, modifiers())) action = session_action;
         if (key == VK_F9 && modifiers() == 0) action = LockKey::quick_lock;
         if (!action) action = lock_key(key, screen == LockScreen::terminal && control);
         if (action && flow_.press(*action)) {

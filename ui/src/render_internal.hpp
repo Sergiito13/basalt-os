@@ -92,6 +92,7 @@ void apps_footer(const Row&, const UiState&, const char* primary, const char* se
 int bounded_category(int selection) noexcept;
 void lock_screen(const Row&, const UiState&) noexcept;
 void menu_screen(const Row&, const UiState&, int selection) noexcept;
+void sessions_screen(const Row&, const UiState&) noexcept;
 void unavailable_screen(const Row&, const UiState&, int selection) noexcept;
 void terminal_screen(const Row&, const Shell&, const UiState&) noexcept;
 void editor_screen(const Row&, const UiState&) noexcept;

@@ -6,12 +6,14 @@ bool LockFlow::press_menu(LockKey key) noexcept {
     const int previous = selection_;
     switch (key) {
     case LockKey::escape:
+        if (dock_.occupied()) return lock_and_resume();
         last_terminal_dir_ = {'/'};
         header_notices_.clear();
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
         if (selection_ == 1) {
+            if (resume_workspace()) return true;
             if (!system_.degraded.documents_allowed()) return true;
             file_return_ = LockScreen::menu;
             files_.open();
@@ -42,6 +44,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
 }
 
 void LockFlow::open_apps() noexcept {
+    if (resume_apps()) return;
     close_app(AppExit::returned);
     apps_.reset();
     apps_.configure(app_order_, app_favorites_);

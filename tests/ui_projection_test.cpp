@@ -64,7 +64,7 @@ bool common(const UiState &s, const LockFlow &flow, Screen screen) {
     CHECK(s.recovery_fault == flow.recovery_fault() &&
           s.recovery_can_reset == flow.recovery_can_reset() && s.safe_boot == flow.safe_boot());
     CHECK(s.accent_index == flow.accent_index() && s.appearance == &flow.appearance());
-    CHECK(s.apps == &flow.apps() && s.app_clock == flow.app_clock());
+    CHECK(s.apps == &flow.apps() && s.app_clock == flow.app_clock() && s.supervisor == &flow.app_lifecycle());
     CHECK(s.wifi == flow.wifi() && s.wifi_from_red == flow.wifi_from_red());
     CHECK(s.net_diagnostic == (screen == Screen::net_diag ? &flow.net_diagnostic() : nullptr));
     CHECK(s.net_help == (screen == Screen::net_diag && flow.net_help()));

@@ -207,6 +207,8 @@ class LockFlow {
     bool press_menu(LockKey key) noexcept;
     bool press_apps(LockKey key) noexcept;
     bool press_app_tool(LockKey key) noexcept;
+    bool observe_app_step(std::uint64_t before) noexcept;
+    void record_app_event(EventCode code) noexcept;
     bool press_monitor(LockKey key) noexcept;
     bool press_net_diag(LockKey key) noexcept;
     bool press_wifi_inspector(LockKey key) noexcept;

@@ -6,6 +6,7 @@
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
 #include "basalt/apps.hpp"
+#include "basalt/app_lifecycle.hpp"
 #include "basalt/settings_store.hpp"
 #include "basalt/header_notice.hpp"
 #include "basalt/wifi_inspector.hpp"
@@ -173,6 +174,7 @@ struct UiState {
     const WifiInspector *wifi = nullptr;
     const ResourceMonitor *monitor = nullptr;
     const Apps *apps = nullptr;
+    const AppLifecycle *supervisor = nullptr;
     SessionView sessions{};
     bool app_clock = false, app_clock_changed = false;
     ResourceMonitor::Mask monitor_changed = 0;

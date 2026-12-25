@@ -1,4 +1,5 @@
 #include "preview_power.hpp"
+#include "basalt/lock_flow.hpp"
 #include <cstdio>
 using namespace basalt;
 using namespace basalt::preview;
@@ -19,7 +20,45 @@ public:
         return true;
     }
 };
+
+static std::uint64_t clock_now = 0;
+static std::uint64_t monotonic() noexcept { return clock_now; }
+
+class SessionSettings final : public SettingsStore {
+public:
+    Record record{};
+    Read read(Record &out) noexcept override { out = record; return Read::ready; }
+    bool write(const Record &) noexcept override { return false; }
+};
+
+static bool session_survives_sleep(AutoLock lock) {
+    clock_now = 0;
+    SessionSettings settings;
+    SettingsValues values{};
+    values.auto_lock = lock;
+    settings.record = SettingsStore::encode(values);
+    LockFlow flow{[](const void *, std::u16string_view pin) noexcept { return pin == u"x"; }, nullptr};
+    flow.set_clocks(monotonic, nullptr);
+    flow.load_settings(settings);
+    if (!flow.type(u'x') || !flow.press(LockKey::enter) || !flow.press(LockKey::enter) ||
+        flow.screen() != LockScreen::terminal || !flow.type(u'z')) return false;
+    Store store;
+    PreviewPower power(store);
+    power.load(clock_now);
+    clock_now = 120000;
+    if (!power.manager().update(clock_now) || !power.manager().off()) return false;
+    // Same ordering as the live Win32 adapter: lock precedes wake and the wake key is consumed.
+    flow.poll_auto_lock();
+    if (!power.manager().activity(clock_now) || power.manager().off()) return false;
+    if (lock != AutoLock::never) {
+        if (flow.screen() != LockScreen::lock || !flow.type(u'x') || !flow.press(LockKey::enter)) return false;
+    }
+    return flow.screen() == LockScreen::terminal &&
+        flow.press(LockKey::escape) && flow.screen() == LockScreen::menu && store.writes == 0;
+}
 int main() {
+    CHECK(session_survives_sleep(AutoLock::never));
+    CHECK(session_survives_sleep(AutoLock::minute1));
     Store s;
     PreviewPower a(s);
     a.load(0);

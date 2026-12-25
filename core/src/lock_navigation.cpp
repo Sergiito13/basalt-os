@@ -173,7 +173,23 @@ bool LockFlow::press_app_tool(LockKey key) noexcept {
 }
 
 bool LockFlow::press_monitor(LockKey key) noexcept {
+    if (monitor_.hardware_step() != HardwareStep::off) {
+        switch (key) {
+        case LockKey::escape: return monitor_.cancel_hardware();
+        case LockKey::enter: return monitor_.confirm_hardware(ManualResult::passed);
+        case LockKey::help: return monitor_.confirm_hardware(ManualResult::unavailable);
+        case LockKey::commands: return monitor_.confirm_hardware(ManualResult::failed);
+        case LockKey::up: return monitor_.hardware_key(1);
+        case LockKey::down: return monitor_.hardware_key(2);
+        case LockKey::left: return monitor_.hardware_key(4);
+        case LockKey::right: return monitor_.hardware_key(8);
+        default: return false;
+        }
+    }
     switch (key) {
+    case LockKey::help:
+        return !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
+               monitor_.start_hardware();
     case LockKey::escape:
         if (utility_return_ == LockScreen::apps)
             close_app(AppExit::returned);

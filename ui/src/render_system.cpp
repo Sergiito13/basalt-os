@@ -72,10 +72,65 @@ void event_rows(const Row &row, const EventLog &log) noexcept {
 }
 } // namespace
 
+namespace {
+void hardware_screen(const Row &row, const UiState &state, const ResourceMonitor &monitor) noexcept {
+    const auto step = monitor.hardware_step();
+    const auto *back = state.physical_keyboard ? "Fn+\x60" : "ESC";
+    const auto *skip = state.physical_keyboard ? "Fn+1" : "F1";
+    const auto *failed = state.physical_keyboard ? "Fn+2" : "F2";
+    text(row, 8, 8, monitor.hardware_simulated() ? "Autocomprobacion SIM" : "Autocomprobacion local", row.highlight);
+    row.fill(4, 22, 232, 1, row.theme.border);
+    if (step == HardwareStep::overview || step == HardwareStep::results) {
+        static constexpr const char *labels[]{"LCD transf.", "Teclado init.", "microSD", "Bateria (mV)"};
+        for (int i = 0; i < 4; ++i) {
+            const int y = monitor_layout::row_top(i);
+            text(row, 8, y, labels[i], row.theme.muted);
+            text(row, 102, y, monitor.hardware_value(i), row.theme.text);
+        }
+        if (step == HardwareStep::results) {
+            text(row, 8, monitor_layout::row_top(4), "Colores LCD", row.theme.muted);
+            text(row, 102, monitor_layout::row_top(4), monitor.hardware_result(monitor.pixel_result()), row.theme.text);
+            text(row, 8, monitor_layout::row_top(5), "4 direcciones", row.theme.muted);
+            text(row, 102, monitor_layout::row_top(5), monitor.hardware_result(monitor.key_result()), row.theme.text);
+        } else {
+            text(row, 8, monitor_layout::row_top(4), "Sin escritura ni prueba de salud.", row.theme.muted);
+            text(row, 8, monitor_layout::row_top(5), "Comprueba colores y 4 teclas.", row.theme.text);
+            key_hint(row, 8, "OK", "Empezar");
+        }
+        text(row, 8, 105, "Bateria: lectura, no salud.", row.theme.muted);
+    } else if (step == HardwareStep::keys) {
+        text(row, 8, 30, "Pulsa las cuatro direcciones", row.theme.text);
+        static constexpr const char *names[]{"Arriba", "Abajo", "Izquierda", "Derecha"};
+        for (int i = 0; i < 4; ++i) {
+            const int y = 44 + i * 13;
+            const bool seen = (monitor.hardware_keys() & (1u << i)) != 0;
+            text(row, 18, y, names[i], row.theme.muted);
+            text(row, 108, y, seen ? "Recibida" : "Pendiente", seen ? rgb(98, 215, 132) : row.theme.text);
+        }
+        text(row, 8, 100, monitor.hardware_keys() == 15 ? "OK confirma" : "OK al recibir las cuatro", row.theme.text);
+    } else {
+        static constexpr Color colors[]{rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255), rgb(255, 255, 255), rgb(0, 0, 0)};
+        static constexpr const char *names[]{"Rojo", "Verde", "Azul", "Blanco", "Negro"};
+        const auto index = static_cast<unsigned>(step) - static_cast<unsigned>(HardwareStep::red);
+        text(row, 8, 27, names[index], row.theme.text);
+        row.fill(4, 39, 232, 62, row.theme.border);
+        row.fill(5, 40, 230, 60, colors[index]);
+        text(row, 8, 105, "Color uniforme? OK si correcto", row.theme.muted);
+    }
+    row.fill(4, 117, 232, 1, row.theme.border);
+    if (step >= HardwareStep::red && step <= HardwareStep::keys) {
+        key_hint(row, 8, skip, "Omitir");
+        key_hint(row, 78, failed, "Fallo");
+    }
+    key_hint(row, 155, back, "Volver");
+}
+} // namespace
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
     if (!monitor) return;
+    if (monitor->hardware_step() != HardwareStep::off) return hardware_screen(row, state, *monitor);
     const auto event_page = monitor->page() == ResourceMonitor::pages;
     static constexpr const char *degraded_titles[]{"", "Degradado: SD", "Degradado: RAM",
         "Degradado: SD RAM", "Degradado: RED", "Degradado: SD RED",
@@ -108,6 +163,7 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
     }
     row.fill(4, 117, 232, 1, row.theme.border);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");
+    if (monitor->page() == 3 && !state.safe_boot && state.recovery_fault == RecoveryFault::none) key_hint(row, 86, state.physical_keyboard ? "Fn+1" : "F1", "Test");
     key_hint(row, 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }
 

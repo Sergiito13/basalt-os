@@ -48,6 +48,7 @@ bool LockFlow::poll_auto_lock() noexcept {
 
 bool LockFlow::lock_and_resume() noexcept {
     const bool settings = in_settings();
+    monitor_.cancel_hardware();
     if (settings) {
         apply_settings(settings_at_entry_);
         reset_settings_notice_ = ResetSettingsNotice::none;

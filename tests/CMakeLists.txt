@@ -281,6 +281,11 @@ add_test(NAME core.power_inhibitors COMMAND basalt_power_manager_test inhibitors
 add_test(NAME core.power_battery COMMAND basalt_power_manager_test battery)
 add_test(NAME core.power_record COMMAND basalt_power_manager_test records)
 
+add_executable(basalt_preview_power_test preview_power_test.cpp)
+target_include_directories(basalt_preview_power_test PRIVATE ../simulator/src)
+target_link_libraries(basalt_preview_power_test PRIVATE basalt_core)
+add_test(NAME simulator.power_settings_checkpoint COMMAND basalt_preview_power_test)
+
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

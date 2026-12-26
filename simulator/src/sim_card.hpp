@@ -9,8 +9,14 @@ class SimCard final : public Card::Provider {
   public:
     static constexpr std::size_t slots = 24, file_limit = Card::editor_limit;
     explicit SimCard(std::uint64_t quota = 8 * 1024) noexcept;
-    bool mounted() const noexcept override { return present_; }
+    bool mounted() const noexcept override { return present_ && !ejected_; }
+    bool present() const noexcept { return present_; }
     void set_present(bool present) noexcept { present_ = present; }
+    Card::StorageState storage_state() const noexcept override {
+        return ejected_ ? Card::StorageState::ejected : mounted() ? Card::StorageState::mounted : Card::StorageState::unavailable;
+    }
+    Card::Error eject() noexcept override { ejected_ = true; return Card::Error::none; }
+    Card::Error reconnect() noexcept override { ejected_ = false; return mounted() ? Card::Error::none : Card::Error::missing; }
     void set_write_protected(bool locked) noexcept { locked_ = locked; }
     void set_write_fault(bool fault) noexcept { fault_ = fault; }
 
@@ -37,7 +43,7 @@ class SimCard final : public Card::Provider {
     void seed(const Card &, const Card::Path &) noexcept;
     std::array<Entry, slots> entries_{};
     std::uint64_t quota_;
-    bool present_ = true, locked_ = false, fault_ = false;
+    bool present_ = true, ejected_ = false, locked_ = false, fault_ = false;
 };
 
 } // namespace basalt::preview

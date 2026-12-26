@@ -194,7 +194,25 @@ bool LockFlow::press_app_tool(LockKey key) noexcept {
     }
 }
 
+bool LockFlow::storage_control_allowed() const noexcept {
+    return !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
+        dock_.workspace == WorkspaceSession::none && terminal_can_park();
+}
+
+bool LockFlow::press_storage(LockKey key) noexcept {
+    if (key == LockKey::escape) {
+        storage_.close();
+        return true;
+    }
+    if (key != LockKey::enter || !storage_control_allowed()) return false;
+    const bool mounted = files_.available();
+    const bool changed = storage_.activate();
+    if (mounted != files_.available()) storage_changed(files_.available());
+    return changed;
+}
+
 bool LockFlow::press_monitor(LockKey key) noexcept {
+    if (storage_.active()) return press_storage(key);
     if (monitor_.hardware_step() != HardwareStep::off) {
         switch (key) {
         case LockKey::escape: return monitor_.cancel_hardware();
@@ -209,6 +227,9 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
         }
     }
     switch (key) {
+    case LockKey::commands:
+        return monitor_.page() == 1 && !safe_boot_ && settings_fault_ == RecoveryFault::none &&
+            recovery_fault_ == RecoveryFault::none && storage_.open(system_.simulated, storage_control_allowed());
     case LockKey::help:
         return !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
                monitor_.start_hardware();

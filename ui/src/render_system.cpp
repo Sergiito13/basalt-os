@@ -126,10 +126,59 @@ void hardware_screen(const Row &row, const UiState &state, const ResourceMonitor
 }
 } // namespace
 
+namespace {
+void storage_rows(const Row &row, const StorageManager &storage) noexcept {
+    using State = StorageManager::State;
+    static constexpr const char *labels[]{"Estado", "Total", "Libre", "Usado", "Acceso", "Accion", "Aviso"};
+    const auto state = storage.state();
+    for (int i = 0; i < ResourceMonitor::rows; ++i) {
+        const int y = monitor_layout::row_top(i);
+        if (row.y < y || row.y >= y + 8) continue;
+        text(row, 8, y, labels[i], row.theme.muted);
+        const char *value = "No disponible";
+        ResourceMonitor::Value number{};
+        if (i == 0) {
+            switch (state) {
+            case State::mounted: value = "Montada"; break;
+            case State::unavailable: value = "No montada"; break;
+            case State::ejected: value = "Expulsada"; break;
+            case State::cleanup_pending: value = "Desmontaje pendiente"; break;
+            case State::unsupported: break;
+            }
+        } else if (i >= 1 && i <= 3 && storage.valid()) {
+            const auto space = storage.space();
+            const auto amount = i == 1 ? space.total : i == 2 ? space.free : space.total - space.free;
+            ResourceMonitor::format_bytes(number, amount);
+            value = number.data();
+        } else if (i == 4) {
+            value = storage.simulated() ? "RAM demo" : "Solo lectura";
+        } else if (i == 5 && storage.allowed()) {
+            value = storage.confirming() ? "OK para expulsar" : state == State::mounted ? "OK expulsar" :
+                state == State::cleanup_pending ? "OK reintentar" : "OK conectar";
+        } else if (i == 5) {
+            value = "Cierra espacio trabajo";
+        } else if (i == 6) {
+            value = state == State::cleanup_pending ? "NO extraer tarjeta" : state == State::ejected ? "Extraccion permitida" :
+                storage.result() != Card::Error::none ? "Operacion fallida" : storage.confirming() ? "ESC cancelar" : "-";
+        }
+        text(row, 102, y, value, state == State::cleanup_pending ? row.theme.danger : row.theme.text);
+    }
+}
+void storage_screen(const Row &row, const UiState &state, const StorageManager &storage) noexcept {
+    text(row, 8, 10, storage.simulated() ? "Almacenamiento SIM" : "Almacenamiento microSD", row.highlight);
+    row.fill(4, 25, 232, 1, row.theme.border);
+    storage_rows(row, storage);
+    row.fill(4, 117, 232, 1, row.theme.border);
+    key_hint(row, 8, "OK", "Accion");
+    key_hint(row, 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
+}
+} // namespace
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
     if (!monitor) return;
+    if (state.storage && state.storage->active()) return storage_screen(row, state, *state.storage);
     if (monitor->hardware_step() != HardwareStep::off) return hardware_screen(row, state, *monitor);
     const auto event_page = monitor->page() == ResourceMonitor::pages;
     static constexpr const char *degraded_titles[]{"", "Degradado: SD", "Degradado: RAM",
@@ -163,6 +212,8 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
     }
     row.fill(4, 117, 232, 1, row.theme.border);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");
+    if (monitor->page() == 1 && state.storage && state.storage->supported() && !state.safe_boot && state.recovery_fault == RecoveryFault::none)
+        key_hint(row, 86, state.physical_keyboard ? "Fn+2" : "F2", "SD");
     if (monitor->page() == 3 && !state.safe_boot && state.recovery_fault == RecoveryFault::none) key_hint(row, 86, state.physical_keyboard ? "Fn+1" : "F1", "Test");
     key_hint(row, 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }

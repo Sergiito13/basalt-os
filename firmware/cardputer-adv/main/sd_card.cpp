@@ -24,6 +24,7 @@ Error io_error() noexcept {
 } // namespace
 
 esp_err_t SdCard::mount() noexcept {
+    if (ejected_) return ESP_ERR_INVALID_STATE;
     if (mounted()) return ESP_OK;
     if (lease_.pending()) {
         unmount();
@@ -67,6 +68,27 @@ void SdCard::unmount() noexcept {
         card_ = nullptr;
         return true;
     }, [] { return spi_bus_free(host_id) == ESP_OK; });
+}
+
+Card::StorageState SdCard::storage_state() const noexcept {
+    using State = Card::StorageState;
+    if (ejected_) return lease_.pending() ? State::cleanup_pending : State::ejected;
+    return mounted() ? State::mounted : State::unavailable;
+}
+
+Error SdCard::eject() noexcept {
+    ejected_ = true;
+    ++control_revision_;
+    unmount();
+    return lease_.pending() ? Error::io : Error::none;
+}
+
+Error SdCard::reconnect() noexcept {
+    // Never claim a successful eject while a child or bus is still owned.
+    if (ejected_ && lease_.pending()) return Error::io;
+    ejected_ = false;
+    ++control_revision_;
+    return mount() == ESP_OK ? Error::none : Error::io;
 }
 
 Error SdCard::stat(const char *path, Card::Info &info) const noexcept {

@@ -5,6 +5,7 @@
 #include "basalt/file_viewer.hpp"
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
+#include "basalt/storage_manager.hpp"
 #include "basalt/apps.hpp"
 #include "basalt/app_lifecycle.hpp"
 #include "basalt/session_dock.hpp"
@@ -56,7 +57,7 @@ class LockFlow {
              NetworkDiagnostics *network = nullptr, SshClient *ssh = nullptr,
              HistoryStore *history_store = nullptr) noexcept
         : verify_(verify), credential_(credential), system_{100, simulated}, shell_(card, &system_, network, ssh, history_store),
-          files_(card), editor_(card), viewer_(card) {}
+          files_(card), editor_(card), viewer_(card), storage_(card) {}
 
     bool type(char16_t character) noexcept;
     bool press(LockKey key) noexcept;
@@ -183,6 +184,7 @@ class LockFlow {
     const NetSnapshot &net_diagnostic() const noexcept { return net_diagnostic_; }
     bool net_help() const noexcept { return net_help_; }
     const ResourceMonitor &monitor() const noexcept { return monitor_; }
+    const StorageManager &storage() const noexcept { return storage_; }
 
   private:
     bool press_settings(LockKey key) noexcept;
@@ -210,6 +212,8 @@ class LockFlow {
     bool observe_app_step(std::uint64_t before) noexcept;
     void record_app_event(EventCode code) noexcept;
     bool press_monitor(LockKey key) noexcept;
+    bool press_storage(LockKey key) noexcept;
+    bool storage_control_allowed() const noexcept;
     bool press_net_diag(LockKey key) noexcept;
     bool press_wifi_inspector(LockKey key) noexcept;
     bool press_recovery(LockKey key) noexcept;
@@ -305,6 +309,7 @@ class LockFlow {
     NetSnapshot net_diagnostic_{};
     bool net_help_ = false;
     ResourceMonitor monitor_{};
+    StorageManager storage_;
     ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;

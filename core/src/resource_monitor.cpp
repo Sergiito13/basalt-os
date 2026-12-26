@@ -14,7 +14,9 @@ void put(Value &line, std::string_view text) noexcept {
     line[n] = 0;
 }
 
-void bytes(Value &line, Number count) noexcept {
+} // namespace
+
+void ResourceMonitor::format_bytes(Value &line, Number count) noexcept {
     if (!count) return put(line, "No disponible");
     constexpr const char *unit[]{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
     std::uint64_t divisor = 1;
@@ -29,6 +31,7 @@ void bytes(Value &line, Number count) noexcept {
     }
 }
 
+namespace {
 void uptime(Value &line, Number ms) noexcept {
     if (!ms) return put(line, "No disponible");
     const auto total = *ms / 1000;
@@ -97,15 +100,15 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
             if (hardware_summary && page == 1 && row == 1) dirty |= 127;
         }
     };
-    set(0, 0, [&](auto &line) { bytes(line, s.memory_total); });
-    set(0, 1, [&](auto &line) { bytes(line, s.memory_free); });
-    set(0, 2, [&](auto &line) { bytes(line, s.heap_min_free); });
-    set(0, 3, [&](auto &line) { bytes(line, s.stack_min_free); });
+    set(0, 0, [&](auto &line) { format_bytes(line, s.memory_total); });
+    set(0, 1, [&](auto &line) { format_bytes(line, s.memory_free); });
+    set(0, 2, [&](auto &line) { format_bytes(line, s.heap_min_free); });
+    set(0, 3, [&](auto &line) { format_bytes(line, s.stack_min_free); });
     set(0, 4, [&](auto &line) { uptime(line, s.uptime_ms); });
     set(0, 5, [&](auto &line) { put(line, s.firmware.empty() ? std::string_view{"No disponible"} : s.firmware); });
     set(0, 6, [&](auto &line) { state(line, s.sd_mounted, "Montada", "No montada"); });
 
-    set(1, 0, [&](auto &line) { bytes(line, s.sd_mounted == State::yes ? s.sd_free : Number{}); });
+    set(1, 0, [&](auto &line) { format_bytes(line, s.sd_mounted == State::yes ? s.sd_free : Number{}); });
     set(1, 1, [&](auto &line) {
         if (s.battery_mv && *s.battery_mv > 0) std::snprintf(line.data(), line.size(), "%d mV", *s.battery_mv);
         else put(line, "No disponible");
@@ -131,7 +134,7 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
         ? s.largest_free_block : Number{};
     const auto minimum = source_ == Source::cardputer ? valid_heap(s.heap_min_free, s.memory_total) : Number{};
     const auto stack = source_ == Source::cardputer ? s.stack_min_free : Number{};
-    set(2, 0, [&](auto &line) { bytes(line, largest); });
+    set(2, 0, [&](auto &line) { format_bytes(line, largest); });
     // A warning on available contiguous memory is not a prediction of every allocation.
     set(2, 1, [&](auto &line) { margin(line, largest, heap_warn, heap_critical); });
     set(2, 2, [&](auto &line) { margin(line, minimum, heap_warn, heap_critical); });
@@ -212,6 +215,7 @@ const char* ResourceMonitor::hardware_value(int row) const noexcept {
         case MediaDiagnostic::ready: return "Metadatos OK";
         case MediaDiagnostic::metadata_fault: return "Fallo de lectura";
         case MediaDiagnostic::mount_unavailable: return "No montada";
+        case MediaDiagnostic::ejected: return "Expulsada";
         case MediaDiagnostic::simulated: return "Simulado";
         default: return "Pendiente";
         }
@@ -273,6 +277,7 @@ const char* ResourceMonitor::value(int row) const noexcept {
         case MediaDiagnostic::ready: return "Metadatos OK";
         case MediaDiagnostic::metadata_fault: return "Lectura fallida";
         case MediaDiagnostic::simulated: return "Simulada";
+        case MediaDiagnostic::ejected: return "Expulsada manualmente";
         }
     }
     switch (diagnostic_state(row)) {

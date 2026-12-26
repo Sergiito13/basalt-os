@@ -5,6 +5,7 @@
 #include "basalt/file_viewer.hpp"
 #include "basalt/text_editor.hpp"
 #include "basalt/resource_monitor.hpp"
+#include "basalt/storage_manager.hpp"
 #include "basalt/apps.hpp"
 #include "basalt/app_lifecycle.hpp"
 #include "basalt/settings_store.hpp"
@@ -179,6 +180,7 @@ struct UiState {
     bool net_help = false, wifi_from_red = false;
     const WifiInspector *wifi = nullptr;
     const ResourceMonitor *monitor = nullptr;
+    const StorageManager *storage = nullptr;
     const Apps *apps = nullptr;
     const AppLifecycle *supervisor = nullptr;
     SessionView sessions{};

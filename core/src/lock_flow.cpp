@@ -49,6 +49,7 @@ bool LockFlow::poll_auto_lock() noexcept {
 bool LockFlow::lock_and_resume() noexcept {
     const bool settings = in_settings();
     monitor_.cancel_hardware();
+    storage_.close();
     if (settings) {
         apply_settings(settings_at_entry_);
         reset_settings_notice_ = ResetSettingsNotice::none;
@@ -198,6 +199,7 @@ bool LockFlow::observe_wifi_health(bool failed) noexcept {
 }
 
 void LockFlow::storage_changed(bool mounted) noexcept {
+    storage_.observe({}, false);
     if (screen_ == LockScreen::powered_off) return;
     const bool locked = screen_ == LockScreen::lock;
     if (locked && !resume_after_unlock_ && !dock_.occupied()) return;
@@ -435,6 +437,7 @@ void LockFlow::power_off() noexcept {
     editor_.close();
     close_app(AppExit::powered_off);
     monitor_.close();
+    storage_.close();
     apps_.reset();
     if (wifi_) wifi_->close();
     viewer_.close();
@@ -458,7 +461,10 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
     if (system_.firmware_version) {
         if (const auto *version = system_.firmware_version()) sample.firmware = version;
     } else sample.firmware = system_identity().version;
-    return monitor_.update(now_ms, sample);
+    const auto changed = monitor_.update(now_ms, sample);
+    const bool storage_dirty = storage_.observe({sample.sd_total.value_or(0), sample.sd_free.value_or(0)},
+        sample.sd_mounted == ResourceSample::State::yes && sample.sd_total && sample.sd_free);
+    return storage_.active() ? (storage_dirty ? 127 : 0) : changed;
 }
 
 bool LockFlow::press(LockKey key) noexcept {

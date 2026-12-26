@@ -58,10 +58,11 @@ constexpr CheckState configuration_status(ConfigurationIntegrity value) noexcept
     return CheckState::unknown;
 }
 
-enum class MediaDiagnostic : std::uint8_t { deferred, mount_unavailable, metadata_pending, ready, metadata_fault, simulated };
+enum class MediaDiagnostic : std::uint8_t { deferred, mount_unavailable, metadata_pending, ready, metadata_fault, simulated, ejected };
 constexpr CheckState media_status(MediaDiagnostic value) noexcept {
     switch (value) {
     case MediaDiagnostic::deferred:
+    case MediaDiagnostic::ejected:
     case MediaDiagnostic::metadata_pending: return CheckState::deferred;
     case MediaDiagnostic::mount_unavailable: return CheckState::warning;
     case MediaDiagnostic::ready: return CheckState::ok;

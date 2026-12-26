@@ -166,7 +166,10 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             using State = ResourceSample::State;
             out.sd_mounted = c.sd.mounted() ? State::yes : State::no;
             Card::Space space{};
-            if (out.sd_mounted == State::yes && c.media.snapshot(space)) out.sd_free = space.free;
+            if (out.sd_mounted == State::yes && c.media.snapshot(space)) {
+                out.sd_free = space.free;
+                out.sd_total = space.total;
+            }
             // Entering this session requires the display and keyboard setup to have succeeded.
             out.display = out.keyboard = State::yes;
         }, &context);
@@ -175,10 +178,13 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
         dirty |= flow.poll_auto_lock();
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;
-        const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS, sd.io_fault());
+        const bool media_changed = media.update(sd, unlocked, now * portTICK_PERIOD_MS, sd.io_fault(),
+                                               sd.storage_state(), sd.control_revision());
         if (media_changed) flow.storage_changed(sd.mounted());
         dirty |= flow.observe_media_health(media.diagnostic());
-        if (flow.screen() != LockScreen::monitor) dirty |= media_changed;
+        // Storage view invalidates immediately in storage_changed(), before the
+        // next timed Monitor sample. Ensure that change reaches the LCD.
+        if (flow.screen() != LockScreen::monitor || flow.storage().active()) dirty |= media_changed;
         const auto ms = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         if (unlocked && (!last_ram_check || ms - *last_ram_check >= ResourceMonitor::interval_ms)) {
             last_ram_check = ms;
@@ -197,7 +203,12 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
             flow.settings_integrity() != ConfigurationIntegrity::unreadable) safe_boot = false;
         dirty |= flow.poll_network();
         dirty |= flow.poll_viewer();
-        if (sd.io_fault() && media.update(sd, unlocked, now * portTICK_PERIOD_MS, true)) {
+        // The second poll remains free of I/O unless lock, a fault or a manual
+        // lifecycle revision changed during the input batch.
+        const bool still_unlocked = flow.screen() != LockScreen::lock &&
+                                    flow.screen() != LockScreen::powered_off;
+        if (media.update(sd, still_unlocked, now * portTICK_PERIOD_MS, sd.io_fault(),
+                         sd.storage_state(), sd.control_revision())) {
             flow.storage_changed(sd.mounted());
             dirty = true;
         }

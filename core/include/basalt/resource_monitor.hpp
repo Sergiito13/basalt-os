@@ -12,7 +12,7 @@ namespace basalt {
 struct ResourceSample {
     enum class State { unknown, no, yes };
     std::optional<std::uint64_t> memory_total{}, memory_free{}, heap_min_free{}, largest_free_block{}, stack_min_free{},
-                                 uptime_ms{}, sd_free{};
+                                 uptime_ms{}, sd_free{}, sd_total{};
     std::optional<int> battery_mv{}, battery_percent{}, temperature_tenths{};
     State sd_mounted = State::unknown, charging = State::unknown,
           display = State::unknown, keyboard = State::unknown;
@@ -34,6 +34,7 @@ class ResourceMonitor {
     static constexpr std::uint64_t stack_warn = diagnostic_stack_warn, stack_critical = diagnostic_stack_critical;
     static constexpr std::uint32_t interval_ms = 2000;
     using Value = std::array<char, value_columns + 1>;
+    static void format_bytes(Value &, std::optional<std::uint64_t>) noexcept;
 
     void open(Source, const EventLog *log = nullptr) noexcept;
     void close() noexcept { active_ = sampled_ = false; cancel_hardware(); }

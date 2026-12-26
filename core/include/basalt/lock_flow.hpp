@@ -74,6 +74,7 @@ class LockFlow {
     bool poll_app() noexcept;
     void set_wifi_inspector(WifiInspector &inspector, WifiSurvey &survey) noexcept {
         wifi_ = &inspector; wifi_survey_ = &survey;
+        system_.hardware.wifi_registered();
     }
     bool wifi_from_red() const noexcept { return app_lifecycle_.foreground(AppId::network) && wifi_ != nullptr; }
     const WifiInspector *wifi() const noexcept { return wifi_; }
@@ -174,6 +175,7 @@ class LockFlow {
     // Configure before opening Monitor; the runtime owner outlives this flow.
     void set_event_log(EventLog *log) noexcept { journal_ = log; system_.event_log = log; }
     const DegradedMode &degraded_mode() const noexcept { return system_.degraded; }
+    const HardwareCapabilities &hardware_capabilities() const noexcept { return system_.hardware; }
     bool observe_media_health(MediaDiagnostic state) noexcept;
     bool observe_memory_margin(Bytes largest) noexcept;
     bool observe_wifi_health(bool failed) noexcept;

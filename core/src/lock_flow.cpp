@@ -49,6 +49,7 @@ bool LockFlow::poll_auto_lock() noexcept {
 bool LockFlow::lock_and_resume() noexcept {
     const bool settings = in_settings();
     monitor_.cancel_hardware();
+    monitor_.close_capabilities();
     storage_.close();
     if (settings) {
         apply_settings(settings_at_entry_);
@@ -179,13 +180,16 @@ bool LockFlow::record_degradation(DegradedChange change, EventCode enter, EventC
 }
 
 bool LockFlow::observe_media_health(MediaDiagnostic state) noexcept {
+    const auto previous = system_.hardware;
+    system_.hardware.media(state, system_.simulated);
     const auto change = system_.degraded.media(state);
     if (change == DegradedChange::entered && dock_.workspace != WorkspaceSession::none) {
         shell_.storage_lost();
         last_terminal_dir_ = {'/'};
         invalidate_parked_documents(true);
     }
-    return record_degradation(change, EventCode::degraded_sd, EventCode::recovered_sd);
+    const bool degraded = record_degradation(change, EventCode::degraded_sd, EventCode::recovered_sd);
+    return degraded || (monitor_.capabilities_open() && !(previous == system_.hardware));
 }
 
 bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
@@ -195,10 +199,12 @@ bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
 }
 
 bool LockFlow::observe_wifi_health(bool failed) noexcept {
+    system_.hardware.wifi_result(failed, system_.simulated);
     return record_degradation(system_.degraded.wifi(failed), EventCode::degraded_wifi, EventCode::recovered_wifi);
 }
 
 void LockFlow::storage_changed(bool mounted) noexcept {
+    system_.hardware.storage_mounted(mounted);
     storage_.observe({}, false);
     if (screen_ == LockScreen::powered_off) return;
     const bool locked = screen_ == LockScreen::lock;
@@ -461,7 +467,18 @@ ResourceMonitor::Mask LockFlow::poll_monitor(std::uint32_t now_ms) noexcept {
     if (system_.firmware_version) {
         if (const auto *version = system_.firmware_version()) sample.firmware = version;
     } else sample.firmware = system_identity().version;
-    const auto changed = monitor_.update(now_ms, sample);
+    const auto previous = system_.hardware;
+    if (sample.diagnostics) {
+        system_.hardware.check(HardwareCapability::display, sample.diagnostics->display, system_.simulated);
+        system_.hardware.check(HardwareCapability::keyboard, sample.diagnostics->keyboard, system_.simulated);
+        system_.hardware.media(sample.diagnostics->storage, system_.simulated);
+    }
+    if (sample.battery_mv && *sample.battery_mv > 0)
+        system_.hardware.set(HardwareCapability::battery, HardwareCapabilities::available(system_.simulated));
+    else if (system_.battery_mv)
+        system_.hardware.set(HardwareCapability::battery, CapabilityState::unavailable);
+    auto changed = monitor_.update(now_ms, sample);
+    if (monitor_.capabilities_open() && !(previous == system_.hardware)) changed |= 127;
     const bool storage_dirty = storage_.observe({sample.sd_total.value_or(0), sample.sd_free.value_or(0)},
         sample.sd_mounted == ResourceSample::State::yes && sample.sd_total && sample.sd_free);
     return storage_.active() ? (storage_dirty ? 127 : 0) : changed;

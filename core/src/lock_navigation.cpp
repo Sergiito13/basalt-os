@@ -14,7 +14,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
     case LockKey::enter:
         if (selection_ == 1) {
             if (resume_workspace()) return true;
-            if (!system_.degraded.documents_allowed()) return true;
+            if (!system_.documents_allowed()) return true;
             file_return_ = LockScreen::menu;
             files_.open();
             screen_ = LockScreen::files;
@@ -213,6 +213,7 @@ bool LockFlow::press_storage(LockKey key) noexcept {
 
 bool LockFlow::press_monitor(LockKey key) noexcept {
     if (storage_.active()) return press_storage(key);
+    if (monitor_.capabilities_open()) return key == LockKey::escape && monitor_.close_capabilities();
     if (monitor_.hardware_step() != HardwareStep::off) {
         switch (key) {
         case LockKey::escape: return monitor_.cancel_hardware();
@@ -228,6 +229,7 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
     }
     switch (key) {
     case LockKey::commands:
+        if (monitor_.page() == 3) return monitor_.open_capabilities();
         return monitor_.page() == 1 && !safe_boot_ && settings_fault_ == RecoveryFault::none &&
             recovery_fault_ == RecoveryFault::none && storage_.open(system_.simulated, storage_control_allowed());
     case LockKey::help:

@@ -1109,7 +1109,7 @@ Shell::Result Shell::submit() noexcept {
         if (history_enabled_) archive_command(command);
         input_ = {};
         length_ = cursor_ = first_visible_ = offset_ = 0;
-        if (system_ && !system_->degraded.documents_allowed()) {
+        if (system_ && !system_->documents_allowed()) {
             show(ShellOutput::error);
             print("Modo degradado: SD/RAM limitada");
             return Result::redraw;
@@ -1877,7 +1877,7 @@ void Shell::execute(std::string_view verb, std::string_view args, std::string_vi
     if (verb == "help" && args.empty()) { output_ = ShellOutput::help; return show_catalogue(0); }
     output_ = ShellOutput::text;
     if (verb == "pwd" && args.empty()) return print(cwd());
-    if ((verb == "edit" || verb == "less") && system_ && !system_->degraded.documents_allowed()) {
+    if ((verb == "edit" || verb == "less") && system_ && !system_->documents_allowed()) {
         output_ = ShellOutput::error;
         return print("Modo degradado: SD/RAM limitada");
     }

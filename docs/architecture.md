@@ -150,3 +150,5 @@ confunde desconexión intencional o ausencia de redes con un fallo. La siguiente
 lectura satisfactoria puede recuperar el estado, sin iniciar acciones de radio
 automáticamente. No constituye una garantía de ejecución ni validación física.
 Ver [ADR 0007](adr/0007-degraded-mode.md).
+
+El [gestor de capacidades](hardware-capabilities.md) proyecta evidencias del runtime y reutiliza el guardián de documentos sin iniciar E/S nueva.

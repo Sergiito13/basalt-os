@@ -102,6 +102,7 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.battery_saver_active = flow.battery_saver_active();
     state.header_notice = flow.header_notice();
     state.degraded = flow.degraded_mode();
+    state.hardware_capabilities = &flow.hardware_capabilities();
     state.selection = flow.selection();
     state.password_length = flow.password_length();
     state.invalid = flow.invalid();

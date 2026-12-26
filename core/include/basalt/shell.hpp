@@ -6,6 +6,7 @@
 #include "basalt/history_store.hpp"
 #include "basalt/event_log.hpp"
 #include "basalt/degraded_mode.hpp"
+#include "basalt/hardware_capabilities.hpp"
 #include "basalt/network_diagnostics.hpp"
 #include "basalt/ssh_client.hpp"
 #include "basalt/shell_search.hpp"
@@ -29,6 +30,10 @@ struct SystemControls {
     Appearance appearance{};
     const EventLog *event_log = nullptr;
     DegradedMode degraded{};
+    HardwareCapabilities hardware{};
+    bool documents_allowed() const noexcept {
+        return degraded.documents_allowed() && !hardware.storage_blocked();
+    }
 };
 
 enum class ShellOutput { welcome, mascot, cleared, listing, help, commands, unknown, text, error };

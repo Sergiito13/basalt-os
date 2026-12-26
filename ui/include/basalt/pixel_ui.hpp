@@ -180,6 +180,7 @@ struct UiState {
     bool net_help = false, wifi_from_red = false;
     const WifiInspector *wifi = nullptr;
     const ResourceMonitor *monitor = nullptr;
+    const HardwareCapabilities *hardware_capabilities = nullptr;
     const StorageManager *storage = nullptr;
     const Apps *apps = nullptr;
     const AppLifecycle *supervisor = nullptr;

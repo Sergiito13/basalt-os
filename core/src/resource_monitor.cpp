@@ -64,6 +64,7 @@ void ResourceMonitor::open(Source source, const EventLog *log) noexcept {
     source_ = source;
     page_ = 0;
     sampled_ = false;
+    capabilities_open_ = false;
     active_ = true;
     diagnostics_.reset();
     for (auto &page : lines_) for (auto &line : page) {
@@ -77,7 +78,7 @@ void ResourceMonitor::open(Source source, const EventLog *log) noexcept {
 }
 
 bool ResourceMonitor::select(bool next) noexcept {
-    if (!active_) return false;
+    if (!active_ || capabilities_open_) return false;
     const auto page = page_ + (next ? 1 : -1);
     if (page < 0 || page >= page_count()) return false;
     page_ = page;
@@ -151,7 +152,7 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
 }
 
 bool ResourceMonitor::start_hardware() noexcept {
-    if (!active_ || page_ != 3 || hardware_step_ != HardwareStep::off) return false;
+    if (!active_ || page_ != 3 || capabilities_open_ || hardware_step_ != HardwareStep::off) return false;
     hardware_step_ = HardwareStep::overview;
     return true;
 }

@@ -48,7 +48,7 @@ bool LockFlow::park_session() noexcept {
         dock_.workspace = WorkspaceSession::terminal;
         break;
     case LockScreen::files:
-        if (!system_.degraded.documents_allowed()) return false;
+        if (!system_.documents_allowed()) return false;
         dock_.workspace = WorkspaceSession::files;
         break;
     case LockScreen::editor:
@@ -56,7 +56,7 @@ bool LockFlow::park_session() noexcept {
         dock_.workspace = WorkspaceSession::editor;
         break;
     case LockScreen::viewer:
-        if (viewer_.busy() || viewer_.finding() || !system_.degraded.documents_allowed()) return false;
+        if (viewer_.busy() || viewer_.finding() || !system_.documents_allowed()) return false;
         dock_.workspace = WorkspaceSession::viewer;
         break;
     case LockScreen::apps:

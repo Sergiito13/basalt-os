@@ -174,12 +174,30 @@ void storage_screen(const Row &row, const UiState &state, const StorageManager &
 }
 } // namespace
 
+void capability_screen(const Row &row, const UiState &state) noexcept {
+    text(row, 8, 10, "Capacidades hardware", row.highlight);
+    row.fill(4, 25, 232, 1, row.theme.border);
+    for (int i = 0; i < HardwareCapabilities::count; ++i) {
+        const auto value = state.hardware_capabilities ? state.hardware_capabilities->state(static_cast<HardwareCapability>(i)) :
+            CapabilityState::unknown;
+        const int y = monitor_layout::row_top(i);
+        text(row, 8, y, capability_label(i), row.theme.muted);
+        const auto color = value == CapabilityState::failed ? row.theme.danger :
+            value == CapabilityState::observed ? rgb(98,215,132) :
+            value == CapabilityState::simulated ? row.highlight : row.theme.text;
+        text(row, 102, y, capability_text(value), color);
+    }
+    row.fill(4, 117, 232, 1, row.theme.border);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
+}
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
     if (!monitor) return;
     if (state.storage && state.storage->active()) return storage_screen(row, state, *state.storage);
     if (monitor->hardware_step() != HardwareStep::off) return hardware_screen(row, state, *monitor);
+    if (monitor->capabilities_open()) return capability_screen(row, state);
     const auto event_page = monitor->page() == ResourceMonitor::pages;
     static constexpr const char *degraded_titles[]{"", "Degradado: SD", "Degradado: RAM",
         "Degradado: SD RAM", "Degradado: RED", "Degradado: SD RED",
@@ -211,10 +229,17 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
         } else text(row, 102, y, value, color);
     }
     row.fill(4, 117, 232, 1, row.theme.border);
+    if (monitor->page() == 3) {
+        key_hint(row, 4, state.physical_keyboard ? "Fn+^v" : "^v", "Pag");
+        if (!state.safe_boot && state.recovery_fault == RecoveryFault::none)
+            key_hint(row, 68, state.physical_keyboard ? "Fn+1" : "F1", "Test");
+        key_hint(row, 135, state.physical_keyboard ? "Fn+2" : "F2", "Cap");
+        key_hint(row, 203, state.physical_keyboard ? "Fn+\x60" : "ESC", "");
+        return;
+    }
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");
     if (monitor->page() == 1 && state.storage && state.storage->supported() && !state.safe_boot && state.recovery_fault == RecoveryFault::none)
         key_hint(row, 86, state.physical_keyboard ? "Fn+2" : "F2", "SD");
-    if (monitor->page() == 3 && !state.safe_boot && state.recovery_fault == RecoveryFault::none) key_hint(row, 86, state.physical_keyboard ? "Fn+1" : "F1", "Test");
     key_hint(row, 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }
 

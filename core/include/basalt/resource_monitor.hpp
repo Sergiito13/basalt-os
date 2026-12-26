@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/boot_diagnostics.hpp"
+#include "basalt/hardware_capabilities.hpp"
 #include "basalt/event_log.hpp"
 #include <array>
 #include <cstdint>
@@ -37,7 +38,7 @@ class ResourceMonitor {
     static void format_bytes(Value &, std::optional<std::uint64_t>) noexcept;
 
     void open(Source, const EventLog *log = nullptr) noexcept;
-    void close() noexcept { active_ = sampled_ = false; cancel_hardware(); }
+    void close() noexcept { active_ = sampled_ = capabilities_open_ = false; cancel_hardware(); }
     bool due(std::uint32_t now) const noexcept {
         return active_ && (!sampled_ || now - last_ >= interval_ms);
     }
@@ -54,6 +55,13 @@ class ResourceMonitor {
     const std::optional<DiagnosticSummary> &diagnostics() const noexcept { return diagnostics_; }
     CheckState diagnostic_state(int row) const noexcept;
 
+    bool open_capabilities() noexcept {
+        if (!active_ || page_ != 3 || capabilities_open_ || hardware_step_ != HardwareStep::off) return false;
+        capabilities_open_ = true;
+        return true;
+    }
+    bool close_capabilities() noexcept { if (!capabilities_open_) return false; capabilities_open_ = false; return true; }
+    bool capabilities_open() const noexcept { return capabilities_open_; }
     bool start_hardware() noexcept;
     bool cancel_hardware() noexcept;
     bool confirm_hardware(ManualResult result) noexcept;
@@ -75,7 +83,7 @@ class ResourceMonitor {
     std::uint32_t last_ = 0;
     int page_ = 0;
     Source source_ = Source::unknown;
-    bool active_ = false, sampled_ = false;
+    bool active_ = false, sampled_ = false, capabilities_open_ = false;
     HardwareStep hardware_step_ = HardwareStep::off;
     ManualResult pixel_result_ = ManualResult::pending, key_result_ = ManualResult::pending;
     std::uint8_t hardware_keys_ = 0;

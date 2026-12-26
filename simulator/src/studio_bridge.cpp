@@ -2,6 +2,7 @@
 #include "sim_card.hpp"
 #include "studio_energy.hpp"
 #include "studio_storage.hpp"
+#include "studio_recovery.hpp"
 
 #include <algorithm>
 #include <array>
@@ -171,7 +172,16 @@ void poll_session(LockFlow &flow, std::uint64_t now) noexcept {
 
 int main(int argc, char **argv) {
     const bool hardware = argc == 2 && std::strcmp(argv[1], "--hardware-check") == 0;
-    const bool diagnostic_mode = hardware || (argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0);
+    using Recovery = preview::StudioRecovery;
+    auto scenario = Recovery::Scenario::none;
+    if (argc == 2) {
+        if (std::strcmp(argv[1], "--recovery-interrupted") == 0) scenario = Recovery::Scenario::interrupted;
+        if (std::strcmp(argv[1], "--recovery-corrupt") == 0) scenario = Recovery::Scenario::corrupt;
+        if (std::strcmp(argv[1], "--recovery-stable") == 0) scenario = Recovery::Scenario::stable;
+    }
+    const bool recovery_mode = scenario != Recovery::Scenario::none;
+    const bool diagnostic_mode = recovery_mode || hardware ||
+        (argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0);
     const bool energy_mode = argc == 2 && std::strcmp(argv[1], "--energy-lab") == 0;
     const bool storage_mode = argc == 2 && std::strcmp(argv[1], "--storage-lab") == 0;
     if (argc != 1 && !diagnostic_mode && !energy_mode && !storage_mode) return 2;
@@ -188,11 +198,15 @@ int main(int argc, char **argv) {
     flow.set_clocks(energy_mode ? preview::StudioEnergy::clock : monotonic, nullptr);
     flow.disable_power_control();
     // Start in the simulated menu. If locked by the user, the public demo key is studio.
-    for (auto c : std::u16string_view{u"studio"}) flow.type(c);
-    flow.press(LockKey::enter);
+    Recovery recovery(scenario);
+    if (recovery_mode) recovery.start(flow, journal, monotonic());
+    else {
+        for (auto c : std::u16string_view{u"studio"}) flow.type(c);
+        flow.press(LockKey::enter);
+    }
     BootDiagnostics diagnostics{};
     diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::simulated;
-    diagnostics.configuration = ConfigurationIntegrity::defaults;
+    diagnostics.configuration = recovery_mode ? flow.settings_integrity() : ConfigurationIntegrity::defaults;
     diagnostics.storage = MediaDiagnostic::simulated;
     Lab lab{card, journal, flow, diagnostics};
     flow.set_monitor_probe(hardware ? ResourceMonitor::Source::windows : ResourceMonitor::Source::unknown,
@@ -217,7 +231,7 @@ int main(int argc, char **argv) {
     auto *output_energy = energy_mode ? &energy : nullptr;
     if (energy_mode) energy.start();
     BootTrace boot{1, true, &diagnostics};
-    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab, hardware, output_energy, true, output_storage)) return 1;
+    if (flow.screen() != (recovery_mode ? LockScreen::lock : LockScreen::menu) || !frame(flow, &boot, output_lab, hardware, output_energy, true, output_storage)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         // Validate the same request alphabet during the trace and the live session.
         const auto key = studio_key(code);
@@ -259,6 +273,7 @@ int main(int argc, char **argv) {
             if (injection) lab.inject(code, monotonic());
             else if (!lab.keyboard && key) flow.press(*key);
             else if (!lab.keyboard && !tick) flow.type(static_cast<char16_t>(code));
+            if (recovery_mode) diagnostics.configuration = flow.settings_integrity();
             poll_session(flow, monotonic());
             if (!frame(flow, nullptr, output_lab, hardware)) return 1;
         }

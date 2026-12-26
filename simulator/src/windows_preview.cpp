@@ -60,8 +60,10 @@ class Preview {
                 using State = ResourceSample::State;
                 out.sd_mounted = card.mounted() ? State::yes : State::no;
                 Card::Space space{};
-                if (out.sd_mounted == State::yes && card.space(space) == Card::Error::none)
+                if (out.sd_mounted == State::yes && card.space(space) == Card::Error::none) {
                     out.sd_free = space.free;
+                    out.sd_total = space.total;
+                }
             }, &card_);
         switch (load_credential(path_, credential_)) {
         case CredentialStatus::missing:
@@ -485,9 +487,10 @@ class Preview {
             invalidate(window, 0, 0, screen_width, screen_height);
         } else if (state.screen == Screen::viewer) {
             invalidate(window, 4, 17, 236, screen_height);
-        } else if (state.screen == Screen::files || state.screen == Screen::editor ||
-                   state.screen == Screen::monitor) {
+        } else if (state.screen == Screen::files || state.screen == Screen::editor) {
             invalidate(window, 4, 15, 236, 119);
+        } else if (state.screen == Screen::monitor) {
+            InvalidateRect(window, nullptr, FALSE);
         } else if (state.screen == Screen::terminal) {
             const auto view = terminal_view(*state.terminal);
             if (painted_terminal_view_ != view) {
@@ -600,7 +603,7 @@ class Preview {
         // Preview-only hotplug: in-memory demo media, no host files or real SD.
         if (key == VK_F8 && modifiers() == 1 && flow_.screen() != LockScreen::lock &&
             flow_.screen() != LockScreen::powered_off) {
-            card_.set_present(!card_.mounted());
+            card_.set_present(!card_.present());
             flow_.storage_changed(card_.mounted());
             InvalidateRect(window, nullptr, FALSE);
             return;

@@ -24,6 +24,7 @@ class Card {
     using Path = std::array<char, path_limit + 1>;
     struct Info { bool directory = false; std::uint64_t bytes = 0; };
     struct Space { std::uint64_t total = 0, free = 0; };
+    enum class StorageState : std::uint8_t { unsupported, mounted, unavailable, ejected, cleanup_pending };
     using Visit = bool (*)(void *, std::string_view, Info) noexcept;
     // A provider receives normalized absolute paths rooted at /sd. It outlives Card and Shell.
     // Indexing, opening for write and formatting are not part of this interface.
@@ -35,6 +36,10 @@ class Card {
         virtual Error read(const char *, std::uint64_t, char *, std::size_t,
                            std::size_t &) const noexcept = 0;
         virtual Error space(Space &) const noexcept = 0;
+        // Optional explicit lifecycle control; absence of a provider never implies safe removal.
+        virtual StorageState storage_state() const noexcept { return StorageState::unsupported; }
+        virtual Error eject() noexcept { return Error::read_only; }
+        virtual Error reconnect() noexcept { return Error::read_only; }
         virtual Error mutate(Write, const char *, const char *) noexcept { return Error::read_only; }
         virtual Error append_note(std::string_view) noexcept { return Error::read_only; }
         // Default deny. Only the in-memory simulator opts in to transactional editor writes.
@@ -52,6 +57,9 @@ class Card {
     // On failure the count is zero and callers must discard the destination contents.
     Error read_block(const Path &, std::uint64_t, char *, std::size_t, std::size_t &) const noexcept;
     Error space(Space &) const noexcept;
+    StorageState storage_state() const noexcept { return provider_ ? provider_->storage_state() : StorageState::unsupported; }
+    Error eject() const noexcept { return provider_ ? provider_->eject() : Error::read_only; }
+    Error reconnect() const noexcept { return provider_ ? provider_->reconnect() : Error::read_only; }
     Error append_note(std::string_view text) const noexcept;
     bool mounted() const noexcept { return available(); }
     bool writable_editor() const noexcept { return provider_ && provider_->writable_editor(); }

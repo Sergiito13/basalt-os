@@ -114,6 +114,7 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.app_clock = flow.app_clock();
 
     state.screen = detail::session_screen(flow.screen());
+    if (state.screen == Screen::monitor) state.storage = &flow.storage();
     if (state.screen == Screen::system_info)
         state.firmware_version = flow.firmware_version();
     if (state.screen == Screen::net_diag) {

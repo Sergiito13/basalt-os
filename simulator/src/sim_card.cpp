@@ -79,7 +79,7 @@ std::uint64_t SimCard::used() const noexcept {
 }
 
 Error SimCard::stat(const char *path, Card::Info &info) const noexcept {
-    if (!present_) return Error::missing;
+    if (!mounted()) return Error::missing;
     if (equal(path, "/sd")) { info = {true, 0}; return Error::none; }
     const auto i = find(path);
     if (i == slots) return Error::absent;
@@ -105,7 +105,7 @@ Error SimCard::list(const char *path, Card::Visit visit, void *ctx) const noexce
 Error SimCard::read(const char *path, std::uint64_t offset, char *out, std::size_t capacity,
                     std::size_t &size) const noexcept {
     size = 0;
-    if (!present_) return Error::missing;
+    if (!mounted()) return Error::missing;
     const auto i = find(path);
     if (i == slots) return Error::absent;
     const auto &entry = entries_[i];
@@ -118,13 +118,13 @@ Error SimCard::read(const char *path, std::uint64_t offset, char *out, std::size
 }
 
 Error SimCard::space(Card::Space &out) const noexcept {
-    if (!present_) return Error::missing;
+    if (!mounted()) return Error::missing;
     out = {quota_, quota_ - std::min(quota_, used())};
     return Error::none;
 }
 
 Error SimCard::mutate(Write operation, const char *from, const char *to) noexcept {
-    if (!present_) return Error::missing;
+    if (!mounted()) return Error::missing;
     if (locked_) return Error::read_only;
     if (fault_) return Error::write_io;
     const bool uses_source = operation == Write::copy || operation == Write::move ||
@@ -177,7 +177,7 @@ Error SimCard::mutate(Write operation, const char *from, const char *to) noexcep
 }
 
 Error SimCard::replace_text(const char *path, std::string_view text) noexcept {
-    if (!present_) return Error::missing;
+    if (!mounted()) return Error::missing;
     if (locked_) return Error::read_only;
     if (fault_) return Error::write_io;
     if (!legal_path(path)) return Error::invalid;
@@ -196,7 +196,7 @@ Error SimCard::replace_text(const char *path, std::string_view text) noexcept {
 }
 
 Error SimCard::append_note(std::string_view text) noexcept {
-    if (!present_) return Error::missing;
+    if (!mounted()) return Error::missing;
     if (locked_) return Error::read_only;
     if (fault_) return Error::write_io;
     constexpr std::string_view target = "/sd/notes.txt";

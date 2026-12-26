@@ -48,8 +48,9 @@ struct Lab {
     void media(bool present, std::uint64_t now) noexcept {
         const auto before = diagnostics.storage;
         card.set_present(present);
-        flow.storage_changed(present);
-        diagnostics.storage = present ? MediaDiagnostic::ready : MediaDiagnostic::mount_unavailable;
+        flow.storage_changed(card.mounted());
+        diagnostics.storage = card.storage_state() == Card::StorageState::ejected ? MediaDiagnostic::ejected :
+            present ? MediaDiagnostic::ready : MediaDiagnostic::mount_unavailable;
         journal.observe_media(before, diagnostics.storage, now);
         flow.observe_media_health(diagnostics.storage);
     }
@@ -183,11 +184,21 @@ int main(int argc, char **argv) {
     diagnostics.display = diagnostics.keyboard = diagnostics.nvs = CheckState::simulated;
     diagnostics.configuration = ConfigurationIntegrity::defaults;
     diagnostics.storage = MediaDiagnostic::simulated;
+    Lab lab{card, journal, flow, diagnostics};
     flow.set_monitor_probe(hardware ? ResourceMonitor::Source::windows : ResourceMonitor::Source::unknown,
         [](void *context, ResourceSample &out) noexcept {
-            out.diagnostics = static_cast<const BootDiagnostics *>(context)->summary();
-        }, &diagnostics);
-    Lab lab{card, journal, flow, diagnostics};
+            const auto &l = *static_cast<const Lab *>(context);
+            out.diagnostics = l.diagnostics.summary();
+            // The existing bridge never exposes host storage; report the RAM demo only.
+            if (l.flow.storage().active()) {
+                out.sd_mounted = l.card.mounted() ? ResourceSample::State::yes : ResourceSample::State::no;
+                Card::Space info{};
+                if (l.card.space(info) == Card::Error::none) {
+                    out.sd_free = info.free;
+                    out.sd_total = info.total;
+                }
+            }
+        }, &lab);
     const auto *output_lab = diagnostic_mode || energy_mode ? &lab : nullptr;
     preview::StudioEnergy energy;
     auto *output_energy = energy_mode ? &energy : nullptr;

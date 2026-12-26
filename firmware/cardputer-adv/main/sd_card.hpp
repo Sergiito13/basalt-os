@@ -25,6 +25,10 @@ class SdCard final : public Card::Provider {
     Card::Error read(const char *, std::uint64_t, char *, std::size_t,
                      std::size_t &) const noexcept override;
     Card::Error space(Card::Space &) const noexcept override;
+    Card::StorageState storage_state() const noexcept override;
+    Card::Error eject() noexcept override;
+    Card::Error reconnect() noexcept override;
+    std::uint32_t control_revision() const noexcept { return control_revision_; }
 
   private:
     Card::Error track(Card::Error result) const noexcept {
@@ -32,6 +36,8 @@ class SdCard final : public Card::Provider {
         return result;
     }
     PeripheralLease lease_;
+    std::uint32_t control_revision_ = 0;
+    bool ejected_ = false;
     mutable bool io_fault_ = false;
     sdmmc_card_t *card_ = nullptr;
 };

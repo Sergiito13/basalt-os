@@ -9,14 +9,29 @@ class SimCard final : public Card::Provider {
   public:
     static constexpr std::size_t slots = 24, file_limit = Card::editor_limit;
     explicit SimCard(std::uint64_t quota = 8 * 1024) noexcept;
-    bool mounted() const noexcept override { return present_ && !ejected_; }
+    bool mounted() const noexcept override { return present_ && !ejected_ && !cleanup_pending_; }
     bool present() const noexcept { return present_; }
     void set_present(bool present) noexcept { present_ = present; }
     Card::StorageState storage_state() const noexcept override {
-        return ejected_ ? Card::StorageState::ejected : mounted() ? Card::StorageState::mounted : Card::StorageState::unavailable;
+        return cleanup_pending_ ? Card::StorageState::cleanup_pending :
+            ejected_ ? Card::StorageState::ejected : mounted() ? Card::StorageState::mounted : Card::StorageState::unavailable;
     }
-    Card::Error eject() noexcept override { ejected_ = true; return Card::Error::none; }
-    Card::Error reconnect() noexcept override { ejected_ = false; return mounted() ? Card::Error::none : Card::Error::missing; }
+    Card::Error eject() noexcept override {
+        if (cleanup_fault_) { cleanup_pending_ = true; return Card::Error::io; }
+        cleanup_pending_ = false; ejected_ = true; return Card::Error::none;
+    }
+    Card::Error reconnect() noexcept override {
+        if (cleanup_pending_) return Card::Error::io;
+        ejected_ = false; return mounted() ? Card::Error::none : Card::Error::missing;
+    }
+    // Opt-in lab settings; normal simulation defaults and actual files are unchanged.
+    void set_capacity(std::uint64_t quota) noexcept { quota_ = quota; }
+    void set_read_fault(bool fault) noexcept { read_fault_ = fault; }
+    void set_metadata_fault(bool fault) noexcept { metadata_fault_ = fault; }
+    void set_cleanup_fault(bool fault) noexcept { cleanup_fault_ = fault; }
+    bool read_fault() const noexcept { return read_fault_; }
+    bool metadata_fault() const noexcept { return metadata_fault_; }
+    bool cleanup_fault() const noexcept { return cleanup_fault_; }
     void set_write_protected(bool locked) noexcept { locked_ = locked; }
     void set_write_fault(bool fault) noexcept { fault_ = fault; }
 
@@ -44,6 +59,7 @@ class SimCard final : public Card::Provider {
     std::array<Entry, slots> entries_{};
     std::uint64_t quota_;
     bool present_ = true, ejected_ = false, locked_ = false, fault_ = false;
+    bool read_fault_ = false, metadata_fault_ = false, cleanup_fault_ = false, cleanup_pending_ = false;
 };
 
 } // namespace basalt::preview

@@ -253,6 +253,38 @@ int main() {
     CHECK(!wrapped.update(media, true, t0, false, State::mounted, 3) && media.reads == reads + 1);
     CHECK(!wrapped.update(media, true, t0 + 4999, false, State::mounted, 3) && media.reads == reads + 1);
     CHECK(!wrapped.update(media, true, t0 + 5000, false, State::mounted, 3) && media.reads == reads + 2);
+    // BSF5's RAM provider: capacities do not allocate physical memory.
+    SimCard lab_card(8ull * 1024 * 1024 * 1024);
+    Card::Space lab_space{};
+    CHECK(lab_card.space(lab_space) == Card::Error::none && lab_space.total == 8ull * 1024 * 1024 * 1024);
+    const auto demo_used = lab_space.total - lab_space.free;
+    lab_card.set_capacity(64ull * 1024 * 1024 * 1024);
+    CHECK(lab_card.space(lab_space) == Card::Error::none && lab_space.total - lab_space.free == demo_used);
+    std::array<char, 80> lab_text{};
+    std::size_t lab_count = 0;
+    CHECK(lab_card.read("/sd/readme.txt", 0, lab_text.data(), lab_text.size(), lab_count) == Card::Error::none && lab_count);
+    lab_card.set_read_fault(true);
+    CHECK(lab_card.read("/sd/readme.txt", 0, lab_text.data(), lab_text.size(), lab_count) == Card::Error::io && !lab_count);
+    lab_card.set_read_fault(false);
+    CHECK(lab_card.read("/sd/readme.txt", 0, lab_text.data(), lab_text.size(), lab_count) == Card::Error::none && lab_count);
+    lab_card.set_metadata_fault(true);
+    CHECK(lab_card.space(lab_space) == Card::Error::io && !lab_space.total && !lab_space.free);
+    CHECK(lab_card.replace_text("/sd/readme.txt", "Not written") == Card::Error::write_io);
+    CHECK(lab_card.mutate(Card::Write::copy, "/sd/readme.txt", "/sd/copy.txt") == Card::Error::write_io);
+    CHECK(lab_card.append_note("Not appended") == Card::Error::write_io);
+    CHECK(lab_card.read("/sd/readme.txt", 0, lab_text.data(), lab_text.size(), lab_count) == Card::Error::none &&
+          std::string_view(lab_text.data(), lab_count).substr(0, 9) == "Basalt OS");
+    lab_card.set_metadata_fault(false);
+    lab_card.set_cleanup_fault(true);
+    CHECK(lab_card.eject() == Card::Error::io && lab_card.storage_state() == State::cleanup_pending && !lab_card.mounted());
+    CHECK(lab_card.reconnect() == Card::Error::io && !lab_card.mounted());
+    lab_card.set_present(false);
+    lab_card.set_present(true);
+    CHECK(lab_card.storage_state() == State::cleanup_pending && !lab_card.mounted());
+    lab_card.set_cleanup_fault(false);
+    CHECK(lab_card.eject() == Card::Error::none && lab_card.storage_state() == State::ejected);
+    CHECK(lab_card.reconnect() == Card::Error::none && lab_card.mounted());
+
     std::printf("StorageManager=%zu LockFlow=%zu UiState=%zu, real navigation and simulator lifecycle validated\n", sizeof(StorageManager), sizeof(LockFlow), sizeof(UiState));
     return 0;
 }

@@ -51,6 +51,9 @@ if(TARGET basalt_studio_bridge)
     add_test(NAME simulator.studio_bridge COMMAND ${CMAKE_COMMAND}
         -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_bridge_test.cmake)
+    add_test(NAME simulator.studio_energy_lab COMMAND ${CMAKE_COMMAND}
+        -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_energy_lab_test.cmake)
 endif()
 
 add_executable(basalt_shell_search_test shell_search_test.cpp)

@@ -1,10 +1,10 @@
 #include "preview_state.hpp"
 #include "sim_card.hpp"
+#include "studio_energy.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <chrono>
 #include <cstdio>
 #include <optional>
 #ifdef _WIN32
@@ -80,37 +80,41 @@ struct Lab {
 };
 
 std::uint64_t monotonic() noexcept {
-    using namespace std::chrono;
-    return static_cast<std::uint64_t>(duration_cast<milliseconds>(
-        steady_clock::now().time_since_epoch()).count());
+    return preview::StudioEnergy::host_clock();
 }
 
 // Public, synthetic demo identity only. No credentials or host stores are loaded.
 bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"studio"; }
 
-bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool hardware) noexcept {
-    static std::array<unsigned char, frame_bytes + diagnostic_bytes + hardware_bytes> data{};
-    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = hardware ? '3' : lab ? '2' : '1';
+bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool hardware,
+           preview::StudioEnergy *energy = nullptr, bool draw = true) noexcept {
+    static std::array<unsigned char, frame_bytes + diagnostic_bytes +
+        std::max(hardware_bytes, preview::StudioEnergy::trailer_bytes)> data{};
+    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = energy ? '4' : hardware ? '3' : lab ? '2' : '1';
     data[4] = screen_width & 255; data[5] = screen_width >> 8;
     data[6] = screen_height & 255; data[7] = screen_height >> 8;
-    std::array<std::uint16_t, screen_width> row{};
-    auto state = preview::ui_state(flow);
-    state.physical_keyboard = true;
-    state.boot = boot;
-    state.cursor = (monotonic() / 500) % 2 == 0;
-    for (int y = 0; y < screen_height; ++y) {
-        render_row(state, y, row.data());
-        for (int x = 0; x < screen_width; ++x) {
-            const auto offset = header + (y * screen_width + x) * 2;
-            data[offset] = static_cast<unsigned char>(row[x] & 255);
-            data[offset + 1] = static_cast<unsigned char>(row[x] >> 8);
+    if (draw) {
+        std::array<std::uint16_t, screen_width> row{};
+        auto state = preview::ui_state(flow);
+        state.physical_keyboard = true;
+        state.boot = boot;
+        if (energy && !boot) energy->decorate(state);
+        state.cursor = (monotonic() / 500) % 2 == 0;
+        for (int y = 0; y < screen_height; ++y) {
+            render_row(state, y, row.data());
+            for (int x = 0; x < screen_width; ++x) {
+                const auto offset = header + (y * screen_width + x) * 2;
+                data[offset] = static_cast<unsigned char>(row[x] & 255);
+                data[offset + 1] = static_cast<unsigned char>(row[x] >> 8);
+            }
         }
+        if (energy && !boot) energy->presented();
     }
     if (lab) {
         if (lab->display) {
             std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
         }
-        lab->encode(data.data() + frame_bytes, boot, hardware);
+        lab->encode(data.data() + frame_bytes, boot, hardware || energy != nullptr);
     }
     if (hardware) {
         const auto &monitor = flow.monitor();
@@ -121,7 +125,9 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
         out[3] = monitor.hardware_keys();
         out[4] = flow.screen() == LockScreen::monitor && monitor.page() == 3 ? 1 : 0;
     }
-    const auto length = frame_bytes + (lab ? diagnostic_bytes : 0) + (hardware ? hardware_bytes : 0);
+    if (energy) energy->encode(data.data() + frame_bytes + diagnostic_bytes, flow);
+    const auto length = frame_bytes + (lab ? diagnostic_bytes : 0) +
+        (hardware ? hardware_bytes : 0) + (energy ? preview::StudioEnergy::trailer_bytes : 0);
     return std::fwrite(data.data(), 1, length, stdout) == length &&
            std::fflush(stdout) == 0;
 }
@@ -143,21 +149,22 @@ std::optional<LockKey> studio_key(int code) noexcept {
     }
 }
 
-void poll_session(LockFlow &flow) noexcept {
+void poll_session(LockFlow &flow, std::uint64_t now) noexcept {
     flow.poll_auto_lock();
     // There are no network or remote-session providers. This polls local shell utilities.
     flow.poll_network();
     flow.poll_viewer();
     flow.poll_app();
     flow.expire_header_notice();
-    flow.poll_monitor(static_cast<std::uint32_t>(monotonic()));
+    flow.poll_monitor(static_cast<std::uint32_t>(now));
 }
 } // namespace
 
 int main(int argc, char **argv) {
     const bool hardware = argc == 2 && std::strcmp(argv[1], "--hardware-check") == 0;
     const bool diagnostic_mode = hardware || (argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0);
-    if (argc != 1 && !diagnostic_mode) return 2;
+    const bool energy_mode = argc == 2 && std::strcmp(argv[1], "--energy-lab") == 0;
+    if (argc != 1 && !diagnostic_mode && !energy_mode) return 2;
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 ||
         _setmode(_fileno(stdout), _O_BINARY) < 0) return 1;
@@ -168,7 +175,7 @@ int main(int argc, char **argv) {
     journal.record(EventCode::simulated_boot, monotonic());
     LockFlow flow(demo_key, nullptr, Card{card}, true);
     flow.set_event_log(&journal);
-    flow.set_clocks(monotonic, nullptr);
+    flow.set_clocks(energy_mode ? preview::StudioEnergy::clock : monotonic, nullptr);
     flow.disable_power_control();
     // Start in the simulated menu. If locked by the user, the public demo key is studio.
     for (auto c : std::u16string_view{u"studio"}) flow.type(c);
@@ -192,24 +199,44 @@ int main(int argc, char **argv) {
                 }
             }
         }, &lab);
-    const auto *output_lab = diagnostic_mode ? &lab : nullptr;
+    const auto *output_lab = diagnostic_mode || energy_mode ? &lab : nullptr;
+    preview::StudioEnergy energy;
+    auto *output_energy = energy_mode ? &energy : nullptr;
+    if (energy_mode) energy.start();
     BootTrace boot{1, true, &diagnostics};
-    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab, hardware)) return 1;
+    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab, hardware, output_energy)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         // Validate the same request alphabet during the trace and the live session.
         const auto key = studio_key(code);
         const bool tick = code == 1;
         const bool injection = diagnostic_mode && code >= 135 && code <= 140;
-        if (!key && !tick && !injection && (code < 32 || code > 126)) return 2;
+        const bool energy_command = energy_mode && preview::StudioEnergy::is_command(code);
+        if (!key && !tick && !injection && !energy_command && (code < 32 || code > 126)) return 2;
         if (boot.visible <= BootTrace::lines) {
             // Only ticks advance boot. Discard other input before polling the session.
             if (tick) ++boot.visible;
-            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr, output_lab, hardware)) return 1;
+            if (energy_mode && boot.visible > BootTrace::lines) energy.start();
+            if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr,
+                       output_lab, hardware, output_energy)) return 1;
+        } else if (energy_mode) {
+            // Wake/lock ordering is shared with the native preview policy. A
+            // sleeping tick only returns the unchanged framebuffer and metrics.
+            const auto received = monotonic();
+            const bool transitioned = energy.tick();
+            if (energy_command) energy.command(code, flow);
+            else if (!tick && !energy.consume_key(flow)) {
+                if (key) flow.press(*key);
+                else flow.type(static_cast<char16_t>(code));
+                energy.dispatched(received);
+            }
+            if (energy.active()) poll_session(flow, preview::StudioEnergy::clock());
+            if (!frame(flow, nullptr, output_lab, hardware, output_energy,
+                       transitioned || !tick || energy.active())) return 1;
         } else {
             if (injection) lab.inject(code, monotonic());
             else if (!lab.keyboard && key) flow.press(*key);
             else if (!lab.keyboard && !tick) flow.type(static_cast<char16_t>(code));
-            poll_session(flow);
+            poll_session(flow, monotonic());
             if (!frame(flow, nullptr, output_lab, hardware)) return 1;
         }
     }

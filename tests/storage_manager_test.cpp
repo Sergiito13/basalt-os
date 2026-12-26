@@ -35,12 +35,17 @@ struct Settings final : SettingsStore {
 };
 
 struct MediaFixture {
-    bool ready = true;
+    bool ready = true, available = true, faulty = false;
+    Card::Space measurement{8192, 0};
     unsigned reads = 0, mounts = 0, unmounts = 0;
     bool mounted() const noexcept { return ready; }
-    void mount() noexcept { ++mounts; ready = true; }
+    void mount() noexcept { ++mounts; ready = available; }
     void unmount() noexcept { ++unmounts; ready = false; }
-    Card::Error space(Card::Space &out) noexcept { ++reads; out = {8192, 0}; return Card::Error::none; }
+    Card::Error space(Card::Space &out) noexcept {
+        ++reads;
+        out = measurement;
+        return faulty ? Card::Error::io : Card::Error::none;
+    }
 };
 
 struct FailingProvider final : Card::Provider {
@@ -199,6 +204,55 @@ int main() {
     media.ready = true; // explicit reconnect
     CHECK(!poll.update(media, true, 10001, false, State::mounted, 3) && poll.snapshot(cached) && media.reads == 2);
     CHECK(!poll.update(media, true, 10002, false, State::mounted, 3) && media.reads == 2);
+
+    // Just after an explicit reconnection, locking must unmount rather than
+    // preserve a stale FAT sample. Unlock mounts read-only and waits for metadata.
+    CHECK(poll.update(media, false, 10003, false, State::mounted, 3) && media.unmounts == 1);
+    CHECK(!poll.snapshot(cached) && poll.diagnostic() == MediaDiagnostic::deferred);
+    CHECK(poll.update(media, true, 10004, false, State::unavailable, 3) && media.mounts == 1);
+    CHECK(!poll.snapshot(cached) && poll.diagnostic() == MediaDiagnostic::metadata_pending);
+    CHECK(!poll.update(media, true, 15003, false, State::mounted, 3) && media.reads == 2);
+    CHECK(!poll.update(media, true, 15004, false, State::mounted, 3) &&
+          media.reads == 3 && poll.snapshot(cached) && cached.total == 8192);
+
+    // The production runtime also reports faults between regular polls.
+    // An I/O fault immediately invalidates the cached zero-free measurement,
+    // releases the lease, and does not spin trying to remount the missing card.
+    media.available = false;
+    CHECK(poll.update(media, true, 15005, true, State::mounted, 3) && media.unmounts == 2);
+    CHECK(!poll.snapshot(cached) && poll.diagnostic() == MediaDiagnostic::metadata_fault && media.reads == 3);
+    CHECK(!poll.update(media, true, 15005, true, State::unavailable, 3) && media.mounts == 1);
+    CHECK(!poll.update(media, true, 20004, false, State::unavailable, 3) && media.mounts == 1);
+    CHECK(!poll.update(media, true, 20005, false, State::unavailable, 3) && media.mounts == 2);
+    CHECK(!poll.snapshot(cached) && poll.diagnostic() == MediaDiagnostic::mount_unavailable);
+    media.available = true;
+    CHECK(poll.update(media, true, 25005, false, State::unavailable, 3) && media.mounts == 3);
+    CHECK(poll.diagnostic() == MediaDiagnostic::metadata_pending && !poll.snapshot(cached));
+
+    // Broken FAT metadata or an I/O failure during metadata read must trigger
+    // the same real disconnect path, not display the old measurement as valid.
+    media.measurement = {8192, 8193};
+    CHECK(poll.update(media, true, 30005, false, State::mounted, 3) && media.unmounts == 3);
+    CHECK(!poll.snapshot(cached) && poll.diagnostic() == MediaDiagnostic::metadata_fault);
+    CHECK(poll.update(media, true, 35005, false, State::unavailable, 3));
+    media.measurement = {0, 0};
+    CHECK(poll.update(media, true, 40005, false, State::mounted, 3) && !poll.snapshot(cached));
+    CHECK(poll.update(media, true, 45005, false, State::unavailable, 3));
+    media.measurement = {32768, 4096};
+    media.faulty = true;
+    CHECK(poll.update(media, true, 50005, false, State::mounted, 3) && !poll.snapshot(cached));
+    media.faulty = false;
+    CHECK(poll.update(media, true, 55005, false, State::unavailable, 3));
+    CHECK(!poll.update(media, true, 60005, false, State::mounted, 3) &&
+          poll.diagnostic() == MediaDiagnostic::ready && poll.snapshot(cached) && cached.total == 32768 && cached.free == 4096);
+
+    // Tick wrap should not change the five-second polling cadence.
+    MediaPoll wrapped;
+    constexpr std::uint32_t t0 = 0xffffff00u;
+    const auto reads = media.reads;
+    CHECK(!wrapped.update(media, true, t0, false, State::mounted, 3) && media.reads == reads + 1);
+    CHECK(!wrapped.update(media, true, t0 + 4999, false, State::mounted, 3) && media.reads == reads + 1);
+    CHECK(!wrapped.update(media, true, t0 + 5000, false, State::mounted, 3) && media.reads == reads + 2);
     std::printf("StorageManager=%zu LockFlow=%zu UiState=%zu, real navigation and simulator lifecycle validated\n", sizeof(StorageManager), sizeof(LockFlow), sizeof(UiState));
     return 0;
 }

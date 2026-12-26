@@ -1,6 +1,7 @@
 #include "preview_state.hpp"
 #include "sim_card.hpp"
 #include "studio_energy.hpp"
+#include "studio_storage.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,11 +47,16 @@ struct Lab {
     }
 
     void media(bool present, std::uint64_t now) noexcept {
-        const auto before = diagnostics.storage;
         card.set_present(present);
         flow.storage_changed(card.mounted());
+        observe_storage(now);
+    }
+
+    void observe_storage(std::uint64_t now) noexcept {
+        const auto before = diagnostics.storage;
         diagnostics.storage = card.storage_state() == Card::StorageState::ejected ? MediaDiagnostic::ejected :
-            present ? MediaDiagnostic::ready : MediaDiagnostic::mount_unavailable;
+            !card.mounted() ? MediaDiagnostic::mount_unavailable :
+            card.metadata_fault() ? MediaDiagnostic::metadata_fault : MediaDiagnostic::ready;
         journal.observe_media(before, diagnostics.storage, now);
         flow.observe_media_health(diagnostics.storage);
     }
@@ -87,10 +93,11 @@ std::uint64_t monotonic() noexcept {
 bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"studio"; }
 
 bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool hardware,
-           preview::StudioEnergy *energy = nullptr, bool draw = true) noexcept {
+           preview::StudioEnergy *energy = nullptr, bool draw = true,
+           const preview::StudioStorage *storage = nullptr) noexcept {
     static std::array<unsigned char, frame_bytes + diagnostic_bytes +
-        std::max(hardware_bytes, preview::StudioEnergy::trailer_bytes)> data{};
-    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = energy ? '4' : hardware ? '3' : lab ? '2' : '1';
+        std::max({hardware_bytes, preview::StudioEnergy::trailer_bytes, preview::StudioStorage::trailer_bytes})> data{};
+    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = storage ? '5' : energy ? '4' : hardware ? '3' : lab ? '2' : '1';
     data[4] = screen_width & 255; data[5] = screen_width >> 8;
     data[6] = screen_height & 255; data[7] = screen_height >> 8;
     if (draw) {
@@ -114,7 +121,7 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
         if (lab->display) {
             std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
         }
-        lab->encode(data.data() + frame_bytes, boot, hardware || energy != nullptr);
+        lab->encode(data.data() + frame_bytes, boot, hardware || energy != nullptr || storage != nullptr);
     }
     if (hardware) {
         const auto &monitor = flow.monitor();
@@ -126,8 +133,10 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
         out[4] = flow.screen() == LockScreen::monitor && monitor.page() == 3 ? 1 : 0;
     }
     if (energy) energy->encode(data.data() + frame_bytes + diagnostic_bytes, flow);
+    if (storage && lab) storage->encode(data.data() + frame_bytes + diagnostic_bytes, lab->card, flow);
     const auto length = frame_bytes + (lab ? diagnostic_bytes : 0) +
-        (hardware ? hardware_bytes : 0) + (energy ? preview::StudioEnergy::trailer_bytes : 0);
+        (hardware ? hardware_bytes : 0) + (energy ? preview::StudioEnergy::trailer_bytes : 0) +
+        (storage ? preview::StudioStorage::trailer_bytes : 0);
     return std::fwrite(data.data(), 1, length, stdout) == length &&
            std::fflush(stdout) == 0;
 }
@@ -164,13 +173,14 @@ int main(int argc, char **argv) {
     const bool hardware = argc == 2 && std::strcmp(argv[1], "--hardware-check") == 0;
     const bool diagnostic_mode = hardware || (argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0);
     const bool energy_mode = argc == 2 && std::strcmp(argv[1], "--energy-lab") == 0;
-    if (argc != 1 && !diagnostic_mode && !energy_mode) return 2;
+    const bool storage_mode = argc == 2 && std::strcmp(argv[1], "--storage-lab") == 0;
+    if (argc != 1 && !diagnostic_mode && !energy_mode && !storage_mode) return 2;
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 ||
         _setmode(_fileno(stdout), _O_BINARY) < 0) return 1;
 #endif
     // Isolated RAM-only demo. Never load a native preview's saved data or capabilities.
-    preview::SimCard card;
+    preview::SimCard card(storage_mode ? 8ull * 1024 * 1024 * 1024 : 8 * 1024);
     EventLog journal(monotonic());
     journal.record(EventCode::simulated_boot, monotonic());
     LockFlow flow(demo_key, nullptr, Card{card}, true);
@@ -199,25 +209,29 @@ int main(int argc, char **argv) {
                 }
             }
         }, &lab);
-    const auto *output_lab = diagnostic_mode || energy_mode ? &lab : nullptr;
+    const auto *output_lab = diagnostic_mode || energy_mode || storage_mode ? &lab : nullptr;
+    preview::StudioStorage storage;
+    const auto *output_storage = storage_mode ? &storage : nullptr;
+    std::uint32_t storage_poll_ms = 0;
     preview::StudioEnergy energy;
     auto *output_energy = energy_mode ? &energy : nullptr;
     if (energy_mode) energy.start();
     BootTrace boot{1, true, &diagnostics};
-    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab, hardware, output_energy)) return 1;
+    if (flow.screen() != LockScreen::menu || !frame(flow, &boot, output_lab, hardware, output_energy, true, output_storage)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         // Validate the same request alphabet during the trace and the live session.
         const auto key = studio_key(code);
         const bool tick = code == 1;
         const bool injection = diagnostic_mode && code >= 135 && code <= 140;
         const bool energy_command = energy_mode && preview::StudioEnergy::is_command(code);
-        if (!key && !tick && !injection && !energy_command && (code < 32 || code > 126)) return 2;
+        const bool storage_command = storage_mode && preview::StudioStorage::is_command(code);
+        if (!key && !tick && !injection && !energy_command && !storage_command && (code < 32 || code > 126)) return 2;
         if (boot.visible <= BootTrace::lines) {
             // Only ticks advance boot. Discard other input before polling the session.
             if (tick) ++boot.visible;
             if (energy_mode && boot.visible > BootTrace::lines) energy.start();
             if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr,
-                       output_lab, hardware, output_energy)) return 1;
+                       output_lab, hardware, output_energy, true, output_storage)) return 1;
         } else if (energy_mode) {
             // Wake/lock ordering is shared with the native preview policy. A
             // sleeping tick only returns the unchanged framebuffer and metrics.
@@ -232,6 +246,15 @@ int main(int argc, char **argv) {
             if (energy.active()) poll_session(flow, preview::StudioEnergy::clock());
             if (!frame(flow, nullptr, output_lab, hardware, output_energy,
                        transitioned || !tick || energy.active())) return 1;
+        } else if (storage_mode) {
+            if (storage_command) storage.command(code, card, flow);
+            else if (key) flow.press(*key);
+            else if (!tick) flow.type(static_cast<char16_t>(code));
+            lab.observe_storage(monotonic());
+            // Only the monitor sample clock advances: no fake session/lock time.
+            storage_poll_ms += ResourceMonitor::interval_ms;
+            poll_session(flow, storage_poll_ms);
+            if (!frame(flow, nullptr, output_lab, false, nullptr, true, output_storage)) return 1;
         } else {
             if (injection) lab.inject(code, monotonic());
             else if (!lab.keyboard && key) flow.press(*key);

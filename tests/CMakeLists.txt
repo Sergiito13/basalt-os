@@ -300,6 +300,13 @@ if(TARGET basalt_pixel_ui)
     add_executable(basalt_power_ui_test power_ui_test.cpp)
     target_link_libraries(basalt_power_ui_test PRIVATE basalt_pixel_ui)
     add_test(NAME ui.power_settings COMMAND basalt_power_ui_test)
+    add_executable(basalt_integrated_stability_test integrated_stability_test.cpp)
+    target_include_directories(basalt_integrated_stability_test PRIVATE ../simulator/src)
+    target_link_libraries(basalt_integrated_stability_test PRIVATE basalt_sim_card basalt_pixel_ui)
+    foreach(scenario sleep-draft storage-sleep checkpoint recovery degraded-critical)
+        add_test(NAME core.integrated_${scenario} COMMAND basalt_integrated_stability_test ${scenario})
+        set_tests_properties(core.integrated_${scenario} PROPERTIES TIMEOUT 20)
+    endforeach()
 endif()
 
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).

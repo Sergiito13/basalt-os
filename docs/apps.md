@@ -18,3 +18,13 @@ Abre la tarjeta **Subredes**. El campo empieza vacío y el ejemplo gris no se in
 Un prefijo `/31` muestra dos extremos para un enlace punto a punto y `/32` una sola dirección; ninguno muestra broadcast. El rango es matemático: no indica qué direcciones están libres o reservadas. No necesita Wi-Fi ni microSD.
 
 Solo se muestran las apps incluidas en el firmware. No hay instalador ni catálogo de terceros.
+
+## Requisitos para iniciar
+
+El lanzador indica si un requisito no está disponible o el dato procede del
+simulador. Cronómetro necesita el reloj monotónico y conserva su pantalla de
+recuperación si falta. Red indica el estado opcional de Wi-Fi: se puede abrir
+sin conexión ni controlador. Archivos y los comandos de documentos respetan
+el margen de RAM y el estado de microSD, sin descartar los borradores ya
+abiertos. Monitor, Calculadora, Conversor y Subredes permanecen disponibles
+para diagnosticar y trabajar sin red. Consulta [ADR de requisitos](adr/0010-app-requirements.md).

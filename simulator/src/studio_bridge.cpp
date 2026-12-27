@@ -21,6 +21,7 @@ constexpr std::size_t frame_bytes = header + screen_width * screen_height * 2;
 static_assert(screen_width == 240 && screen_height == 135);
 constexpr std::size_t diagnostic_bytes = 8 + EventLog::capacity * 5;
 constexpr std::size_t hardware_bytes = 5;
+constexpr std::size_t capabilities_bytes = HardwareCapabilities::count;
 struct Lab {
     preview::SimCard &card;
     EventLog &journal;
@@ -95,10 +96,10 @@ bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"
 
 bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool hardware,
            preview::StudioEnergy *energy = nullptr, bool draw = true,
-           const preview::StudioStorage *storage = nullptr) noexcept {
+           const preview::StudioStorage *storage = nullptr, bool capabilities = false) noexcept {
     static std::array<unsigned char, frame_bytes + diagnostic_bytes +
-        std::max({hardware_bytes, preview::StudioEnergy::trailer_bytes, preview::StudioStorage::trailer_bytes})> data{};
-    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = storage ? '5' : energy ? '4' : hardware ? '3' : lab ? '2' : '1';
+        std::max({hardware_bytes, capabilities_bytes, preview::StudioEnergy::trailer_bytes, preview::StudioStorage::trailer_bytes})> data{};
+    data[0] = 'B'; data[1] = 'S'; data[2] = 'F'; data[3] = capabilities ? '6' : storage ? '5' : energy ? '4' : hardware ? '3' : lab ? '2' : '1';
     data[4] = screen_width & 255; data[5] = screen_width >> 8;
     data[6] = screen_height & 255; data[7] = screen_height >> 8;
     if (draw) {
@@ -122,7 +123,7 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
         if (lab->display) {
             std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
         }
-        lab->encode(data.data() + frame_bytes, boot, hardware || energy != nullptr || storage != nullptr);
+        lab->encode(data.data() + frame_bytes, boot, hardware || energy != nullptr || storage != nullptr || capabilities);
     }
     if (hardware) {
         const auto &monitor = flow.monitor();
@@ -135,9 +136,14 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
     }
     if (energy) energy->encode(data.data() + frame_bytes + diagnostic_bytes, flow);
     if (storage && lab) storage->encode(data.data() + frame_bytes + diagnostic_bytes, lab->card, flow);
+    if (capabilities) {
+        auto *out = data.data() + frame_bytes + diagnostic_bytes;
+        for (int i = 0; i < HardwareCapabilities::count; ++i)
+            out[i] = static_cast<unsigned char>(flow.hardware_capabilities().state(static_cast<HardwareCapability>(i)));
+    }
     const auto length = frame_bytes + (lab ? diagnostic_bytes : 0) +
         (hardware ? hardware_bytes : 0) + (energy ? preview::StudioEnergy::trailer_bytes : 0) +
-        (storage ? preview::StudioStorage::trailer_bytes : 0);
+        (storage ? preview::StudioStorage::trailer_bytes : 0) + (capabilities ? capabilities_bytes : 0);
     return std::fwrite(data.data(), 1, length, stdout) == length &&
            std::fflush(stdout) == 0;
 }
@@ -180,7 +186,8 @@ int main(int argc, char **argv) {
         if (std::strcmp(argv[1], "--recovery-stable") == 0) scenario = Recovery::Scenario::stable;
     }
     const bool recovery_mode = scenario != Recovery::Scenario::none;
-    const bool diagnostic_mode = recovery_mode || hardware ||
+    const bool capabilities = argc == 2 && std::strcmp(argv[1], "--capabilities-lab") == 0;
+    const bool diagnostic_mode = recovery_mode || hardware || capabilities ||
         (argc == 2 && std::strcmp(argv[1], "--diagnostics") == 0);
     const bool energy_mode = argc == 2 && std::strcmp(argv[1], "--energy-lab") == 0;
     const bool storage_mode = argc == 2 && std::strcmp(argv[1], "--storage-lab") == 0;
@@ -227,11 +234,12 @@ int main(int argc, char **argv) {
     preview::StudioStorage storage;
     const auto *output_storage = storage_mode ? &storage : nullptr;
     std::uint32_t storage_poll_ms = 0;
+    std::uint32_t capabilities_poll_ms = 0;
     preview::StudioEnergy energy;
     auto *output_energy = energy_mode ? &energy : nullptr;
     if (energy_mode) energy.start();
     BootTrace boot{1, true, &diagnostics};
-    if (flow.screen() != (recovery_mode ? LockScreen::lock : LockScreen::menu) || !frame(flow, &boot, output_lab, hardware, output_energy, true, output_storage)) return 1;
+    if (flow.screen() != (recovery_mode ? LockScreen::lock : LockScreen::menu) || !frame(flow, &boot, output_lab, hardware, output_energy, true, output_storage, capabilities)) return 1;
     for (int code; (code = std::fgetc(stdin)) != EOF;) {
         // Validate the same request alphabet during the trace and the live session.
         const auto key = studio_key(code);
@@ -244,8 +252,16 @@ int main(int argc, char **argv) {
             // Only ticks advance boot. Discard other input before polling the session.
             if (tick) ++boot.visible;
             if (energy_mode && boot.visible > BootTrace::lines) energy.start();
+            if (capabilities && boot.visible > BootTrace::lines) {
+                flow.press(LockKey::enter);
+                for (auto c : std::u16string_view{u"monitor"}) flow.type(c);
+                flow.press(LockKey::enter);
+                for (int i = 0; i < 3; ++i) flow.press(LockKey::down);
+                flow.press(LockKey::commands);
+                poll_session(flow, capabilities_poll_ms);
+            }
             if (!frame(flow, boot.visible <= BootTrace::lines ? &boot : nullptr,
-                       output_lab, hardware, output_energy, true, output_storage)) return 1;
+                       output_lab, hardware, output_energy, true, output_storage, capabilities)) return 1;
         } else if (energy_mode) {
             // Wake/lock ordering is shared with the native preview policy. A
             // sleeping tick only returns the unchanged framebuffer and metrics.
@@ -274,8 +290,12 @@ int main(int argc, char **argv) {
             else if (!lab.keyboard && key) flow.press(*key);
             else if (!lab.keyboard && !tick) flow.type(static_cast<char16_t>(code));
             if (recovery_mode) diagnostics.configuration = flow.settings_integrity();
-            poll_session(flow, monotonic());
-            if (!frame(flow, nullptr, output_lab, hardware)) return 1;
+            if (capabilities) {
+                // Advance only the monitor sampling clock for deterministic fault observation.
+                capabilities_poll_ms += ResourceMonitor::interval_ms;
+                poll_session(flow, capabilities_poll_ms);
+            } else poll_session(flow, monotonic());
+            if (!frame(flow, nullptr, output_lab, hardware, nullptr, true, nullptr, capabilities)) return 1;
         }
     }
     return std::ferror(stdin) ? 1 : 0;

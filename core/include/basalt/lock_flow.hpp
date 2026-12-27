@@ -70,6 +70,12 @@ class LockFlow {
     bool app_clock() const noexcept { return system_.monotonic_ms != nullptr; }
     AppOrder app_order() const noexcept { return app_order_; }
     const Apps &apps() const noexcept { return apps_; }
+    RequirementCheck selected_app_requirement() const noexcept {
+        return system_.requirements(apps_.at(apps_.selection()).requirement);
+    }
+    RequirementCheck document_requirement() const noexcept {
+        return system_.requirements(AppRequirement::documents);
+    }
     const AppLifecycle &app_lifecycle() const noexcept { return app_lifecycle_; }
     bool poll_app() noexcept;
     void set_wifi_inspector(WifiInspector &inspector, WifiSurvey &survey) noexcept {

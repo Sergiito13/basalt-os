@@ -79,9 +79,10 @@ void apps_screen(const Row &row, const UiState &state) noexcept {
     launcher_header(row, state.menu_demo_status);
     static constexpr Apps fallback{};
     const auto &apps = state.apps ? *state.apps : fallback;
-    text(row, 9, 19, apps.favorite_save_failed() ? "No se pudo guardar" : state.supervisor ?
-        supervisor_label(state.supervisor->supervision()) : "Apps instaladas",
-         apps.favorite_save_failed() ? row.theme.danger : row.theme.text);
+    const char *requirement = requirement_note(state.app_requirement);
+    text(row, 9, 19, apps.favorite_save_failed() ? "No se pudo guardar" : requirement ? requirement :
+        state.supervisor ? supervisor_label(state.supervisor->supervision()) : "Apps instaladas",
+        apps.favorite_save_failed() || !state.app_requirement.allowed ? row.theme.danger : row.theme.text);
     char count[32]{};
     std::snprintf(count, sizeof count, "%d/%d", apps.selection() + 1, Apps::count);
     text(row, 207, 19, count, row.theme.muted);

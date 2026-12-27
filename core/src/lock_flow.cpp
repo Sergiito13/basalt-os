@@ -189,7 +189,8 @@ bool LockFlow::observe_media_health(MediaDiagnostic state) noexcept {
         invalidate_parked_documents(true);
     }
     const bool degraded = record_degradation(change, EventCode::degraded_sd, EventCode::recovered_sd);
-    return degraded || (monitor_.capabilities_open() && !(previous == system_.hardware));
+    return degraded || ((monitor_.capabilities_open() || screen_ == LockScreen::menu) &&
+                        !(previous == system_.hardware));
 }
 
 bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
@@ -199,8 +200,12 @@ bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
 }
 
 bool LockFlow::observe_wifi_health(bool failed) noexcept {
+    const auto previous = system_.hardware;
     system_.hardware.wifi_result(failed, system_.simulated);
-    return record_degradation(system_.degraded.wifi(failed), EventCode::degraded_wifi, EventCode::recovered_wifi);
+    const bool degraded = record_degradation(system_.degraded.wifi(failed), EventCode::degraded_wifi,
+                                             EventCode::recovered_wifi);
+    return degraded || (screen_ == LockScreen::apps && apps_.selected() == AppId::network &&
+                        !(previous == system_.hardware));
 }
 
 void LockFlow::storage_changed(bool mounted) noexcept {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/ipv4_subnet.hpp"
+#include "basalt/app_requirements.hpp"
 
 #include <array>
 #include <cstddef>
@@ -20,16 +21,17 @@ struct InstalledApp {
     AppId id;
     const char *name;
     const char *category;
+    AppRequirement requirement = AppRequirement::none;
 };
 
 // Built-ins are installed with the firmware. No executable files are loaded.
 inline constexpr std::array<InstalledApp, 6> installed_apps{{
-    {AppId::calculator, "Calculadora", "UTILIDAD"},
-    {AppId::stopwatch, "Cronometro", "TIEMPO"},
-    {AppId::converter, "Conversor", "UNIDADES"},
-    {AppId::monitor, "Monitor", "SISTEMA"},
-    {AppId::network, "Red", "RED"},
-    {AppId::subnet, "Subredes", "RED"},
+    {AppId::calculator, "Calculadora", "UTILIDAD", AppRequirement::none},
+    {AppId::stopwatch, "Cronometro", "TIEMPO", AppRequirement::clock},
+    {AppId::converter, "Conversor", "UNIDADES", AppRequirement::none},
+    {AppId::monitor, "Monitor", "SISTEMA", AppRequirement::none},
+    {AppId::network, "Red", "RED", AppRequirement::optional_wifi},
+    {AppId::subnet, "Subredes", "RED", AppRequirement::none},
 }};
 
 inline constexpr AppFavorites app_favorites_mask = [] {

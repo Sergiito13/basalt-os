@@ -113,6 +113,8 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.wifi = flow.wifi();
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
+    state.app_requirement = flow.selected_app_requirement();
+    state.document_requirement = flow.document_requirement();
 
     state.screen = detail::session_screen(flow.screen());
     if (state.screen == Screen::monitor) state.storage = &flow.storage();

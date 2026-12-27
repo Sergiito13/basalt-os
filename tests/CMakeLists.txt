@@ -57,6 +57,9 @@ if(TARGET basalt_studio_bridge)
     add_executable(basalt_studio_recovery_lab_test studio_recovery_lab_test.cpp)
     target_link_libraries(basalt_studio_recovery_lab_test PRIVATE basalt_sim_card)
     add_test(NAME simulator.studio_recovery_lab COMMAND basalt_studio_recovery_lab_test)
+    add_test(NAME simulator.studio_capabilities_bridge COMMAND ${CMAKE_COMMAND}
+        -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_capabilities_bridge_test.cmake)
     add_test(NAME simulator.studio_recovery_bridge COMMAND ${CMAKE_COMMAND}
         -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_recovery_bridge_test.cmake)

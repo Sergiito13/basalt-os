@@ -44,3 +44,7 @@ Each scenario starts locked and discards input during the usual trace.
 The public demo key is required. Native recovery actions affect only RAM.
 Restart starts a fresh process. No firmware, host storage, credential,
 RTC hardware, NVS or electrical behavior is tested.
+
+### BSF6 capability laboratory (BSST-017)
+
+Opt-in --capabilities-lab retains BSF2 diagnostics and the extended event vocabulary, followed by seven capability-state bytes (display, keyboard, storage, battery, Wi-Fi, Bluetooth, audio). Values 0–6 match the native capability enumeration. On boot completion it opens Monitor → Diagnostics → Fn+2; existing failure/restore commands 135–140 exercise the RAM-only adapters. The trailer reports last observations made by the real core, not physical measurements. Outside Monitor, evidence may be stale until the next sample. No new hardware access or writes.

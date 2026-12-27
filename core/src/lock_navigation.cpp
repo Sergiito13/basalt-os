@@ -55,6 +55,11 @@ bool LockFlow::launch_selected_app() noexcept {
     const auto id = apps_.selected();
     if (!app_lifecycle_.begin(id))
         return false;
+    if (!selected_app_requirement().allowed) {
+        close_app(AppExit::launch_failed);
+        if (id == AppId::stopwatch) open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
+        return true;
+    }
     apps_.open();
     utility_return_ = LockScreen::apps;
     switch (id) {
@@ -66,14 +71,6 @@ bool LockFlow::launch_selected_app() noexcept {
         net_diagnostic_ = shell_.net_snapshot();
         net_help_ = false;
         screen_ = LockScreen::net_diag;
-        break;
-    case AppId::stopwatch:
-        if (!app_clock()) {
-            close_app(AppExit::launch_failed);
-            open_recovery(RecoveryFault::stopwatch, LockScreen::apps);
-            break;
-        }
-        screen_ = LockScreen::app_tool;
         break;
     default:
         screen_ = LockScreen::app_tool;

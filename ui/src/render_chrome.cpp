@@ -385,7 +385,9 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
         launcher_icon(row, category, 50, top + 4, row.theme.text);
         row.fill(72, top + 4, 1, 12, row.theme.text);
         text(row, 80, top + 3, categories[category], row.theme.text);
-        description(row, 80, top + 12, descriptions[category], row.theme.neutral_text);
+        const char *requirement = category == 1 ? requirement_note(state.document_requirement) : nullptr;
+        description(row, 80, top + 12, requirement ? requirement : descriptions[category],
+                    requirement && !state.document_requirement.allowed ? row.theme.danger : row.theme.neutral_text);
         for (int dx : {0, 1}) {
             row.line(187 + dx, top + 6, 190 + dx, top + 9, row.theme.text);
             row.line(190 + dx, top + 9, 187 + dx, top + 12, row.theme.text);

@@ -116,6 +116,10 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_hardware_capabilities_test PRIVATE basalt_pixel_ui)
     add_test(NAME ui.hardware_capabilities COMMAND basalt_hardware_capabilities_test)
 
+    add_executable(basalt_app_requirements_test app_requirements_test.cpp)
+    target_link_libraries(basalt_app_requirements_test PRIVATE basalt_pixel_ui)
+    add_test(NAME ui.app_requirements COMMAND basalt_app_requirements_test)
+
     add_executable(basalt_canarian_identity_test canarian_identity_test.cpp)
     target_link_libraries(basalt_canarian_identity_test PRIVATE basalt_pixel_ui basalt_sim_card)
     add_test(NAME ui.canarian_identity COMMAND basalt_canarian_identity_test)

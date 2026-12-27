@@ -31,3 +31,16 @@ Input belongs only to the simulated UI; unavailable providers remain unavailable
 The extension owns process lifetime and sends bounded periodic ticks only while
 running. The genuine rendered frame is the source of truth; no physical
 validation is implied. CTest validates framing, navigation and invalid input.
+
+## BSST-016 recovery laboratory
+
+Host switches: `--recovery-interrupted`, `--recovery-corrupt`, and
+`--recovery-stable`. All use the existing BSF2 event and RGB565 frame; no new
+wire fields. A fresh RAM-only SettingsStore with a valid synthetic record
+(or one flipped CRC-covered byte) and an actual BootProgress marker supply
+the native LockFlow. A modeled qualified watchdog before stability enters
+safe boot; after the stable condition clears the marker it does not.
+Each scenario starts locked and discards input during the usual trace.
+The public demo key is required. Native recovery actions affect only RAM.
+Restart starts a fresh process. No firmware, host storage, credential,
+RTC hardware, NVS or electrical behavior is tested.

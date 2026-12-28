@@ -194,9 +194,9 @@ void capability_screen(const Row &row, const UiState &state) noexcept {
 namespace {
 void support_screen(const Row &row, const UiState &state, const ResourceMonitor &monitor) noexcept {
     text(row, 8, 10, "Informe de soporte RAM", row.highlight);
-    char page[8]{};
-    std::snprintf(page, sizeof page, "%d/%d", monitor.report_page() + 1, ResourceMonitor::report_pages);
-    text(row, 208, 10, page, row.theme.muted);
+    static_assert(ResourceMonitor::report_pages == 4);
+    static constexpr const char *pages[]{"1/4", "2/4", "3/4", "4/4"};
+    text(row, 208, 10, pages[monitor.report_page()], row.theme.muted);
     row.fill(4, 25, 232, 1, row.theme.border);
     for (int i = 0; i < ResourceMonitor::rows; ++i) {
         const int y = monitor_layout::row_top(i);

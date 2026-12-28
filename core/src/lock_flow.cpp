@@ -50,6 +50,7 @@ bool LockFlow::lock_and_resume() noexcept {
     const bool settings = in_settings();
     monitor_.cancel_hardware();
     monitor_.close_capabilities();
+    monitor_.close_report();
     storage_.close();
     if (settings) {
         apply_settings(settings_at_entry_);

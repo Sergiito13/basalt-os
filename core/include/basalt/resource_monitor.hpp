@@ -26,7 +26,7 @@ enum class ManualResult : std::uint8_t { pending, passed, failed, unavailable };
 
 class ResourceMonitor {
   public:
-    enum class Source { unknown, windows, cardputer };
+    enum class Source : std::uint8_t { unknown, windows, cardputer };
     using Probe = void (*)(void *, ResourceSample &) noexcept;
     using Mask = std::uint8_t;
     static constexpr int rows = 7, pages = 4, margin_rows = 4, value_columns = 23;
@@ -38,9 +38,9 @@ class ResourceMonitor {
     static void format_bytes(Value &, std::optional<std::uint64_t>) noexcept;
 
     void open(Source, const EventLog *log = nullptr) noexcept;
-    void close() noexcept { active_ = sampled_ = capabilities_open_ = false; cancel_hardware(); }
+    void close() noexcept { active_ = sampled_ = capabilities_open_ = false; close_report(); cancel_hardware(); }
     bool due(std::uint32_t now) const noexcept {
-        return active_ && (!sampled_ || now - last_ >= interval_ms);
+        return active_ && !report_open() && (!sampled_ || now - last_ >= interval_ms);
     }
     Mask update(std::uint32_t now, const ResourceSample &) noexcept;
     bool select(bool next) noexcept;
@@ -55,8 +55,22 @@ class ResourceMonitor {
     const std::optional<DiagnosticSummary> &diagnostics() const noexcept { return diagnostics_; }
     CheckState diagnostic_state(int row) const noexcept;
 
+    // Report borrows only cached, allowlisted numeric and typed observations.
+    // No provider calls, allocation, transport or persistent write.
+    static constexpr int report_rows = 28, report_columns = 37;
+    static constexpr int report_pages = (report_rows + rows - 1) / rows;
+    static constexpr std::size_t report_capacity = report_rows * (report_columns + 1) + 1;
+    using ReportLine = std::array<char, report_columns + 1>;
+    bool open_report(bool simulated) noexcept;
+    bool close_report() noexcept;
+    bool select_report(bool next) noexcept;
+    bool report_open() const noexcept { return report_page_ >= 0; }
+    int report_page() const noexcept { return report_page_; }
+    void report_line(int index, const HardwareCapabilities *, ReportLine &) const noexcept;
+    // All-or-nothing explicit copy into caller-owned RAM, with final NUL.
+    bool copy_report(char *out, std::size_t capacity, const HardwareCapabilities *) const noexcept;
     bool open_capabilities() noexcept {
-        if (!active_ || page_ != 3 || capabilities_open_ || hardware_step_ != HardwareStep::off) return false;
+        if (!active_ || report_open() || page_ != 3 || capabilities_open_ || hardware_step_ != HardwareStep::off) return false;
         capabilities_open_ = true;
         return true;
     }
@@ -86,7 +100,9 @@ class ResourceMonitor {
     bool active_ = false, sampled_ = false, capabilities_open_ = false;
     HardwareStep hardware_step_ = HardwareStep::off;
     ManualResult pixel_result_ = ManualResult::pending, key_result_ = ManualResult::pending;
-    std::uint8_t hardware_keys_ = 0;
+    std::uint8_t hardware_keys_ = 0, report_evidence_ = 0;
+    std::int8_t report_page_ = -1;
+    bool report_simulated_ = false;
 };
 
 } // namespace basalt

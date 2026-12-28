@@ -191,10 +191,30 @@ void capability_screen(const Row &row, const UiState &state) noexcept {
     key_hint(row, 8, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
 }
 
+namespace {
+void support_screen(const Row &row, const UiState &state, const ResourceMonitor &monitor) noexcept {
+    text(row, 8, 10, "Informe de soporte RAM", row.highlight);
+    static_assert(ResourceMonitor::report_pages == 4);
+    static constexpr const char *pages[]{"1/4", "2/4", "3/4", "4/4"};
+    text(row, 208, 10, pages[monitor.report_page()], row.theme.muted);
+    row.fill(4, 25, 232, 1, row.theme.border);
+    for (int i = 0; i < ResourceMonitor::rows; ++i) {
+        const int y = monitor_layout::row_top(i);
+        if (row.y < y || row.y >= y + 8) continue;
+        ResourceMonitor::ReportLine line{};
+        monitor.report_line(monitor.report_page() * ResourceMonitor::rows + i, state.hardware_capabilities, line);
+        text(row, 8, y, line.data(), row.theme.text);
+    }
+    row.fill(4, 117, 232, 1, row.theme.border);
+    key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");
+    key_hint(row, 145, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
+}
+} // namespace
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
     if (!monitor) return;
+    if (monitor->report_open()) return support_screen(row, state, *monitor);
     if (state.storage && state.storage->active()) return storage_screen(row, state, *state.storage);
     if (monitor->hardware_step() != HardwareStep::off) return hardware_screen(row, state, *monitor);
     if (monitor->capabilities_open()) return capability_screen(row, state);
@@ -234,6 +254,12 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
         if (!state.safe_boot && state.recovery_fault == RecoveryFault::none)
             key_hint(row, 68, state.physical_keyboard ? "Fn+1" : "F1", "Test");
         key_hint(row, 135, state.physical_keyboard ? "Fn+2" : "F2", "Cap");
+        key_hint(row, 203, state.physical_keyboard ? "Fn+\x60" : "ESC", "");
+        return;
+    }
+    if (monitor->active() && monitor->page() == 0) {
+        key_hint(row, 4, state.physical_keyboard ? "Fn+^v" : "^v", "Pag");
+        key_hint(row, 72, state.physical_keyboard ? "Fn+1" : "F1", "Informe");
         key_hint(row, 203, state.physical_keyboard ? "Fn+\x60" : "ESC", "");
         return;
     }

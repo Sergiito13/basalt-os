@@ -10,7 +10,7 @@ set(basalt_identity "${basalt_src}/system_identity.cpp")
 set(basalt_appearance "${basalt_src}/appearance.cpp")
 set(basalt_files "${basalt_src}/file_browser.cpp" "${basalt_src}/text_editor.cpp")
 set(basalt_viewer "${basalt_src}/file_viewer.cpp")
-set(basalt_monitor "${basalt_src}/resource_monitor.cpp")
+set(basalt_monitor "${basalt_src}/resource_monitor.cpp" "${basalt_src}/support_report.cpp")
 set(basalt_apps "${basalt_src}/apps.cpp")
 set(basalt_flow
     "${basalt_src}/lock_flow.cpp"

@@ -173,3 +173,7 @@ alimentación, secuencia reproducible, mínimos de heap y pila, mayor bloque,
 respuesta de pantalla y recuperación. Sin placa, identifica explícitamente
 esta parte como pendiente. No flashees ni manipules medios del usuario sin
 autorización.
+
+## Informe de soporte
+
+La prueba core.integrated_support-report comprueba el informe RAM-only desde Terminal/Monitor, sus límites de texto y píxeles, privacidad, bloqueo y ausencia de nuevas operaciones de E/S. Ver [informe de soporte](support-report.md).

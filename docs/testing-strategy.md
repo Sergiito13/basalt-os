@@ -122,6 +122,47 @@ py -3 -B -c "from pathlib import Path; assert Path('build/antes.bin').read_bytes
   estabilidad para cubrir formatos, escrituras rechazadas y retirada de
   medios durante una sesión bloqueada.
 
+## Resistencia integrada
+
+Ejecutar tras compilar el preset correspondiente:
+
+~~~sh
+ctest --preset desktop-debug -R '^core[.]integrated_endurance$' -V
+ctest --preset desktop-release -R '^core[.]integrated_endurance$' -V
+~~~
+
+El caso complementa (sin sustituir) los 256 ciclos de estabilidad, las
+1.000 alternancias de sesiones, los 128 ciclos sleep/draft y los 1.000
+reintentos acotados de periféricos. Usa el mismo `Rig` con `LockFlow`,
+`PreviewPower` y `SimCard`, una sola sesión y reloj virtual determinista.
+A diferencia de las alternancias de propietarios aparcados, completa el
+cierre y reapertura de aplicaciones y documentos en cada vuelta:
+
+- 384 ciclos; cierre de Calculadora, borrador descartado explícitamente,
+  nueva búsqueda incremental cancelada mediante bloqueo y nueva muestra
+  de Monitor. Se comprueba que no sobrevivan dueños ni tareas activos.
+- 384 wakes, intentos de PIN incorrecto y reincorporación autenticada;
+  128 inhibiciones dobles (build/serial), liberadas por separado sin
+  bloquear el auto-lock ni permitir apagado solicitado mientras haya hold.
+- 96 retiradas/reemplazos de microSD sintética mientras está bloqueado,
+  combinadas con presión de RAM y fallo Wi-Fi simulados. El borrador
+  anterior permanece en RAM, no puede sobrescribir el medio nuevo y el
+  contenido nuevo se abre en el siguiente ciclo.
+- Contabilidad de los estados energéticos en el reloj virtual, cruzando
+  el límite de 32 bits de los ticks de Monitor; 384 muestras y 384
+  cancelaciones, buffer circular acotado y lectura por bloques.
+- Cero escrituras realizadas por la aplicación (ni en ajustes ni
+  checkpoint ni SD), ni consultas al medio durante las fases bloqueadas.
+  Las sustituciones del fixture modifican únicamente el proveedor RAM.
+
+El caso usa la misma infraestructura CTest y se ejecuta en el host
+instrumentado por ASan/UBSan. No introduce dependencias ni cambia código
+de producción, particiones, RAM o tiempos de firmware. El tamaño de los
+objetos impreso es el del host, no una medición de memoria libre ni
+fragmentación real del ADV. El consumo, los tiempos físicos, los mínimos
+de heap/pila, las fugas en drivers, el teclado/LCD, la microSD real y las
+reconexiones eléctricas deben medirse en la placa; no se validan aquí.
+
 ## Firmware
 
 Mantén las tres variantes de [CI](../.github/workflows/cardputer-adv.yml).

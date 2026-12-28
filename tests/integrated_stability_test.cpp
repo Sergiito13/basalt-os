@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <string>
 #include <string_view>
 
 using namespace basalt;
@@ -326,6 +327,92 @@ bool degraded_critical() {
     return true;
 }
 
+bool endurance() {
+    // Cross the 32-bit monitor clock boundary while the 64-bit session clock
+    // remains monotonic. Each round tears down the old owners, not just parks them.
+    constexpr std::uint64_t origin = 0xfffffff0ull;
+    constexpr unsigned rounds = 384;
+    clock_ms = origin;
+    Rig r;
+    CHECK(r.media.card.replace_text("/sd/largo.txt",std::string(1024,'a')) == Card::Error::none);
+    r.start();
+    CHECK(r.run(u"ok") && r.flow.screen() == S::terminal);
+    unsigned wakes = 0, replacements = 0, holds = 0;
+    for (cycle = 0; cycle < rounds; ++cycle) {
+        const auto initial = replacements ? "NUEVA\n" : "Hola desde Basalt.";
+        CHECK(r.run(u"edit /sd/docs/nota.txt") && r.flow.screen() == S::editor);
+        CHECK(r.flow.editor().ready() && r.flow.editor().content() == initial);
+        CHECK(r.type(u'Q') && r.flow.editor().dirty());
+        const auto draft = std::string("Q") + initial;
+        CHECK(r.key(K::sessions) && r.key(K::enter) && r.flow.screen() == S::apps);
+        CHECK(r.key(K::enter) && r.flow.app_lifecycle().foreground(AppId::calculator));
+        CHECK(r.run(u"6*7") && std::string_view(r.flow.apps().result()) == "42");
+        const auto frozen = r.media.accesses();
+        auto &m = r.power.manager();
+        const bool held = cycle % 3 == 0;
+        const bool replaced = cycle % 4 == 0;
+        if (held) {
+            ++holds;
+            m.set_critical(CriticalTask::build,true,clock_ms);
+            m.set_critical(CriticalTask::serial,true,clock_ms);
+            r.advance(60000);
+            CHECK(m.inhibited() && m.state() == PowerState::active && r.flow.screen() == S::lock);
+            m.set_critical(CriticalTask::build,false,clock_ms);
+            CHECK(m.inhibited() && !m.request_shutdown(ShutdownReason::requested,clock_ms));
+            m.set_critical(CriticalTask::serial,false,clock_ms);
+            CHECK(!m.inhibited());
+        } else {
+            CHECK(r.key(K::quick_lock) && r.flow.screen() == S::lock);
+        }
+        if (replaced) {
+            r.present(false);
+            CHECK(r.flow.observe_memory_margin(diagnostic_heap_critical));
+            CHECK(r.flow.observe_wifi_health(true));
+            CHECK(r.flow.degraded_mode().mask() == 7);
+            r.present(true,true);
+            ++replacements;
+        }
+        r.advance(120000);
+        CHECK(m.state() == PowerState::idle_long && !m.transfers_allowed());
+        CHECK(r.media.accesses() == frozen && !r.flow.session_view().enabled);
+        CHECK(r.type(u'x') && m.state() == PowerState::active && r.flow.screen() == S::lock);
+        CHECK(m.measurement(clock_ms).wakes == ++wakes);
+        CHECK(r.run(u"wrong") && r.flow.screen() == S::lock);
+        CHECK(r.run(u"ok") && r.flow.screen() == S::app_tool);
+        CHECK(r.flow.app_lifecycle().foreground(AppId::calculator) && std::string_view(r.flow.apps().result()) == "42");
+        if (replaced) {
+            CHECK(r.flow.observe_memory_margin(diagnostic_heap_warn) && r.flow.observe_wifi_health(false));
+            CHECK(!r.flow.degraded_mode().active());
+        }
+        CHECK(r.key(K::escape) && r.flow.screen() == S::apps);
+        CHECK(!r.flow.app_lifecycle().app() && !*r.flow.apps().input() && !*r.flow.apps().result());
+        CHECK(r.key(K::sessions) && r.key(K::enter) && r.flow.screen() == S::editor);
+        CHECK(r.flow.editor().dirty() && r.flow.editor().content() == draft);
+        if (replaced) CHECK(!r.flow.editor().writable());
+        CHECK(r.key(K::escape) && r.flow.editor().mode() == TextEditor::Mode::confirm_exit);
+        CHECK(r.key(K::escape) && r.flow.screen() == S::terminal && !r.flow.editor().dirty());
+        // New owner can run work; a lock cancels the real pending shell task.
+        CHECK(r.run(u"grep ERROR /sd/largo.txt") && r.flow.shell().searching());
+        const auto pending = r.media.accesses();
+        CHECK(r.key(K::quick_lock) && r.flow.screen() == S::lock && !r.flow.shell().searching());
+        CHECK(!r.flow.poll_network() && !r.flow.poll_viewer() && r.media.accesses() == pending);
+        CHECK(r.run(u"ok") && r.flow.screen() == S::terminal);
+        CHECK(r.run(u"monitor") && r.flow.screen() == S::monitor);
+        r.sample_storage();
+        CHECK(r.samples == cycle+1 && r.key(K::escape) && r.flow.screen() == S::terminal);
+        CHECK(!r.flow.poll_app() && !r.flow.poll_network() && !r.flow.poll_viewer());
+        CHECK(!r.media.writes && !r.settings.writes && !r.durable.attempts);
+        const auto measure = m.measurement(clock_ms);
+        std::uint64_t dwell = 0;
+        for (auto elapsed : measure.dwell_ms) dwell += elapsed;
+        CHECK(dwell == clock_ms-origin && r.journal.size() <= EventLog::capacity);
+    }
+    CHECK(clock_ms > 0xffffffffull && r.media.largest_read <= 256);
+    CHECK(r.journal.size() == EventLog::capacity && r.journal.overwritten() > 0);
+    std::printf("%u teardown/relaunch rounds, %u wakes, %u media replacements, %u dual critical holds, %u cancelled shell tasks, %u monitor samples; %u overwritten events; no writes\n",
+        rounds,wakes,replacements,holds,rounds,r.samples,r.journal.overwritten());
+    return true;
+}
 bool recovery_restart() {
     clock_ms = 100;
     cycle = 0;
@@ -379,6 +466,7 @@ int main(int argc, char **argv) {
     else if (mode == "checkpoint") ok = checkpoint_restart();
     else if (mode == "degraded-critical") ok = degraded_critical();
     else if (mode == "recovery") ok = recovery_restart();
+    else if (mode == "endurance") ok = endurance();
     else return 2;
     if (ok) std::printf("Host object sizes: LockFlow=%zu StorageManager=%zu PowerManager=%zu UiState=%zu EventLog=%zu bytes\n",
         sizeof(LockFlow),sizeof(StorageManager),sizeof(PowerManager),sizeof(UiState),sizeof(EventLog));

@@ -21,6 +21,25 @@ bool type_submit(LockFlow &flow, std::u16string_view text) {
     return flow.press(K::enter);
 }
 
+bool memory_budget() {
+    AppMemoryAdmission budget;
+    CHECK(budget.state() == AppMemoryState::unknown);
+    CHECK(budget.allows(document_app_memory));
+    for (unsigned i = 0; i < 1000; ++i) {
+        CHECK(budget.observe(document_app_memory.additional_headroom_bytes - 1));
+        CHECK(!budget.allows(document_app_memory) && budget.allows(fixed_app_memory));
+        CHECK(!budget.observe(document_app_memory.additional_headroom_bytes));
+        CHECK(budget.observe({}) && budget.state() == AppMemoryState::unknown_limited);
+        CHECK(!budget.allows(document_app_memory));
+        CHECK(budget.observe(admission_recovery_bytes - 1) && budget.state() == AppMemoryState::limited);
+        CHECK(budget.observe(admission_recovery_bytes) && budget.allows(document_app_memory));
+    }
+    CHECK(budget.observe({}) && budget.allows(document_app_memory));
+    CHECK(budget.observe(0) && !budget.allows(document_app_memory));
+    for (const auto &app : installed_apps) CHECK(budget.allows(app.memory));
+    return true;
+}
+
 bool unit_policy() {
     SystemControls controls{};
     CHECK(controls.requirements(A::none).allowed);
@@ -86,6 +105,18 @@ bool launcher_and_terminal() {
     CHECK(initial.document_requirement.state == S::unknown && initial.document_requirement.allowed);
     const auto unknown = digest(initial, 56, 64);
     CHECK(unknown);
+    CHECK(flow.observe_memory_margin(document_app_memory.additional_headroom_bytes - 1));
+    CHECK(!flow.document_requirement().allowed && flow.document_requirement().resource == R::memory);
+    CHECK(digest(session_ui_state(flow), 56, 64) != unknown);
+    CHECK(flow.press(K::enter) && flow.screen() == LockScreen::menu);
+    CHECK(flow.press(K::up) && flow.press(K::enter) && flow.screen() == LockScreen::terminal);
+    CHECK(type_submit(flow, u"edit /sd/test") && flow.shell().output() == ShellOutput::error);
+    CHECK(std::string_view(flow.shell().lines()[0].value.data()) == "RAM: margen bajo");
+    CHECK(type_submit(flow, u"less /sd/test") && flow.shell().output() == ShellOutput::error);
+    CHECK(type_submit(flow, u"open archivos") && flow.shell().output() == ShellOutput::error);
+    CHECK(flow.press(K::escape) && flow.screen() == LockScreen::menu);
+    CHECK(flow.observe_memory_margin(admission_recovery_bytes));
+    CHECK(flow.press(K::down));
     CHECK(flow.observe_media_health(MediaDiagnostic::metadata_pending));
     CHECK(!flow.observe_media_health(MediaDiagnostic::metadata_pending));
     CHECK(flow.document_requirement().allowed && flow.document_requirement().state == S::pending);
@@ -144,5 +175,5 @@ int main() {
     std::printf("RequirementCheck=%zu InstalledApp=%zu LockFlow=%zu Monitor=%zu UiState=%zu\n",
                 sizeof(RequirementCheck), sizeof(InstalledApp), sizeof(LockFlow), sizeof(ResourceMonitor),
                 sizeof(UiState));
-    return unit_policy() && launcher_and_terminal() ? 0 : 1;
+    return memory_budget() && unit_policy() && launcher_and_terminal() ? 0 : 1;
 }

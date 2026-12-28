@@ -327,6 +327,35 @@ bool degraded_critical() {
     return true;
 }
 
+bool memory_admission_draft() {
+    clock_ms = 100;
+    cycle = 0;
+    Rig r;
+    r.start();
+    CHECK(r.run(u"ok") && r.run(u"edit /sd/docs/nota.txt") && r.type(u'Q'));
+    CHECK(r.key(K::sessions) && r.key(K::enter) && r.flow.screen() == S::apps);
+    CHECK(r.key(K::enter) && r.run(u"6*7"));
+    const auto frozen = r.media.accesses();
+    for (unsigned i = 0; i < 128; ++i) {
+        r.flow.observe_memory_margin(document_app_memory.additional_headroom_bytes - 1);
+        CHECK(!r.flow.document_requirement().allowed && !r.flow.degraded_mode().has(DegradedCause::ram));
+        CHECK(r.flow.editor().dirty() && r.flow.editor().content() == "QHola desde Basalt.");
+        CHECK(r.flow.app_lifecycle().foreground(AppId::calculator));
+        CHECK(std::string_view(r.flow.apps().result()) == "42");
+        r.flow.observe_memory_margin({});
+        CHECK(!r.flow.document_requirement().allowed);
+        r.flow.observe_memory_margin(admission_recovery_bytes - 1);
+        CHECK(!r.flow.document_requirement().allowed);
+        r.flow.observe_memory_margin(admission_recovery_bytes);
+        CHECK(r.flow.document_requirement().allowed);
+    }
+    CHECK(r.key(K::sessions) && r.key(K::enter) && r.flow.screen() == S::editor);
+    CHECK(r.flow.editor().dirty() && r.flow.editor().content() == "QHola desde Basalt.");
+    CHECK(r.media.accesses() == frozen && !r.media.writes && !r.settings.writes && !r.durable.attempts);
+    std::puts("128 admission cycles; editor draft + parked app preserved; no I/O/writes");
+    return true;
+}
+
 bool endurance() {
     // Cross the 32-bit monitor clock boundary while the 64-bit session clock
     // remains monotonic. Each round tears down the old owners, not just parks them.
@@ -600,6 +629,7 @@ int main(int argc, char **argv) {
     else if (mode == "recovery") ok = recovery_restart();
     else if (mode == "endurance") ok = endurance();
     else if (mode == "support-report") ok = support_report(argc == 3 ? argv[2] : nullptr);
+    else if (mode == "memory-admission") ok = memory_admission_draft();
     else return 2;
     if (ok) std::printf("Host object sizes: LockFlow=%zu StorageManager=%zu PowerManager=%zu UiState=%zu EventLog=%zu bytes\n",
         sizeof(LockFlow),sizeof(StorageManager),sizeof(PowerManager),sizeof(UiState),sizeof(EventLog));

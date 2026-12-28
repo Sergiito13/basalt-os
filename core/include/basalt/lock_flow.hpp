@@ -71,10 +71,11 @@ class LockFlow {
     AppOrder app_order() const noexcept { return app_order_; }
     const Apps &apps() const noexcept { return apps_; }
     RequirementCheck selected_app_requirement() const noexcept {
-        return system_.requirements(apps_.at(apps_.selection()).requirement);
+        const auto &app = apps_.at(apps_.selection());
+        return system_.admission(app.requirement, app.memory);
     }
     RequirementCheck document_requirement() const noexcept {
-        return system_.requirements(AppRequirement::documents);
+        return system_.document_admission();
     }
     const AppLifecycle &app_lifecycle() const noexcept { return app_lifecycle_; }
     bool poll_app() noexcept;
@@ -187,6 +188,7 @@ class LockFlow {
     const HardwareCapabilities &hardware_capabilities() const noexcept { return system_.hardware; }
     bool observe_media_health(MediaDiagnostic state) noexcept;
     bool observe_memory_margin(Bytes largest) noexcept;
+    AppMemoryState app_memory_state() const noexcept { return system_.memory_admission.state(); }
     bool observe_wifi_health(bool failed) noexcept;
     void set_monitor_probe(ResourceMonitor::Source source, ResourceMonitor::Probe probe, void *context) noexcept {
         monitor_source_ = source; monitor_probe_ = probe; monitor_context_ = context;

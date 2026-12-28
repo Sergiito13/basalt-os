@@ -14,7 +14,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
     case LockKey::enter:
         if (selection_ == 1) {
             if (resume_workspace()) return true;
-            if (!system_.documents_allowed()) return true;
+            if (!system_.document_admission().allowed) return true;
             file_return_ = LockScreen::menu;
             files_.open();
             screen_ = LockScreen::files;

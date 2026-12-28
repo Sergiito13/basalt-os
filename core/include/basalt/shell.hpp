@@ -97,6 +97,7 @@ class Shell {
     void cancel_page() noexcept;
     bool utility_pending() const noexcept { return sleeping_ || tools_.active(); }
     bool utility_running() const noexcept { return sleeping_ || (tools_.active() && !utility_more_); }
+    bool integrity_pending() const noexcept { return tools_.integrity_active(); }
     bool poll_utility() noexcept;
     void cancel_utility() noexcept;
     bool ping_pending() const noexcept { return ping_pending_; }

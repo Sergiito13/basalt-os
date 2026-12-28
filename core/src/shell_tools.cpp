@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <limits>
+#include <new>
 
 namespace basalt {
 namespace {
@@ -113,10 +114,22 @@ CalcError calculate(std::string_view text, std::int64_t &result) noexcept {
 }
 
 Card::Error ShellTools::begin(Kind kind, Card card, const Card::Path &cwd, std::string_view a,
-                              std::string_view b) noexcept {
+                              std::string_view b, IntegrityJob::Mode mode) noexcept {
     cancel();
     error_ = Card::Error::none;
     limit_ = nullptr;
+    if (kind == Kind::integrity) {
+        ::new (&scratch_.integrity) IntegrityJob{};
+        error_ = scratch_.integrity.begin(card,cwd,a,b,mode);
+        if (error_ != Card::Error::none) {
+            limit_ = scratch_.integrity.detail();
+            scratch_.integrity.cancel();
+            return error_;
+        }
+        kind_ = kind;
+        return error_;
+    }
+    ::new (&scratch_.sorted) SortRows{};
     first_ = {};
     second_ = {};
     dir_offset_.fill(0);
@@ -271,7 +284,7 @@ ShellTools::Step ShellTools::text_step(Card card, Row &line) noexcept {
     using Item = Reader::Item;
     if (kind_ == Kind::sort && started_) {
         if (next_ == kept_) return finish();
-        line = sorted_[next_++];
+        line = scratch_.sorted[next_++];
         return Step::row;
     }
     if (kind_ == Kind::diff && next_) {
@@ -319,7 +332,7 @@ ShellTools::Step ShellTools::text_step(Card card, Row &line) noexcept {
         b_ready_ = false;
     } else if (a_eof_) {
         if (kind_ == Kind::sort) {
-            std::sort(sorted_.begin(), sorted_.begin() + kept_,
+            std::sort(scratch_.sorted.begin(), scratch_.sorted.begin() + kept_,
                       [](const Row &a, const Row &b) { return std::string_view(a.data()) < b.data(); });
             started_ = true;
             return Step::pending;
@@ -327,10 +340,10 @@ ShellTools::Step ShellTools::text_step(Card card, Row &line) noexcept {
         return finish();
     } else if (kind_ == Kind::sort) {
         if (kept_ == sort_limit) return fail(Card::Error::too_large, "Limite: 32 lineas para ordenar");
-        sorted_[kept_++] = first_.line;
-    } else if (!previous_ || std::string_view(first_.line.data()) != sorted_[0].data()) {
+        scratch_.sorted[kept_++] = first_.line;
+    } else if (!previous_ || std::string_view(first_.line.data()) != scratch_.sorted[0].data()) {
         previous_ = true;
-        line = sorted_[0] = first_.line;
+        line = scratch_.sorted[0] = first_.line;
         first_.take();
         a_ready_ = false;
         return Step::row;
@@ -340,9 +353,25 @@ ShellTools::Step ShellTools::text_step(Card card, Row &line) noexcept {
     return Step::pending;
 }
 
+void ShellTools::cancel() noexcept {
+    if (integrity_active()) scratch_.integrity.cancel();
+    kind_ = Kind::none;
+}
+
+ShellTools::Step ShellTools::integrity_step(Card card, Row &line) noexcept {
+    switch (scratch_.integrity.step(card,line)) {
+    case IntegrityJob::Step::pending: return Step::pending;
+    case IntegrityJob::Step::row: return Step::row;
+    case IntegrityJob::Step::end: return finish();
+    case IntegrityJob::Step::failed:
+        return fail(scratch_.integrity.error(),scratch_.integrity.detail());
+    }
+    return finish();
+}
 ShellTools::Step ShellTools::step(Card card, Row &line) noexcept {
     line[0] = 0;
     if (!active()) return Step::end;
+    if (integrity_active()) return integrity_step(card,line);
     if (kind_ == Kind::tree || kind_ == Kind::du) return tree_step(card, line);
     if (kind_ != Kind::checksum) return text_step(card, line);
     if (first_.offset == first_.size) {

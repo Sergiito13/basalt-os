@@ -83,6 +83,7 @@ constexpr struct Command {
     {"unalias", "quitaralias", "unalias nombre", "Quita un alias local"},
     {"set", "variable", "set nombre valor", "Variable local; echo $nombre"},
     {"unset", "quitarvar", "unset nombre", "Quita una variable local"},
+    {"integrity", "integridad", "integrity ruta [ref] | apps", "SHA-256; referencia no firma", {}, " /sd/docs/nota.txt"},
 };
 
 constexpr bool valid_catalogue() noexcept {
@@ -269,7 +270,7 @@ bool valid_history(const HistoryStore::Record &data) noexcept {
 }
 
 bool private_arguments(std::string_view verb, std::string_view command) noexcept {
-    if (verb == "ssh" || verb == "note" || verb == "grep" || verb == "find" || verb == "set") return true;
+    if (verb == "ssh" || verb == "note" || verb == "grep" || verb == "find" || verb == "set" || verb == "integrity") return true;
     constexpr std::string_view markers[] = {
         "password=", "passwd=", "secret=", "token=", "api_key=", "apikey=", "clave=",
         "--password", "--token", "--secret", "--api-key", "authorization:"
@@ -811,8 +812,8 @@ bool Shell::Completion::arguments(std::string_view verb, bool filter) noexcept {
     } else if (!filter) {
         directories = verb == "cd" || verb == "ls" || verb == "rmdir" || verb == "tree";
         path = directories || reads_file(verb) || verb == "edit" || verb == "stat" ||
-               verb == "du" || verb == "sort" || verb == "uniq" || verb == "checksum";
-        if (verb == "diff" || verb == "rename") {
+               verb == "du" || verb == "sort" || verb == "uniq" || verb == "checksum" || verb == "integrity";
+        if (verb == "diff" || verb == "rename" || verb == "integrity") {
             std::string_view operand;
             const auto initial = arg;
             path = true;
@@ -1566,7 +1567,7 @@ bool Shell::local_command(std::string_view verb, std::string_view args) noexcept
         const auto *built_in = lookup(value);
         static constexpr std::string_view allowed[] = {
             "pwd", "ls", "cat", "head", "tail", "more", "hex", "df", "tree", "stat", "du",
-            "checksum", "sysinfo", "version", "date", "uptime", "calc", "peren", "gofio", "chacho"
+            "checksum", "integrity", "sysinfo", "version", "date", "uptime", "calc", "peren", "gofio", "chacho"
         };
         if (!built_in || std::find(std::begin(allowed), std::end(allowed), built_in->operation()) == std::end(allowed))
             return fail_usage("Alias solo a comando de lectura");
@@ -1784,16 +1785,30 @@ bool Shell::execute_utility(std::string_view verb, std::string_view args) noexce
         return true;
     }
 
+    if (verb == "integrity" && args == " apps") {
+        print("Apps internas: N/D\nIntegradas en firmware\nSin binario/ref accesible\nNo verifica autenticidad");
+        if (!system_) lines_[4] = {"Modo: N/D"};
+        else if (system_->simulated) lines_[4] = {"Modo: SIM"};
+        else lines_[4] = {"Modo: ADV"};
+        return true;
+    }
     using Kind = ShellTools::Kind;
     const auto kind = verb == "tree" ? Kind::tree : verb == "du" ? Kind::du :
                       verb == "sort" ? Kind::sort : verb == "uniq" ? Kind::uniq :
-                      verb == "diff" ? Kind::diff : verb == "checksum" ? Kind::checksum : Kind::none;
+                      verb == "diff" ? Kind::diff : verb == "checksum" ? Kind::checksum :
+                      verb == "integrity" ? Kind::integrity : Kind::none;
     if (kind == Kind::none && verb != "stat") return false;
+    if (kind == Kind::integrity && system_) {
+        const auto admission = system_->document_admission();
+        if (!admission.allowed) return error(requirement_note(admission));
+    }
     std::string_view first, second;
     if (args.empty() && (kind == Kind::tree || kind == Kind::du)) first = ".";
     else if (!take_argument(args, first) ||
-             (kind == Kind::diff && !take_argument(args, second)) || !args.empty()) {
-        return error(kind == Kind::diff ? "Usa dos rutas de texto" : "Usa una ruta, sin flags");
+             (kind == Kind::diff && !take_argument(args, second)) ||
+             (kind == Kind::integrity && !args.empty() && !take_argument(args,second)) || !args.empty()) {
+        return error(kind == Kind::diff ? "Usa dos rutas de texto" :
+                     kind == Kind::integrity ? "Usa integrity ruta [ref] | apps" : "Usa una ruta, sin flags");
     }
     if (verb == "stat") {
         Card::Path path;
@@ -1807,8 +1822,13 @@ bool Shell::execute_utility(std::string_view verb, std::string_view args) noexce
                           static_cast<unsigned long long>(info.bytes));
         return true;
     }
-    const auto result = tools_.begin(kind, card_, cwd_, first, second);
-    if (result != Card::Error::none) { fail(result); return true; }
+    const auto mode = !system_ ? IntegrityJob::Mode::unknown : system_->simulated ?
+        IntegrityJob::Mode::simulated : IntegrityJob::Mode::device;
+    const auto result = tools_.begin(kind, card_, cwd_, first, second,mode);
+    if (result != Card::Error::none) {
+        if (tools_.limit_error()) return error(tools_.limit_error());
+        fail(result); return true;
+    }
     utility_rows_ = 0;
     lines_.back() = {"Procesando...  Esc: cancelar"};
     return true;
@@ -1824,7 +1844,19 @@ bool Shell::poll_utility() noexcept {
         return true;
     }
     if (!tools_.active() || utility_more_) return false;
+    if (tools_.integrity_active() && system_) {
+        const auto admission = system_->document_admission();
+        if (!admission.allowed) {
+            tools_.cancel();
+            utility_more_ = false;
+            lines_ = {};
+            output_ = ShellOutput::error;
+            print(requirement_note(admission));
+            return true;
+        }
+    }
     static_assert(std::tuple_size_v<ShellTools::Row> == columns + 1);
+    const bool integrity = tools_.integrity_active();
     const auto progress = tools_.step(card_, utility_next_);
     switch (progress) {
     case ShellTools::Step::pending: return false;
@@ -1838,6 +1870,7 @@ bool Shell::poll_utility() noexcept {
         }
         return true;
     case ShellTools::Step::failed:
+        if (integrity) { lines_ = {}; utility_rows_ = 0; }
         output_ = ShellOutput::error;
         lines_.back() = {};
         {
@@ -1863,7 +1896,7 @@ void Shell::next_utility_page() noexcept {
 }
 
 void Shell::cancel_utility() noexcept {
-    archive_output();
+    if (!tools_.integrity_active()) archive_output();
     const bool waiting = sleeping_;
     tools_.cancel();
     sleeping_ = utility_more_ = false;

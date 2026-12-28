@@ -5,7 +5,9 @@ set(basalt_shell
     "${basalt_src}/card.cpp"
     "${basalt_src}/shell.cpp"
     "${basalt_src}/shell_search.cpp"
-    "${basalt_src}/shell_tools.cpp")
+    "${basalt_src}/shell_tools.cpp"
+    "${basalt_src}/sha256.cpp"
+    "${basalt_src}/integrity.cpp")
 set(basalt_identity "${basalt_src}/system_identity.cpp")
 set(basalt_appearance "${basalt_src}/appearance.cpp")
 set(basalt_files "${basalt_src}/file_browser.cpp" "${basalt_src}/text_editor.cpp")

@@ -61,6 +61,7 @@ bool LockFlow::lock_and_resume() noexcept {
     reset_key_change();
     shell_.cancel_ssh();
     if (shell_.searching()) shell_.cancel_search();
+    if (shell_.integrity_pending()) shell_.cancel_utility();
     if (screen_ == LockScreen::viewer) {
         viewer_.cancel_input();
         viewer_.cancel_search();

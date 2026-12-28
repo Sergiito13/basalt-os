@@ -284,7 +284,7 @@ int main() {
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
     CHECK(row(state, 108)[44] == orange);
     int pairs = 0;
-    for (int page = 0; page < 13; ++page) {
+    for (int page = 0; page < 14; ++page) {
         CHECK(shell.output() == ShellOutput::help);
         for (int i = 0; i < Shell::rows - 1; ++i) {
             if (line(i).empty()) continue;
@@ -297,10 +297,10 @@ int main() {
             CHECK(painted);
             ++pairs;
         }
-        CHECK(shell.paging() == (page < 12));
+        CHECK(shell.paging() == (page < 13));
         if (shell.paging()) CHECK(flow.press(LockKey::enter));
     }
-    CHECK(pairs == 65 && line(4) == "unset / quitarvar");
+    CHECK(pairs == 66 && line() == "integrity / integridad");
     CHECK(flow.press(LockKey::help) && shell.output() == ShellOutput::help);
     CHECK(line() == "help / ayuda" && shell.paging());
     CHECK(flow.type(u'x') && flow.press(LockKey::escape));

@@ -446,6 +446,20 @@ const Case cases[] = {
         CHECK(f.run(u"checksum /sd/nope") && f.shell().output() == ShellOutput::error);
         return true;
     }, "huella"},
+    {"integrity", [](Fixture &f) {
+        CHECK(f.run(u"touch /sd/a.txt") && f.card.replace_text("/sd/a.txt", "abc") == Card::Error::none);
+        CHECK(f.run(u"touch /sd/ref") && f.card.replace_text("/sd/ref", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") == Card::Error::none);
+        CHECK(f.run(u"integrity /sd/a.txt /sd/ref") && f.finish());
+        CHECK(f.line() == "SHA-256 calculado | SIM");
+        CHECK(f.line(1) == "ba7816bf8f01cfea414140de5dae2223" && f.line(2) == "b00361a396177a9cb410ff61f20015ad");
+        CHECK(f.line(3) == "Coincide con referencia" && f.line(4) == "No verifica autenticidad");
+        CHECK(std::string_view(f.shell().submitted()).find("[privado]") != std::string_view::npos);
+        CHECK(f.run(u"integrity /sd/a.txt") && f.finish() && f.line(3) == "Referencia ausente: sin comparar");
+        CHECK(f.run(u"integrity apps") && f.line() == "Apps internas: N/D");
+        CHECK(f.run(u"help integrity") && f.line() == "integrity ruta [ref] | apps");
+        CHECK(f.contents("/sd/a.txt", "abc"));
+        return true;
+    }, "integridad"},
     {"version", [](Fixture &f) {
         CHECK(f.run(u"version") && f.line() == "Basalt OS" && !f.line(1).empty());
         f.flow.set_firmware_version([]() noexcept { return "test-firmware"; });

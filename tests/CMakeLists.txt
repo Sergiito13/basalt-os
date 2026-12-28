@@ -328,6 +328,10 @@ if(TARGET basalt_pixel_ui)
     endforeach()
 endif()
 
+add_executable(basalt_integrity_test integrity_test.cpp)
+target_link_libraries(basalt_integrity_test PRIVATE basalt_core)
+add_test(NAME core.integrity COMMAND basalt_integrity_test)
+
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

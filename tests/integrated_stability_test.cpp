@@ -413,6 +413,137 @@ bool endurance() {
         rounds,wakes,replacements,holds,rounds,r.samples,r.journal.overwritten());
     return true;
 }
+bool render_report(const Rig &r, const char *capture) {
+    std::array<std::uint16_t, screen_width + 2> pixels{};
+    const auto state = ui_state(r.flow);
+    std::FILE *file = capture ? std::fopen(capture, "wb") : nullptr;
+    if (capture) CHECK(file);
+    if (file) std::fprintf(file, "P6\n%d %d\n255\n", screen_width, screen_height);
+    bool bounds = true;
+    unsigned colored = 0;
+    for (int y = 0; y < screen_height; ++y) {
+        pixels.front() = pixels.back() = 0x7ab5;
+        render_row(state,y,pixels.data()+1);
+        bounds = bounds && pixels.front() == 0x7ab5 && pixels.back() == 0x7ab5;
+        for (int x = 1; x <= screen_width; ++x) {
+            const auto color = pixels[x];
+            if (color) ++colored;
+            if (file) {
+                const unsigned char rgb[]{
+                    static_cast<unsigned char>(((color >> 11) & 31) * 255 / 31),
+                    static_cast<unsigned char>(((color >> 5) & 63) * 255 / 63),
+                    static_cast<unsigned char>((color & 31) * 255 / 31)};
+                bounds = bounds && std::fwrite(rgb,1,sizeof rgb,file) == sizeof rgb;
+            }
+        }
+    }
+    if (file) bounds = std::fclose(file) == 0 && bounds;
+    CHECK(bounds && colored > 200);
+    return true;
+}
+
+bool support_report(const char *capture) {
+    static_assert(sizeof(ResourceMonitor) <= 480);
+    static_assert(sizeof(LockFlow) < 12288);
+    clock_ms = 100;
+    cycle = 0;
+    Rig r;
+    r.start();
+    CHECK(!r.flow.monitor().report_open());
+    CHECK(r.run(u"ok") && r.run(u"echo PRIVATE_TOKEN") && r.run(u"cd /sd/docs"));
+    CHECK(r.run(u"monitor") && r.flow.screen() == S::monitor);
+    auto &m = r.flow.monitor();
+    const auto settings = r.settings.record;
+    const auto frozen = r.media.accesses();
+    std::array<char, ResourceMonitor::report_capacity + 2> text{};
+    auto copy = [&] { return m.copy_report(text.data()+1, ResourceMonitor::report_capacity, &r.flow.hardware_capabilities()); };
+    CHECK(!copy());
+    CHECK(r.key(K::help) && m.report_open() && m.report_page() == 0);
+    CHECK(copy() && std::string_view(text.data()+1).find("Muestra: N/D") != std::string_view::npos);
+    CHECK(!r.flow.poll_monitor(1234) && r.samples == 0 && r.media.accesses() == frozen);
+    CHECK(!r.key(K::up) && !r.key(K::commands));
+    CHECK(r.key(K::escape) && !m.report_open() && r.flow.screen() == S::monitor);
+    r.flow.set_firmware_version([]() noexcept { return "10.0.0.1 /sd/private\nSECRET"; });
+    r.sample_storage();
+    const auto sampled = r.media.accesses();
+    CHECK(r.key(K::help) && m.report_open());
+    text.front() = text.back() = '!';
+    CHECK(copy() && text.front() == '!' && text.back() == '!');
+    const std::string_view sim(text.data()+1);
+    CHECK(sim.find("Modo: SIM") != sim.npos && sim.find("Version: N/D") != sim.npos);
+    CHECK(sim.find("Heap libre: N/D") != sim.npos && sim.find("Flash margen: N/D") != sim.npos);
+    for (auto forbidden : {"PRIVATE_TOKEN", "/sd", "10.0.0.1", "SECRET", "echo", "cd "})
+        CHECK(sim.find(forbidden) == sim.npos);
+    CHECK(std::count(sim.begin(),sim.end(),'\n') == ResourceMonitor::report_rows);
+    CHECK(!m.copy_report(text.data()+1, ResourceMonitor::report_capacity-1, &r.flow.hardware_capabilities()) && text[1] == 0);
+    CHECK(!m.copy_report(nullptr,0,nullptr));
+    CHECK(render_report(r,nullptr));
+    for (cycle = 1; cycle < ResourceMonitor::report_pages; ++cycle)
+        CHECK(r.key(K::down) && m.report_page() == static_cast<int>(cycle) && render_report(r,nullptr));
+    CHECK(!r.key(K::down) && !r.flow.poll_monitor(60000) && r.media.accesses() == sampled && r.samples == 1);
+    CHECK(r.key(K::quick_lock) && r.flow.screen() == S::lock && !m.report_open() && !copy());
+    CHECK(r.run(u"ok") && r.flow.screen() == S::monitor && !m.report_open());
+    CHECK(r.key(K::escape) && r.flow.screen() == S::terminal);
+    CHECK(!r.media.writes && !r.settings.writes && !r.durable.attempts && r.settings.record == settings);
+
+    EventLog journal;
+    ResourceMonitor adv;
+    ResourceSample sample{};
+    BootDiagnostics boot;
+    boot.memory = CheckState::warning;
+    boot.record_flash({2621440u, 1048576u});
+    boot.configuration = ConfigurationIntegrity::invalid;
+    boot.nvs = CheckState::failed;
+    sample.diagnostics = boot.summary();
+    sample.firmware = "v1.2.3";
+    sample.memory_total = 384 * 1024;
+    sample.memory_free = 64 * 1024;
+    sample.heap_min_free = 16 * 1024;
+    sample.largest_free_block = 32 * 1024;
+    sample.stack_min_free = 0;
+    HardwareCapabilities hardware;
+    hardware.set(HardwareCapability::display, CapabilityState::failed);
+    hardware.set(HardwareCapability::storage, CapabilityState::unavailable);
+    journal.record(EventCode::boot,123456789);
+    for (unsigned i = 0; i < 40; ++i) journal.record(EventCode::session_ready,123456789+i);
+    journal.record(EventCode::reset_watchdog,123456900);
+    journal.record(EventCode::degraded_ram,123456901);
+    adv.open(ResourceMonitor::Source::cardputer,&journal);
+    adv.update(0,sample);
+    CHECK(adv.open_report(false) && adv.copy_report(text.data()+1,ResourceMonitor::report_capacity,&hardware));
+    const std::string_view physical(text.data()+1);
+    for (auto expected : {"Version: v1.2.3","Modo: ADV","Inicio: N/D","Reset: Watchdog",
+        "Heap total: 384.0 KiB","Heap libre: 64.0 KiB","Heap min: 16.0 KiB",
+        "Bloque max: 32.0 KiB","Pila min: 0 B","Flash margen: 1536 KiB",
+        "RAM/pila: Aviso","Ajustes inicio: Fallo","NVS: Fallo","Pantalla: Fallo observado",
+        "microSD: N/D","Eventos RAM: 32","Info: 30","Avisos: 1","Errores: 1","Perdidos: 11"})
+        CHECK(physical.find(expected) != physical.npos);
+    CHECK(physical.find("123456") == physical.npos);
+    CHECK(adv.close_report());
+    sample.memory_free = *sample.memory_total + 1;
+    sample.heap_min_free = *sample.memory_total + 1;
+    sample.stack_min_free.reset();
+    sample.largest_free_block = *sample.memory_free + 1;
+    sample.diagnostics.reset();
+    CHECK(adv.update(2000,sample) && adv.open_report(false));
+    CHECK(adv.copy_report(text.data()+1,ResourceMonitor::report_capacity,nullptr));
+    const std::string_view invalid(text.data()+1);
+    for (auto expected : {"Heap libre: N/D","Heap min: N/D","Bloque max: N/D","Pila min: N/D",
+        "Flash margen: N/D","NVS: N/D","Pantalla: N/D"}) CHECK(invalid.find(expected) != invalid.npos);
+    adv.close();
+    CHECK(!adv.copy_report(text.data()+1,ResourceMonitor::report_capacity,nullptr));
+    if (capture) {
+        Rig visual;
+        visual.start();
+        visual.journal.record(EventCode::simulated_boot,clock_ms);
+        CHECK(visual.run(u"ok") && visual.run(u"monitor"));
+        visual.sample_storage();
+        CHECK(visual.key(K::help) && render_report(visual,capture));
+    }
+    std::printf("Support report: %d rows, <= %zu bytes, %zu-byte monitor, no provider work/writes in report; bounded renderer, privacy, SIM/ADV and lock tested\n",
+        ResourceMonitor::report_rows,ResourceMonitor::report_capacity,sizeof(ResourceMonitor));
+    return true;
+}
 bool recovery_restart() {
     clock_ms = 100;
     cycle = 0;
@@ -458,8 +589,9 @@ bool recovery_restart() {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) return 2;
+    if (argc < 2 || argc > 3) return 2;
     const std::string_view mode(argv[1]);
+    if (argc == 3 && mode != "support-report") return 2;
     bool ok = false;
     if (mode == "sleep-draft") ok = sleep_draft();
     else if (mode == "storage-sleep") ok = storage_sleep();
@@ -467,6 +599,7 @@ int main(int argc, char **argv) {
     else if (mode == "degraded-critical") ok = degraded_critical();
     else if (mode == "recovery") ok = recovery_restart();
     else if (mode == "endurance") ok = endurance();
+    else if (mode == "support-report") ok = support_report(argc == 3 ? argv[2] : nullptr);
     else return 2;
     if (ok) std::printf("Host object sizes: LockFlow=%zu StorageManager=%zu PowerManager=%zu UiState=%zu EventLog=%zu bytes\n",
         sizeof(LockFlow),sizeof(StorageManager),sizeof(PowerManager),sizeof(UiState),sizeof(EventLog));

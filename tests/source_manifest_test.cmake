@@ -19,7 +19,7 @@ function(check_sources profile base)
 endfunction()
 
 set(expected system_identity card shell shell_search shell_tools file_browser text_editor
-    file_viewer resource_monitor appearance apps wifi_inspector lock_flow lock_settings
+    file_viewer resource_monitor support_report appearance apps wifi_inspector lock_flow lock_settings
     lock_workspace lock_navigation lock_sessions)
 list(TRANSFORM expected PREPEND "core/src/")
 list(TRANSFORM expected APPEND ".cpp")
@@ -65,7 +65,7 @@ function(check_variant profile)
             core/src/lock_flow.cpp core/src/lock_settings.cpp
             core/src/lock_workspace.cpp core/src/lock_navigation.cpp core/src/lock_sessions.cpp
             core/src/apps.cpp core/src/file_browser.cpp
-            core/src/text_editor.cpp core/src/resource_monitor.cpp core/src/file_viewer.cpp)
+            core/src/text_editor.cpp core/src/resource_monitor.cpp core/src/support_report.cpp core/src/file_viewer.cpp)
     endif()
     set(registered FALSE)
     include("${component}/CMakeLists.txt")

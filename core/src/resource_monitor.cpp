@@ -59,6 +59,8 @@ void margin(Value &line, Number value, std::uint64_t warn, std::uint64_t critica
 
 void ResourceMonitor::open(Source source, const EventLog *log) noexcept {
     cancel_hardware();
+    close_report();
+    report_evidence_ = 0;
     events_ = log;
     event_revision_ = log ? log->revision() : 0;
     source_ = source;
@@ -78,7 +80,7 @@ void ResourceMonitor::open(Source source, const EventLog *log) noexcept {
 }
 
 bool ResourceMonitor::select(bool next) noexcept {
-    if (!active_ || capabilities_open_) return false;
+    if (!active_ || capabilities_open_ || report_open()) return false;
     const auto page = page_ + (next ? 1 : -1);
     if (page < 0 || page >= page_count()) return false;
     page_ = page;
@@ -134,6 +136,9 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
     const auto largest = free && s.largest_free_block && *s.largest_free_block <= *free
         ? s.largest_free_block : Number{};
     const auto minimum = source_ == Source::cardputer ? valid_heap(s.heap_min_free, s.memory_total) : Number{};
+    // Preserve the existing monitor presentation; record coherence for support export only.
+    report_evidence_ = static_cast<std::uint8_t>((s.memory_total && *s.memory_total ? 1 : 0) |
+        (free ? 2 : 0) | (minimum && free && *minimum <= *free ? 4 : 0));
     const auto stack = source_ == Source::cardputer ? s.stack_min_free : Number{};
     set(2, 0, [&](auto &line) { format_bytes(line, largest); });
     // A warning on available contiguous memory is not a prediction of every allocation.
@@ -152,7 +157,7 @@ ResourceMonitor::Mask ResourceMonitor::update(std::uint32_t now, const ResourceS
 }
 
 bool ResourceMonitor::start_hardware() noexcept {
-    if (!active_ || page_ != 3 || capabilities_open_ || hardware_step_ != HardwareStep::off) return false;
+    if (!active_ || report_open() || page_ != 3 || capabilities_open_ || hardware_step_ != HardwareStep::off) return false;
     hardware_step_ = HardwareStep::overview;
     return true;
 }

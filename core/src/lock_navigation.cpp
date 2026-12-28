@@ -210,6 +210,14 @@ bool LockFlow::press_storage(LockKey key) noexcept {
 
 bool LockFlow::press_monitor(LockKey key) noexcept {
     if (storage_.active()) return press_storage(key);
+    if (monitor_.report_open()) {
+        switch (key) {
+        case LockKey::escape: return monitor_.close_report();
+        case LockKey::up: case LockKey::left: return monitor_.select_report(false);
+        case LockKey::down: case LockKey::right: case LockKey::enter: return monitor_.select_report(true);
+        default: return false;
+        }
+    }
     if (monitor_.capabilities_open()) return key == LockKey::escape && monitor_.close_capabilities();
     if (monitor_.hardware_step() != HardwareStep::off) {
         switch (key) {
@@ -230,6 +238,7 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
         return monitor_.page() == 1 && !safe_boot_ && settings_fault_ == RecoveryFault::none &&
             recovery_fault_ == RecoveryFault::none && storage_.open(system_.simulated, storage_control_allowed());
     case LockKey::help:
+        if (monitor_.page() == 0) return monitor_.open_report(system_.simulated);
         return !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
                monitor_.start_hardware();
     case LockKey::escape:

@@ -1,4 +1,5 @@
 #include "basalt/lock_flow.hpp"
+#include "basalt/last_good_settings.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,6 +24,7 @@ public:
     Read state = Read::ready;
     unsigned writes = 0;
     bool fail = false;
+    bool torn = false;
     Read read(Record &out) noexcept override {
         if (state == Read::ready) out = durable;
         return state;
@@ -30,6 +32,7 @@ public:
     bool write(const Record &next) noexcept override {
         ++writes;
         if (fail) return false; // model failure before durable replacement
+        if (torn) { std::copy_n(next.begin(), 6, durable.begin()); return false; }
         durable = next;
         state = Read::ready;
         return true;
@@ -120,6 +123,61 @@ bool records() {
     return true;
 }
 
+bool last_good() {
+    Store primary, backup;
+    primary.state = backup.state = SettingsStore::Read::missing;
+    LastGoodSettingsStore mirror(primary, backup);
+    Record loaded{};
+    CHECK(mirror.read(loaded) == SettingsStore::Read::missing);
+    const auto legacy = historical(11);
+    const auto next = SettingsStore::encode(SettingsValues{70, 2});
+    const auto third = SettingsStore::encode(SettingsValues{80, 2});
+    primary.durable = legacy;
+    primary.state = SettingsStore::Read::ready;
+    CHECK(mirror.write(next) && primary.durable == next && backup.durable == legacy);
+    CHECK(mirror.read(loaded) == SettingsStore::Read::ready && loaded == next);
+    const auto writes = primary.writes;
+    backup.fail = true;
+    CHECK(!mirror.write(third) && primary.writes == writes && primary.durable == next);
+    backup.fail = false;
+    primary.torn = true;
+    CHECK(!mirror.write(third) && backup.durable == next);
+    CHECK(mirror.read(loaded) == SettingsStore::Read::recovered_invalid && loaded == next);
+    primary.torn = false;
+    const auto corrupted = primary.durable;
+    const auto failed_writes = primary.writes;
+    primary.state = SettingsStore::Read::io;
+    CHECK(mirror.read(loaded) == SettingsStore::Read::recovered_io && loaded == next);
+    primary.state = SettingsStore::Read::missing;
+    CHECK(mirror.read(loaded) == SettingsStore::Read::recovered_missing && loaded == next);
+    primary.state = SettingsStore::Read::ready;
+    CHECK(primary.writes == failed_writes);
+    History history;
+    LockFlow safe(verify, nullptr, Card{false}, true, nullptr, nullptr, &history);
+    safe.load_settings(mirror, true);
+    CHECK(safe.settings_integrity() == ConfigurationIntegrity::recovered && safe.brightness() == 100);
+    CHECK(enter(safe, u"wrong") && safe.screen() == S::lock && primary.writes == failed_writes);
+    CHECK(enter(safe, u"ok") && safe.screen() == S::recovery && safe.recovery_fault() == RecoveryFault::boot_interrupted);
+    CHECK(safe.press(K::help) && safe.recovery_fault() == RecoveryFault::settings_recovered && safe.brightness() == 70);
+    CHECK(safe.press(K::commands) && safe.press(K::escape) && primary.writes == failed_writes);
+    primary.fail = true;
+    CHECK(safe.press(K::commands) && safe.press(K::enter) && safe.reset_settings_notice() == ResetSettingsNotice::failed);
+    CHECK(primary.durable == corrupted && backup.durable == next);
+    primary.fail = false;
+    CHECK(safe.press(K::commands) && safe.press(K::enter) && safe.reset_settings_notice() == ResetSettingsNotice::restored);
+    CHECK(primary.durable == next && backup.durable == next && safe.settings_integrity() == ConfigurationIntegrity::crc_valid);
+    CHECK(!safe.recovery_can_reset() && !safe.press(K::commands));
+    CHECK(history.reads == 0 && history.writes == 0 && history.erases == 0);
+    primary.durable[5] ^= 1;
+    backup.durable[5] ^= 1;
+    CHECK(mirror.read(loaded) == SettingsStore::Read::invalid);
+    primary.state = SettingsStore::Read::missing;
+    CHECK(mirror.read(loaded) == SettingsStore::Read::invalid);
+    backup.state = SettingsStore::Read::missing;
+    CHECK(mirror.read(loaded) == SettingsStore::Read::missing);
+    return true;
+}
+
 bool recovery() {
     Store store;
     History history;
@@ -188,6 +246,6 @@ int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const std::string_view mode(argv[1]);
     if (mode == "records") return records() ? 0 : 1;
-    if (mode == "recovery") return recovery() ? 0 : 1;
+    if (mode == "recovery") return recovery() && last_good() ? 0 : 1;
     return 2;
 }

@@ -42,7 +42,7 @@ bool check_recovery_layout() {
         normal.physical_keyboard = failure.physical_keyboard = confirm.physical_keyboard = physical;
         for (int accent = 0; accent < system_accent_count; ++accent) {
             normal.accent_index = failure.accent_index = confirm.accent_index = accent;
-            for (const auto code : {RecoveryFault::settings_invalid, RecoveryFault::settings_io,
+            for (const auto code : {RecoveryFault::settings_invalid, RecoveryFault::settings_io, RecoveryFault::settings_recovered,
                                    RecoveryFault::stopwatch, RecoveryFault::wifi}) {
                 normal.recovery_fault = failure.recovery_fault = confirm.recovery_fault = code;
                 if (!bounded_change(normal, failure, {0, 91, screen_width, 98}) ||

@@ -281,10 +281,11 @@ void files_screen(const Row& row, const UiState& state) noexcept {
 }
 
 void draw_reset_confirmation(const Row &row, const UiState &state) noexcept {
-    text(row, 120, 48, "Restablecer ajustes?", row.theme.text, 1, true);
-    text(row, 120, 68, "Vuelven los valores de fabrica.", row.theme.muted, 1, true);
+    const bool recovered = state.recovery_fault == RecoveryFault::settings_recovered;
+    text(row, 120, 48, recovered ? "Restaurar copia valida?" : "Restablecer ajustes?", row.theme.text, 1, true);
+    text(row, 120, 68, recovered ? "Se reemplaza el registro danado." : "Vuelven los valores de fabrica.", row.theme.muted, 1, true);
     text(row, 120, 84, "Conserva PIN, historial y microSD.", row.theme.muted, 1, true);
-    key_hint(row, 8, "OK", "Restablecer", row.highlight, row.theme.text, 122);
+    key_hint(row, 8, "OK", recovered ? "Restaurar" : "Restablecer", row.highlight, row.theme.text, 122);
     key_hint(row, 149, state.physical_keyboard ? "Fn+`" : "ESC", "Cancelar", row.highlight, row.theme.text, 122);
 }
 
@@ -302,6 +303,10 @@ void recovery_screen(const Row &row, const UiState &state) noexcept {
     case RecoveryFault::settings_invalid:
         fault = "Ajustes no validos";
         detail = "Usando ajustes de fabrica en RAM.";
+        break;
+    case RecoveryFault::settings_recovered:
+        fault = "Copia anterior recuperada";
+        detail = "Ajustes en RAM. Falta restaurar.";
         break;
     case RecoveryFault::settings_io:
         fault = "No se pudo leer Ajustes";
@@ -322,8 +327,9 @@ void recovery_screen(const Row &row, const UiState &state) noexcept {
     case RecoveryFault::none: break;
     }
     if (state.reset_settings_notice == ResetSettingsNotice::restored &&
-        (state.recovery_fault == RecoveryFault::settings_invalid || state.recovery_fault == RecoveryFault::settings_io)) {
-        fault = "Ajustes restablecidos";
+        (state.recovery_fault == RecoveryFault::settings_invalid || state.recovery_fault == RecoveryFault::settings_io ||
+         state.recovery_fault == RecoveryFault::settings_recovered)) {
+        fault = state.recovery_fault == RecoveryFault::settings_recovered ? "Copia restaurada" : "Ajustes restablecidos";
         detail = "Guardados en el dispositivo.";
     }
     text(row, 120, 48, fault, row.theme.text, 1, true);
@@ -337,7 +343,7 @@ void recovery_screen(const Row &row, const UiState &state) noexcept {
     if (state.recovery_fault == RecoveryFault::boot_interrupted && state.safe_boot)
         key_hint(row, 83, state.physical_keyboard ? "Fn+1" : "F1", "Original", row.highlight, row.theme.text, 122);
     else if (state.recovery_can_reset)
-        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Restablecer", row.highlight, row.theme.text, 122);
+        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", state.recovery_fault == RecoveryFault::settings_recovered ? "Restaurar" : "Restablecer", row.highlight, row.theme.text, 122);
     key_hint(row, 175, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text, 122);
 }
 

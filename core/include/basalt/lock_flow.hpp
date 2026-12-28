@@ -165,7 +165,10 @@ class LockFlow {
     ConfigurationIntegrity settings_integrity() const noexcept;
     ResetSettingsNotice reset_settings_notice() const noexcept { return reset_settings_notice_; }
     RecoveryFault recovery_fault() const noexcept { return recovery_fault_; }
-    bool recovery_can_reset() const noexcept { return settings_store_ != nullptr && !safe_boot_; }
+    bool recovery_can_reset() const noexcept {
+        return settings_store_ != nullptr && !safe_boot_ &&
+            (recovery_fault_ != RecoveryFault::settings_recovered || settings_fault_ == RecoveryFault::settings_recovered);
+    }
     bool safe_boot() const noexcept { return safe_boot_; }
     const char *firmware_version() const noexcept {
         return system_.firmware_version ? system_.firmware_version() : nullptr;

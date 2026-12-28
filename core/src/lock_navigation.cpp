@@ -139,7 +139,7 @@ bool LockFlow::press_apps(LockKey key) noexcept {
     case LockKey::commands: {
         if (!settings_store_)
             return false;
-        if (safe_boot_) {
+        if (safe_boot_ || settings_fault_ == RecoveryFault::settings_recovered) {
             apps_.favorite_save_failed(true);
             return true;
         }

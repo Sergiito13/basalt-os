@@ -163,3 +163,8 @@ anterior y no cambia el disco. **Fn+2 Restablecer** (F2 en el simulador)
 pide **OK** otra vez antes de guardar valores de fábrica en el registro
 separado de Ajustes. Si falla la escritura, no aplica los cambios. Nunca
 borra el PIN, el historial guardado ni la microSD.
+
+En el simulador Windows, si existe una copia anterior válida se usa en RAM en
+lugar de los valores de fábrica. Tras verificar el PIN, F2 Restaurar y OK
+guardan explícitamente la copia. Cancelar no altera los archivos. Esta opción
+no está habilitada en la placa. Véase [copia anterior](last-good-settings.md).

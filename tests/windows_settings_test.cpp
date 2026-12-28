@@ -1,4 +1,5 @@
 #include "windows_settings.hpp"
+#include "basalt/lock_flow.hpp"
 
 #include <windows.h>
 #include <cstdio>
@@ -17,6 +18,7 @@ int main() {
     CHECK(fs::create_directory(folder));
     const auto file = folder / L"preview-settings.bin";
     const auto stage = folder / L"preview-settings.bin.tmp-synthetic";
+    const auto backup = folder / L"preview-settings-last-good.bin";
     const auto history = folder / L"preview-history.bin";
     const auto owner = folder / L"preview-credential-sentinel.bin";
     struct Cleanup {
@@ -67,10 +69,10 @@ int main() {
     unsigned count = 0;
     for (const auto &entry : fs::directory_iterator(folder)) {
         const auto path = entry.path();
-        CHECK(path == file || path == stage || path == history || path == owner);
+        CHECK(path == file || path == stage || path == history || path == owner || path == backup);
         ++count;
     }
-    CHECK(count == 4); // no extra temporary files after a controlled failure
+    CHECK(count == 5); // no extra temporary files after a controlled failure
     CHECK(store.write(updated) && store.read(raw) == SettingsStore::Read::ready && raw == updated);
     {
         std::fstream corrupt(file, std::ios::binary | std::ios::in | std::ios::out);
@@ -79,14 +81,25 @@ int main() {
         CHECK(corrupt.good());
     }
     SettingsValues loaded{};
-    CHECK(store.read(raw) == SettingsStore::Read::ready && !SettingsStore::decode(raw, loaded));
+    CHECK(store.read(raw) == SettingsStore::Read::recovered_invalid && raw == previous &&
+          SettingsStore::decode(raw, loaded) && loaded == old);
     {
         std::ofstream truncated(file, std::ios::binary | std::ios::trunc);
         truncated.write("BSET", 4);
         CHECK(truncated.good());
     }
-    CHECK(store.read(raw) == SettingsStore::Read::invalid);
-    CHECK(store.write(updated) && store.read(raw) == SettingsStore::Read::ready &&
-          SettingsStore::decode(raw, loaded) && loaded == next && unchanged() && fs::file_size(stage) == 4);
+    CHECK(store.read(raw) == SettingsStore::Read::recovered_invalid && raw == previous);
+    LockFlow preview([](const void *, std::u16string_view pin) noexcept { return pin == u"ok"; }, nullptr);
+    preview.load_settings(store);
+    CHECK(preview.settings_integrity() == ConfigurationIntegrity::recovered && preview.brightness() == 60 &&
+          fs::file_size(file) == 4);
+    CHECK(preview.type(u'x') && preview.press(LockKey::enter) && preview.screen() == LockScreen::lock);
+    CHECK(preview.type(u'o') && preview.type(u'k') && preview.press(LockKey::enter) &&
+          preview.screen() == LockScreen::recovery && preview.recovery_fault() == RecoveryFault::settings_recovered);
+    CHECK(preview.press(LockKey::commands) && preview.press(LockKey::escape) && fs::file_size(file) == 4);
+    CHECK(preview.press(LockKey::commands) && preview.press(LockKey::enter) &&
+          preview.reset_settings_notice() == ResetSettingsNotice::restored);
+    CHECK(store.read(raw) == SettingsStore::Read::ready && raw == previous &&
+          SettingsStore::decode(raw, loaded) && loaded == old && unchanged() && fs::file_size(stage) == 4);
     return 0;
 }

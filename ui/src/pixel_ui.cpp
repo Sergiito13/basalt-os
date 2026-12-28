@@ -41,6 +41,7 @@ void boot_trace(const Row &row, const BootTrace &boot) noexcept {
     item(3, d.flash, "Particion firmware");
     item(4, d.nvs, boot.simulated ? "Almacen temporal" : "Almacen NVS");
     const char *config = d.configuration == ConfigurationIntegrity::crc_valid ? "Ajustes CRC32 valido" :
+        d.configuration == ConfigurationIntegrity::recovered ? "Copia ajustes en RAM" :
         d.configuration == ConfigurationIntegrity::legacy ? "Ajustes antiguos sin CRC" :
         d.configuration == ConfigurationIntegrity::defaults ? "Ajustes por defecto" :
         d.configuration == ConfigurationIntegrity::invalid ? "Ajustes invalidos" :

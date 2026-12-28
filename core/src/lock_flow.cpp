@@ -276,14 +276,16 @@ void LockFlow::load_settings(SettingsStore &store, bool safe_boot) noexcept {
     SettingsStore::Record record{};
     SettingsValues values{};
     const auto loaded = store.read(record);
-    settings_on_disk_known_ = loaded == SettingsStore::Read::ready && SettingsStore::decode(record, values);
+    const bool recovered = SettingsStore::recovered(loaded);
+    settings_on_disk_known_ = (loaded == SettingsStore::Read::ready || recovered) && SettingsStore::decode(record, values);
     settings_need_upgrade_ = settings_on_disk_known_ && record[4] < SettingsStore::version;
-    settings_fault_ = loaded == SettingsStore::Read::io ? RecoveryFault::settings_io :
+    settings_fault_ = recovered && settings_on_disk_known_ ? RecoveryFault::settings_recovered :
+        loaded == SettingsStore::Read::io ? RecoveryFault::settings_io :
         !settings_on_disk_known_ && loaded != SettingsStore::Read::missing ? RecoveryFault::settings_invalid :
         RecoveryFault::none;
     if (settings_on_disk_known_) settings_on_disk_ = values;
     // Incomplete, unknown or invalid records never prevent the lock screen.
-    safe_boot_ = safe_boot && settings_fault_ == RecoveryFault::none;
+    safe_boot_ = safe_boot && (settings_fault_ == RecoveryFault::none || settings_fault_ == RecoveryFault::settings_recovered);
     if (safe_boot_) {
         // Overlay only startup preferences; never weaken an existing lock policy.
         values.brightness = SettingsValues{}.brightness;
@@ -300,6 +302,7 @@ void LockFlow::load_settings(SettingsStore &store, bool safe_boot) noexcept {
 
 ConfigurationIntegrity LockFlow::settings_integrity() const noexcept {
     if (!settings_store_) return ConfigurationIntegrity::unknown;
+    if (settings_fault_ == RecoveryFault::settings_recovered) return ConfigurationIntegrity::recovered;
     if (settings_fault_ == RecoveryFault::settings_io) return ConfigurationIntegrity::unreadable;
     if (settings_fault_ == RecoveryFault::settings_invalid) return ConfigurationIntegrity::invalid;
     if (!settings_on_disk_known_) return ConfigurationIntegrity::defaults;
@@ -314,8 +317,10 @@ SettingsStatus LockFlow::settings_status() const noexcept {
 
 bool LockFlow::persist_settings(SettingsValues pending) noexcept {
     // Safe preferences are temporary; never overwrite the durable record with them.
-    if (safe_boot_ || !settings_store_ || !pending.valid() ||
-        ((!settings_on_disk_known_ || settings_need_upgrade_ || !(pending == settings_on_disk_)) &&
+    const bool recovered = settings_fault_ == RecoveryFault::settings_recovered;
+    const bool restoring = screen_ == LockScreen::recovery && reset_settings_notice_ == ResetSettingsNotice::confirm;
+    if (safe_boot_ || (recovered && !restoring) || !settings_store_ || !pending.valid() ||
+        ((recovered || !settings_on_disk_known_ || settings_need_upgrade_ || !(pending == settings_on_disk_)) &&
          !settings_store_->write(SettingsStore::encode(pending)))) {
         settings_failed_ = true;
         return false;
@@ -334,7 +339,7 @@ bool LockFlow::handle_reset_confirmation(LockKey key) noexcept {
         return true;
     }
     if (key != LockKey::enter) return false;
-    const SettingsValues defaults{};
+    const SettingsValues defaults = screen_ == LockScreen::recovery && settings_fault_ == RecoveryFault::settings_recovered ? settings_on_disk_ : SettingsValues{};
     if (!persist_settings(defaults)) {
         reset_settings_notice_ = ResetSettingsNotice::failed;
         return true;
@@ -355,8 +360,12 @@ bool LockFlow::restore_boot_preferences() noexcept {
     refresh_battery_saver(true);
     if (journal_) journal_->record(EventCode::safe_boot_restored,
         system_.monotonic_ms ? system_.monotonic_ms() : 0);
-    recovery_fault_ = RecoveryFault::none;
-    screen_ = LockScreen::menu;
+    if (settings_fault_ == RecoveryFault::settings_recovered) {
+        open_recovery(settings_fault_, LockScreen::menu);
+    } else {
+        recovery_fault_ = RecoveryFault::none;
+        screen_ = LockScreen::menu;
+    }
     return true;
 }
 
@@ -552,10 +561,10 @@ bool LockFlow::press_lock(LockKey key) noexcept {
                 }
             } else {
                 selection_ = 0;
-                if (settings_fault_ != RecoveryFault::none) {
-                    open_recovery(settings_fault_, LockScreen::menu);
-                } else if (safe_boot_) {
+                if (safe_boot_) {
                     open_recovery(RecoveryFault::boot_interrupted, LockScreen::menu);
+                } else if (settings_fault_ != RecoveryFault::none) {
+                    open_recovery(settings_fault_, LockScreen::menu);
                 } else switch (unlock_destination_) {
                 case UnlockDestination::terminal: open_terminal(); break;
                 case UnlockDestination::apps:

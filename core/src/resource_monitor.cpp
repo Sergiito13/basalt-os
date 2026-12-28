@@ -263,6 +263,7 @@ const char* ResourceMonitor::value(int row) const noexcept {
     if (row == 2) {
         switch (d.configuration) {
         case ConfigurationIntegrity::crc_valid: return "CRC32 valido";
+        case ConfigurationIntegrity::recovered: return "Copia recuperada";
         case ConfigurationIntegrity::defaults: return "Por defecto";
         case ConfigurationIntegrity::legacy: return "Antiguo sin CRC";
         case ConfigurationIntegrity::invalid: return "Formato/CRC invalido";

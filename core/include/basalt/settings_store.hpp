@@ -71,7 +71,7 @@ enum class SettingsRow { brightness, accent, information, restore, timeout, dim,
 inline constexpr int settings_row_count = static_cast<int>(SettingsRow::count);
 
 enum class SettingsStatus { current, dirty, saved, failed };
-enum class RecoveryFault : std::uint8_t { none, settings_invalid, settings_io, stopwatch, wifi, boot_interrupted };
+enum class RecoveryFault : std::uint8_t { none, settings_invalid, settings_io, stopwatch, wifi, boot_interrupted, settings_recovered };
 enum class ResetSettingsNotice : std::uint8_t { none, confirm, restored, failed };
 
 class SettingsStore {
@@ -80,7 +80,10 @@ class SettingsStore {
     static constexpr int bytes = 25;
     static constexpr std::uint8_t version = 12;
     using Record = std::array<std::uint8_t, bytes>;
-    enum class Read { ready, missing, invalid, io };
+    enum class Read { ready, missing, invalid, io, recovered_missing, recovered_invalid, recovered_io };
+    static constexpr bool recovered(Read value) noexcept {
+        return value == Read::recovered_missing || value == Read::recovered_invalid || value == Read::recovered_io;
+    }
     virtual Read read(Record &) noexcept = 0;
     virtual bool write(const Record &) noexcept = 0;
 

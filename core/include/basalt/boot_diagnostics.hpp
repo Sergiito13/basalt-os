@@ -44,14 +44,15 @@ struct FlashObservation {
     bool read_failed = false;
 };
 
-enum class ConfigurationIntegrity : std::uint8_t { unknown, defaults, legacy, crc_valid, invalid, unreadable };
+enum class ConfigurationIntegrity : std::uint8_t { unknown, defaults, legacy, crc_valid, invalid, unreadable, recovered };
 
 constexpr CheckState configuration_status(ConfigurationIntegrity value) noexcept {
     switch (value) {
     case ConfigurationIntegrity::unknown: return CheckState::unknown;
     case ConfigurationIntegrity::crc_valid: return CheckState::ok;
     case ConfigurationIntegrity::defaults: return CheckState::deferred;
-    case ConfigurationIntegrity::legacy: return CheckState::warning;
+    case ConfigurationIntegrity::legacy:
+    case ConfigurationIntegrity::recovered: return CheckState::warning;
     case ConfigurationIntegrity::invalid:
     case ConfigurationIntegrity::unreadable: return CheckState::failed;
     }

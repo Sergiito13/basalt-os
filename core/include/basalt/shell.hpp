@@ -30,6 +30,15 @@ struct SystemControls {
     const EventLog *event_log = nullptr;
     DegradedMode degraded{};
     HardwareCapabilities hardware{};
+    AppMemoryAdmission memory_admission{};
+    RequirementCheck admission(AppRequirement required, AppMemoryBudget budget) const noexcept {
+        const auto result = requirements(required);
+        if (!result.allowed || memory_admission.allows(budget)) return result;
+        return {RequirementResource::memory, CapabilityState::pending, false};
+    }
+    RequirementCheck document_admission() const noexcept {
+        return admission(AppRequirement::documents, document_app_memory);
+    }
     RequirementCheck requirements(AppRequirement required) const noexcept {
         return check_app_requirement(required, degraded, hardware, monotonic_ms != nullptr);
     }

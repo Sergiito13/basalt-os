@@ -87,6 +87,7 @@ class ResourceMonitor {
     const char* hardware_value(int row) const noexcept;
     const char* hardware_result(ManualResult result) const noexcept;
     bool hardware_simulated() const noexcept { return source_ == Source::windows; }
+    Source source() const noexcept { return source_; }
 
   private:
     std::array<std::array<Value, rows>, 2> lines_{};

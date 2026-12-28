@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basalt/degraded_mode.hpp"
+#include "basalt/app_memory_budget.hpp"
 #include "basalt/hardware_capabilities.hpp"
 
 #include <cstdint>
@@ -45,7 +46,7 @@ inline const char *requirement_note(RequirementCheck check) noexcept {
     switch (check.resource) {
     case R::none: return nullptr;
     case R::clock: return "Reloj no disponible";
-    case R::memory: return "RAM critica";
+    case R::memory: return check.state == S::failed ? "RAM critica" : "RAM: margen bajo";
     case R::storage:
         switch (check.state) {
         case S::unknown: return check.allowed ? "microSD sin medir" : "microSD limitada";

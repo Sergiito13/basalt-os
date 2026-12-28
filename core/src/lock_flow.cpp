@@ -195,9 +195,11 @@ bool LockFlow::observe_media_health(MediaDiagnostic state) noexcept {
 }
 
 bool LockFlow::observe_memory_margin(Bytes largest) noexcept {
+    const bool admission_changed = system_.memory_admission.observe(largest);
     const auto change = system_.degraded.memory(largest);
     if (change == DegradedChange::entered) invalidate_parked_documents(false);
-    return record_degradation(change, EventCode::degraded_ram, EventCode::recovered_ram);
+    return record_degradation(change, EventCode::degraded_ram, EventCode::recovered_ram) ||
+           (admission_changed && (screen_ == LockScreen::menu || screen_ == LockScreen::monitor));
 }
 
 bool LockFlow::observe_wifi_health(bool failed) noexcept {

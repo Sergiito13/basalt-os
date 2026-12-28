@@ -186,6 +186,7 @@ struct UiState {
     const AppLifecycle *supervisor = nullptr;
     SessionView sessions{};
     RequirementCheck app_requirement{}, document_requirement{};
+    AppMemoryState app_memory_state = AppMemoryState::unknown;
     bool app_clock = false, app_clock_changed = false;
     ResourceMonitor::Mask monitor_changed = 0;
     int brightness = 100;

@@ -22,6 +22,8 @@ struct InstalledApp {
     const char *name;
     const char *category;
     AppRequirement requirement = AppRequirement::none;
+    // Shared fixed session buffers: zero additional heap reserve on launch.
+    AppMemoryBudget memory = fixed_app_memory;
 };
 
 // Built-ins are installed with the firmware. No executable files are loaded.

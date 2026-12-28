@@ -248,6 +248,21 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
             text(row, 102, y, margin, color);
         } else text(row, 102, y, value, color);
     }
+    if (monitor->page() == 2) {
+        const auto state_memory = state.app_memory_state;
+        const bool limited = state_memory == AppMemoryState::limited ||
+                             state_memory == AppMemoryState::unknown_limited;
+        text(row, 8, monitor_layout::row_top(4), "Apps fijas: 0 B extra", row.theme.muted);
+        text(row, 8, monitor_layout::row_top(5), "Docs est.: 24 KiB", row.theme.muted);
+        const auto *source = monitor->source() == ResourceMonitor::Source::cardputer ? "ADV" :
+            monitor->source() == ResourceMonitor::Source::windows ? "SIM" : "N/D";
+        char label[35]{};
+        const auto *admission = state_memory == AppMemoryState::unknown ? "N/D" :
+            state_memory == AppMemoryState::unknown_limited ? "Limitada N/D" :
+            limited ? "Limitada" : "Libre";
+        std::snprintf(label, sizeof label, "Docs %s: %s", source, admission);
+        text(row, 8, monitor_layout::row_top(6), label, limited ? row.theme.danger : row.theme.text);
+    }
     row.fill(4, 117, 232, 1, row.theme.border);
     if (monitor->page() == 3) {
         key_hint(row, 4, state.physical_keyboard ? "Fn+^v" : "^v", "Pag");

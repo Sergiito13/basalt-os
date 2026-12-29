@@ -338,6 +338,16 @@ target_link_libraries(basalt_system_fuzzing_test PRIVATE basalt_core)
 foreach(scenario settings commands paths files)
     add_test(NAME core.fuzz_${scenario} COMMAND basalt_system_fuzzing_test ${scenario})
 endforeach()
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_session_security_test session_security_test.cpp
+        ../firmware/cardputer-adv/main/runtime_snapshot.cpp)
+    target_include_directories(basalt_session_security_test PRIVATE
+        ../firmware/cardputer-adv/main ../simulator/src)
+    target_link_libraries(basalt_session_security_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    foreach(scenario privacy actions recovery parked-wake tasks-report)
+        add_test(NAME core.session_security_${scenario} COMMAND basalt_session_security_test ${scenario})
+    endforeach()
+endif()
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

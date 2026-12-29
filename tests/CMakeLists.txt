@@ -332,6 +332,12 @@ add_executable(basalt_integrity_test integrity_test.cpp)
 target_link_libraries(basalt_integrity_test PRIVATE basalt_core)
 add_test(NAME core.integrity COMMAND basalt_integrity_test)
 
+# Deterministic bounded fuzzing of real portable entry points; also run under host sanitizers.
+add_executable(basalt_system_fuzzing_test system_fuzzing_test.cpp)
+target_link_libraries(basalt_system_fuzzing_test PRIVATE basalt_core)
+foreach(scenario settings commands paths files)
+    add_test(NAME core.fuzz_${scenario} COMMAND basalt_system_fuzzing_test ${scenario})
+endforeach()
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

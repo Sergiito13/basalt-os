@@ -86,6 +86,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     case Screen::wifi_inspector:
     case Screen::apps:
     case Screen::sessions:
+    case Screen::global_search:
     case Screen::app_tool:
         state.menu_demo_status = true;
         break;

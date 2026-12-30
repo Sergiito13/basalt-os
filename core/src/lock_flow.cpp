@@ -47,6 +47,9 @@ bool LockFlow::poll_auto_lock() noexcept {
 }
 
 bool LockFlow::lock_and_resume() noexcept {
+    if (screen_ == LockScreen::global_search) {
+        global_search_.clear(); screen_ = LockScreen::menu;
+    }
     const bool settings = in_settings();
     monitor_.cancel_hardware();
     monitor_.close_capabilities();
@@ -264,6 +267,7 @@ bool LockFlow::type(char16_t character) noexcept {
         if (test_key_count_ < 9999) ++test_key_count_;
         return true;
     }
+    if (screen_ == LockScreen::global_search) return global_search_.type(character);
     if (screen_ == LockScreen::terminal) return shell_.type(character);
     if (screen_ == LockScreen::editor) return editor_.insert(character);
     if (screen_ == LockScreen::app_tool) return app_lifecycle_.foreground() && apps_.type(character);
@@ -444,6 +448,7 @@ void LockFlow::open_terminal() noexcept {
 }
 
 void LockFlow::power_off() noexcept {
+    global_search_.clear();
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
         screen_ == LockScreen::battery_settings ||
@@ -517,6 +522,7 @@ bool LockFlow::press(LockKey key) noexcept {
     switch (screen_) {
     case LockScreen::sessions: return press_session_dock(key);
     case LockScreen::menu: return press_menu(key);
+    case LockScreen::global_search: return press_global_search(key);
     case LockScreen::apps: return press_apps(key);
     case LockScreen::app_tool: return press_app_tool(key);
     case LockScreen::viewer: return press_viewer(key);

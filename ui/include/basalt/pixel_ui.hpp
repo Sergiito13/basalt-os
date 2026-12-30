@@ -13,6 +13,7 @@
 #include "basalt/header_notice.hpp"
 #include "basalt/wifi_inspector.hpp"
 #include "basalt/session_dock.hpp"
+#include "basalt/global_search.hpp"
 
 #include <cstdint>
 
@@ -20,7 +21,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions };
+enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search };
 
 namespace terminal_layout {
 inline constexpr int footer_top = 119;
@@ -183,6 +184,8 @@ struct UiState {
     const HardwareCapabilities *hardware_capabilities = nullptr;
     const StorageManager *storage = nullptr;
     const Apps *apps = nullptr;
+    const GlobalSearch *global_search = nullptr;
+    bool global_search_available = false;
     const AppLifecycle *supervisor = nullptr;
     SessionView sessions{};
     RequirementCheck app_requirement{}, document_requirement{};

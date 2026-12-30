@@ -143,6 +143,8 @@ class Shell {
         const char* arguments = nullptr;
         const char* example = nullptr;
     };
+    static int catalogue_count() noexcept;
+    static CommandHit catalogue_hit(int index) noexcept;
     static constexpr int palette_rows = 5;
     bool open_palette() noexcept;
     bool close_palette() noexcept;

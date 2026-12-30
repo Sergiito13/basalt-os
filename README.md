@@ -197,6 +197,10 @@ Basalto sigue de fábrica. Usa `alias nombre comando` para atajos de
 lectura o `set nombre valor` y `echo $nombre` para texto literal.
 [Controles y persistencia](docs/shell-v2-roadmap.md#fase-7-identidad-canaria-y-personalización).
 
+## Buscador global
+
+Desde el escritorio desbloqueado, pulsa Tab para buscar aplicaciones, ajustes y ayuda de comandos. Las flechas arriba/abajo desplazan la selección, OK abre la aplicación o destaca el ajuste correspondiente, y Esc vuelve al escritorio. Los comandos muestran solamente su ayuda: no se ejecutan. El buscador es bilingüe, no consulta archivos ni historial, no conserva la consulta y no abre sesiones aparcadas. El acceso a Inspector Wi-Fi depende del proveedor disponible; en su ausencia, busca Red.
+
 ## Ajustes
 
 Consulta los [controles de Ajustes](docs/settings.md): brillo, acento e información del equipo.

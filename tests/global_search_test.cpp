@@ -173,6 +173,11 @@ int main(int argc, char **) {
         s.type(c);
     CHECK(s.hit(0).kind == SearchKind::wifi);
     CHECK(s.erase() && s.selection() == 0);
+    s.open();
+    for (auto c : std::u16string_view(u"informaci\u00f3n"))
+        CHECK(s.type(c));
+    CHECK(s.hit(0).kind == SearchKind::setting &&
+          s.hit(0).target == static_cast<std::uint8_t>(SettingsRow::information));
     static_assert(sizeof(LockFlow) < 12288);
     std::printf("LockFlow=%zu search=%zu\n", sizeof(LockFlow), sizeof(GlobalSearch));
     return 0;

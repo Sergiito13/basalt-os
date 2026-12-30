@@ -45,26 +45,26 @@ class GlobalSearch {
             return false;
         // The device keyboard is ASCII; accept common Spanish accented letters as well.
         switch (c) {
-        case u'á':
-        case u'Á':
+        case u'\u00e1':
+        case u'\u00c1':
             c = u'a';
             break;
-        case u'é':
-        case u'É':
+        case u'\u00e9':
+        case u'\u00c9':
             c = u'e';
             break;
-        case u'í':
-        case u'Í':
+        case u'\u00ed':
+        case u'\u00cd':
             c = u'i';
             break;
-        case u'ó':
-        case u'Ó':
+        case u'\u00f3':
+        case u'\u00d3':
             c = u'o';
             break;
-        case u'ú':
-        case u'Ú':
-        case u'ü':
-        case u'Ü':
+        case u'\u00fa':
+        case u'\u00da':
+        case u'\u00fc':
+        case u'\u00dc':
             c = u'u';
             break;
         }

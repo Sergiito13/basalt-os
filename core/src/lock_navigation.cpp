@@ -6,6 +6,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
     const int previous = selection_;
     switch (key) {
     case LockKey::help: return open_notifications();
+    case LockKey::commands: return open_quick_settings();
     case LockKey::tab:
         if (!can_global_search()) return false;
         global_search_.open(wifi_ != nullptr); screen_ = LockScreen::global_search; return true;
@@ -87,6 +88,7 @@ bool LockFlow::press_global_search(LockKey key) noexcept {
         if (dock_.occupied()) return false; // Never replace a parked session.
         search.clear(); screen_ = LockScreen::menu;
         if (hit.kind == SearchKind::notifications) return open_notifications();
+        if (hit.kind == SearchKind::quick_settings) return open_quick_settings();
         if (hit.kind == SearchKind::launcher) {
             selection_ = hit.target; return press_menu(LockKey::enter);
         }

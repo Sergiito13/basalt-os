@@ -76,6 +76,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
     case Screen::sessions: sessions_screen(row, state); break;
     case Screen::global_search: global_search_screen(row, state); break;
     case Screen::notifications: notification_screen(row, state); break;
+    case Screen::quick_settings: quick_settings_screen(row, state); break;
     case Screen::app_tool: app_tool_screen(row, state); break;
     case Screen::files: files_screen(row, state); break;
     case Screen::editor: editor_screen(row, state); break;

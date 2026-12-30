@@ -108,6 +108,7 @@ void terminal_settings_screen(const Row&, const UiState&) noexcept;
 void security_screen(const Row&, const UiState&, bool changing) noexcept;
 void global_search_screen(const Row&, const UiState&) noexcept;
 void notification_screen(const Row&, const UiState&) noexcept;
+void quick_settings_screen(const Row&, const UiState&) noexcept;
 void apps_screen(const Row&, const UiState&) noexcept;
 void app_tool_screen(const Row&, const UiState&) noexcept;
 void wifi_screen(const Row&, const UiState&) noexcept;

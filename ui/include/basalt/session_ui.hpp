@@ -57,6 +57,8 @@ constexpr Screen session_screen(LockScreen screen) noexcept {
         return Screen::global_search;
     case LockScreen::notifications:
         return Screen::notifications;
+    case LockScreen::quick_settings:
+        return Screen::quick_settings;
     }
     return Screen::lock;
 }

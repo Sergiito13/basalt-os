@@ -19,7 +19,7 @@ bool strong_local_key(std::u16string_view value) noexcept {
 }
 
 bool LockFlow::in_settings() const noexcept {
-    return screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
+    return screen_ == LockScreen::settings || screen_ == LockScreen::quick_settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
         screen_ == LockScreen::battery_settings ||
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key ||
@@ -468,7 +468,7 @@ void LockFlow::open_terminal() noexcept {
 void LockFlow::power_off() noexcept {
     notifications_.reset();
     global_search_.clear();
-    if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
+    if (screen_ == LockScreen::settings || screen_ == LockScreen::quick_settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
         screen_ == LockScreen::battery_settings ||
         screen_ == LockScreen::security_settings || screen_ == LockScreen::change_key)
@@ -543,6 +543,7 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockScreen::menu: return press_menu(key);
     case LockScreen::global_search: return press_global_search(key);
     case LockScreen::notifications: return press_notifications(key);
+    case LockScreen::quick_settings: return press_quick_settings(key);
     case LockScreen::apps: return press_apps(key);
     case LockScreen::app_tool: return press_app_tool(key);
     case LockScreen::viewer: return press_viewer(key);

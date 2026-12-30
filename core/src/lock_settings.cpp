@@ -5,6 +5,35 @@
 
 namespace basalt {
 
+bool LockFlow::open_quick_settings() noexcept {
+    if (!can_global_search()) return false;
+    settings_selection_ = 0;
+    settings_at_entry_ = settings_values();
+    settings_saved_ = settings_failed_ = false;
+    screen_ = LockScreen::quick_settings;
+    return true;
+}
+
+bool LockFlow::press_quick_settings(LockKey key) noexcept {
+    switch (key) {
+    case LockKey::escape:
+        apply_settings(settings_at_entry_);
+        screen_ = LockScreen::menu;
+        return true;
+    case LockKey::up: case LockKey::down:
+        settings_selection_ = (settings_selection_ + (key == LockKey::up ? 2 : 1)) % 3;
+        return true;
+    case LockKey::commands: return save_settings();
+    case LockKey::left: case LockKey::right:
+        if (settings_selection_ == 0) return adjust_setting(SettingsRow::brightness, key == LockKey::right ? 1 : -1);
+        if (settings_selection_ == 1) return press_battery_settings(key);
+        return false; // Audio has no provider or editable setting.
+    case LockKey::enter:
+        return settings_selection_ == 1 && press_battery_settings(key);
+    default: return false;
+    }
+}
+
 bool LockFlow::press_settings(LockKey key) noexcept {
     const auto row = static_cast<SettingsRow>(settings_selection_);
     switch (key) {

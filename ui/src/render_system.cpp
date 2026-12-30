@@ -505,6 +505,54 @@ void simulated_power_screen(const Row &row, const UiState &state) noexcept {
     key_hint(row, 160, "ESC", "Volver", row.highlight, row.theme.text, 122);
 }
 
+void quick_settings_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status && state.battery_percent >= 0);
+    text(row,9,19,"Ajustes rapidos",row.theme.text);
+    const bool failed=state.settings_status==SettingsStatus::failed;
+    const bool dirty=state.settings_status==SettingsStatus::dirty;
+    const bool saved=state.settings_status==SettingsStatus::saved;
+    text(row,160,20,failed?"ERROR":dirty?"PENDIENTE":saved?"GUARDADO":"LISTO",failed?row.theme.danger:row.theme.muted);
+    for(int i=0;i<3;++i) {
+        const int y=32+i*26;
+        const bool selected=i==state.settings_selection;
+        row.fill(9,y+1,222,22,selected&&state.accent_index==0?row.theme.selected_app_card:row.theme.app_card);
+        outline(row,{8,y,232,y+24},selected?row.highlight:row.theme.border);
+        if(i==0) {
+            text(row,13,y+3,"Brillo",row.theme.text);
+            char brightness[12]{};
+            const int percent=std::clamp(state.settings_brightness,10,100);
+            std::snprintf(brightness,sizeof brightness,"< %d%% >",percent);
+            text(row,225-static_cast<int>(std::strlen(brightness))*6,y+3,brightness,row.highlight);
+            row.fill(13,y+15,104,4,row.theme.border);
+            row.fill(13,y+15,104*percent/100,4,row.highlight);
+            text(row,127,y+13,state.battery_saver_active&&percent>LockFlow::battery_saver_brightness?"Max. 35% ahorro":"Vista previa",row.theme.muted);
+        } else if(i==1) {
+            text(row,13,y+3,"Ahorro energia",row.theme.text);
+            const auto mode=state.battery_saver_pending;
+            const auto threshold=battery_threshold(mode);
+            char automatic[18]{};
+            if(threshold)std::snprintf(automatic,sizeof automatic,"< Auto %d%% >",threshold);
+            const char *label=threshold?automatic:mode==BatterySaver::manual?"< Manual >":"< Desactivado >";
+            text(row,225-static_cast<int>(std::strlen(label))*6,y+3,label,row.highlight);
+            char battery[40]{};
+            if(state.battery_percent<0)
+                std::snprintf(battery,sizeof battery,"Actual: %s / Bateria N/D",state.battery_saver_active?"activo":"inactivo");
+            else
+                std::snprintf(battery,sizeof battery,"Actual: %s / Bateria %d%%",state.battery_saver_active?"activo":"inactivo",state.battery_percent);
+            text(row,13,y+13,battery,row.theme.muted);
+        } else {
+            text(row,13,y+3,"Sonido",row.theme.muted);
+            text(row,207,y+3,"N/D",row.theme.muted);
+            // Audio is intentionally unsupported until a real provider exists.
+            text(row,13,y+13,"Sin controlador",row.theme.muted);
+        }
+    }
+    row.fill(8,117,224,1,row.theme.text);
+    key_hint(row,8,state.physical_keyboard?"Fn+2":"F2","Guardar",row.highlight,row.theme.text,122,3);
+    description(row,99,124,"Flechas",row.theme.text);
+    key_hint(row,161,state.physical_keyboard?"Fn+`":"ESC",dirty||failed?"Cancelar":"Volver",row.highlight,row.theme.text,122,3);
+}
+
 void battery_settings_screen(const Row &row, const UiState &state) noexcept {
     if (state.power_settings_available) {
         simulated_power_screen(row, state);

@@ -474,9 +474,10 @@ class Preview {
               painted_state_->power_profile != state.power_profile ||
               painted_state_->power_selection != state.power_selection ||
               painted_state_->power_status != state.power_status)) ||
-            (state.screen == Screen::settings && (painted_state_->settings_selection != state.settings_selection ||
+            ((state.screen == Screen::settings || state.screen == Screen::quick_settings) && (painted_state_->settings_selection != state.settings_selection ||
                 painted_state_->settings_status != state.settings_status ||
                 painted_state_->settings_brightness != state.settings_brightness ||
+                painted_state_->battery_saver_pending != state.battery_saver_pending ||
                 painted_state_->display_timeout != state.display_timeout ||
                 painted_state_->dim_before_off != state.dim_before_off ||
                 painted_state_->key_repeat != state.key_repeat))) {

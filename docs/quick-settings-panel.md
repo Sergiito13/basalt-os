@@ -1,0 +1,11 @@
+# Panel de ajustes rápidos (plan previo)
+
+- Reutiliza LockFlow, SettingsValues, persist_settings/save_settings, adjust_setting y press_battery_settings; sin otro estado ni configuración, sin nueva escritura. Brillo 10–100 % (paso 10), ahorro en los cinco modos existentes. Preview del brillo; ahorro no se aplica hasta F2 Guardar. Esc cancela solo cambios sin guardar, como Ajustes. F2 desde escritorio, Fn+2 físico; flechas; búsqueda Ajustes rápidos.
+- Audio: HardwareCapabilities::audio = unsupported (documentación hardware-capabilities.md). Mostrar N/D / Sin controlador, sin inventar slider, nivel, volumen, tono ni dispositivo. No contratar/instalar audio.
+- Reutilizar settings_selection_ y proyección UiState existente, sin aumentar sizeof(LockFlow) (base 12280/12288) ni UiState (360). Sin heap/framebuffer nuevo. Pantalla renderer 240×135 con encabezado, tarjetas, paleta y footer nativos. Sin cambios en física, hardware, red ni notificaciones.
+- Solo menú desbloqueado normal y sin sesión aparcada; no accesible en lock, apagado, recovery o safe. F2 Guardar usa el contrato de ajustes ya existente; sin grabación automática. Auto/quick lock y power-off revierte cambios pendientes.
+- TDD: límites, navegación, audio N/D, no escritura hasta guardar, error, rollback, persistencia real de ahorro, locked/safe/parked, búsqueda, aviso existente, renderer normal y físico (todos los estados siempre renderizados para cobertura). Pruebas host y arquitectura. Físico pendiente.
+
+## Resultado local
+
+Windows x86-64, Clang 23.1.7: Debug/Release 175/175 cada uno, sin avisos de compilación. LockFlow 12280 bytes (sin incremento, margen 8 sobre el máximo 12288), UiState 360 bytes (sin incremento); son tamaños de host, no una medición de memoria libre en la placa. Bridge Release: 36 frames reales verificando F2, cambio de brillo, ESC, búsqueda, sonido bloqueado y F1 avisos. Capturas del renderer compartido a 240×135, ampliadas ×4 sin interpolación, con la escala de brillo efectiva. El 50% de batería mostrado en la prueba es una entrada sintética, no una medición física. Pendiente CI ADV y validación física. Las fuentes de audio no están implementadas y quedan fuera del panel; la fila es solo informativa.

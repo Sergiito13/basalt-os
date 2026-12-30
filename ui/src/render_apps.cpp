@@ -105,7 +105,7 @@ void global_search_screen(const Row &row, const UiState &state) noexcept {
         row.fill(9,y+1,222,18,selected&&state.accent_index==0?row.theme.selected_app_card:row.theme.app_card);
         outline(row,{8,y,232,y+20},selected?row.highlight:row.theme.border);
         text(row,13,y+3,h.name,row.theme.text);
-        const char* type=(h.kind==SearchKind::app||h.kind==SearchKind::wifi)?"APP":h.kind==SearchKind::setting?"AJUSTE":(h.kind==SearchKind::launcher||h.kind==SearchKind::notifications)?"MENU":"AYUDA";
+        const char* type=(h.kind==SearchKind::app||h.kind==SearchKind::wifi)?"APP":h.kind==SearchKind::setting?"AJUSTE":(h.kind==SearchKind::launcher||h.kind==SearchKind::notifications||h.kind==SearchKind::quick_settings)?"MENU":"AYUDA";
         description(row,13,y+12,h.summary,row.theme.muted);
         description(row,199,y+4,type,row.highlight);
     }

@@ -19,9 +19,11 @@ public:
     Result poll(WifiScan &scan) noexcept override {
         if (waiting_ && --waiting_) return Result::pending;
         scan.count = 0;
-        add(scan, 1, "Casa_2G", 6, channel_ ? std::max(-85, -55 - (sequence_ = std::min(sequence_ + 1, 30))) : -52, 72, "WPA2");
-        add(scan, 2, "Estudio", 6, -67, -1, "WPA3");
-        add(scan, 3, "Invitados", 11, -73, -1, "WPA2");
+        add(scan, 1, "Casa_2G", 6, channel_ ? std::max(-85, -55 - (sequence_ = std::min(sequence_ + 1, 30))) : -52, 72, WifiAuth::wpa2);
+        add(scan, 2, "Estudio", 6, -67, -1, WifiAuth::wpa3);
+        add(scan, 3, "Invitados", 11, -73, -1, WifiAuth::mixed23);
+        add(scan, 4, "Portal_DEMO", 1, -78, -1, WifiAuth::open);
+        add(scan, 5, "OWE_DEMO", 11, -83, -1, WifiAuth::owe);
         return Result::ready;
     }
     void cancel() noexcept override { waiting_ = sequence_ = 0; }
@@ -29,9 +31,9 @@ public:
     bool connection_available() const noexcept override { return true; }
     bool connect(const WifiAccessPoint &point, std::string_view key) noexcept override {
         // Never consult Windows radio, stores or network. No key is retained.
-        if (point.bssid.back() != 1 && point.bssid.back() != 3) return false;
+        if (!wifi_phase_a_auth(point.auth)) return false;
         link_wait_ = 3;
-        link_ok_ = key == "demo-key";
+        link_ok_ = wifi_requires_password(point.auth) ? key == "demo-key" : key.empty();
         return true;
     }
     LinkResult poll_link(IPv4 &out) noexcept override {
@@ -47,7 +49,7 @@ private:
     bool link_ok_ = false;
     int waiting_ = 0, channel_ = 0, sequence_ = 0, target_ = 0;
 
-    void add(WifiScan &scan, int id, const char *name, int channel, int rssi, int busy, const char *security) noexcept {
+    void add(WifiScan &scan, int id, const char *name, int channel, int rssi, int busy, WifiAuth auth) noexcept {
         if ((channel_ && channel != channel_) || (target_ && id != target_)) return;
         auto &point = scan.points[scan.count++];
         point = {};
@@ -56,7 +58,7 @@ private:
         point.channel = channel;
         point.rssi = rssi;
         point.busy = busy;
-        point.security = security;
+        point.auth = auth;
     }
 };
 } // namespace basalt::preview

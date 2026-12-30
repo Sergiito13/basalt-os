@@ -227,7 +227,7 @@ bool launcher_and_pixels() {
     CHECK(key(2) && flow.screen() == LockScreen::wifi_inspector);
     CHECK(flow.poll_wifi() && flow.wifi()->scanning());
     CHECK(!flow.poll_wifi() && !flow.poll_wifi() && flow.poll_wifi());
-    CHECK(flow.wifi()->scan().count == 3);
+    CHECK(flow.wifi()->scan().count == 5);
     CHECK(key(2) && flow.wifi()->channel() == 6 && flow.wifi()->occupancy() == 72);
     UiState ui{};
     ui.screen = Screen::wifi_inspector;
@@ -254,9 +254,9 @@ public:
         out.count = 2;
         out.points[0] = ap(1, 6, -45);
         out.points[0].name = {'D','E','M','O'};
-        out.points[0].security = "WPA2";
+        out.points[0].auth = WifiAuth::wpa2;
         out.points[1] = ap(2, 6, -60);
-        out.points[1].security = "WPA2"; // sanitized SSID must not become a target.
+        out.points[1].auth = WifiAuth::wpa2; // sanitized SSID must not become a target.
         return Result::ready;
     }
     void cancel() noexcept override {}
@@ -347,5 +347,81 @@ bool connection_lifecycle() {
     std::printf("LockFlow=%zu UiState=%zu WifiInspector=%zu\n", sizeof(LockFlow), sizeof(UiState), sizeof(WifiInspector));
     return true;
 }
+
+class AuthSurvey final : public WifiSurvey {
+public:
+    bool start(int, const WifiAccessPoint::Address *) noexcept override { ++scans; return true; }
+    Result poll(WifiScan &out) noexcept override {
+        constexpr WifiAuth modes[] = {WifiAuth::wpa2, WifiAuth::wpa3, WifiAuth::mixed23, WifiAuth::open,
+                                     WifiAuth::owe, WifiAuth::wep, WifiAuth::wpa, WifiAuth::enterprise};
+        out.count = 8;
+        for (int i = 0; i < out.count; ++i) {
+            out.points[i] = ap(i + 1, 6, -40 - i);
+            out.points[i].name = {'D','E','M','O'};
+            out.points[i].auth = modes[i];
+        }
+        return Result::ready;
+    }
+    void cancel() noexcept override {}
+    bool connection_available() const noexcept override { return true; }
+    bool connect(const WifiAccessPoint &point, std::string_view key) noexcept override {
+        ++connections;
+        chosen = point;
+        correct_key = wifi_requires_password(point.auth) ? key == "demo-key" : key.empty();
+        return correct_key;
+    }
+    LinkResult poll_link(IPv4 &out) noexcept override { out = {192, 0, 2, 55}; return LinkResult::connected; }
+    bool disconnect() noexcept override { ++disconnects; return true; }
+    WifiAccessPoint chosen{};
+    bool correct_key = false;
+    int scans = 0, connections = 0, disconnects = 0;
+};
+
+bool phase_a_modes() {
+    using L = WifiInspector::Link;
+    CHECK(wifi_auth_matches(WifiAuth::mixed23, WifiAuth::wpa3));
+    CHECK(!wifi_auth_matches(WifiAuth::mixed23, WifiAuth::wpa2));
+    CHECK(!wifi_auth_matches(WifiAuth::owe, WifiAuth::open));
+    CHECK(!wifi_auth_matches(WifiAuth::mixed12, WifiAuth::wpa));
+    CHECK(!wifi_auth_matches(WifiAuth::enterprise, WifiAuth::enterprise));
+    AuthSurvey radio;
+    WifiInspector wifi;
+    wifi.open(&radio);
+    CHECK(wifi.poll(0) && wifi.poll(1) && radio.scans == 1);
+    constexpr WifiAuth modes[] = {WifiAuth::wpa2, WifiAuth::wpa3, WifiAuth::mixed23, WifiAuth::open, WifiAuth::owe};
+    for (int i = 0; i < 5; ++i) {
+        CHECK(wifi.can_connect() && wifi.open_connection() && radio.connections == i);
+        CHECK(wifi.target().auth == modes[i] && wifi.target().bssid.back() == i + 1);
+        if (wifi_requires_password(modes[i])) {
+            CHECK(wifi.link() == L::password && !wifi.activate(10));
+            for (auto c : std::u16string_view(u"demo-key")) CHECK(wifi.type(c));
+        } else {
+            CHECK(wifi.link() == L::confirm && !wifi.type(u'x') && wifi.password_size() == 0);
+        }
+        CHECK(wifi.activate(10) && radio.chosen.auth == modes[i] && radio.correct_key && wifi.password_size() == 0);
+        CHECK(wifi.poll(11) && wifi.link() == L::connected);
+        CHECK(wifi.activate() && wifi.link() == L::disconnected && wifi.escape());
+        CHECK(wifi.move(0, 1));
+    }
+    CHECK(!wifi.can_connect() && !wifi.open_connection()); // legacy WEP
+    CHECK(wifi.move(0, 1) && !wifi.can_connect()); // legacy WPA
+    CHECK(wifi.move(0, 1) && !wifi.can_connect()); // Enterprise deliberately postponed
+    CHECK(wifi.open_manual_connection() && wifi.link() == L::ssid && radio.connections == 5);
+    CHECK(!wifi.activate() && !wifi.type(u'\u00e9'));
+    for (auto c : std::u16string_view(u"Hidden-demo")) CHECK(wifi.type(c));
+    CHECK(wifi.activate() && wifi.link() == L::auth);
+    CHECK(wifi.move(1, 0) && wifi.target().auth == WifiAuth::wpa3);
+    CHECK(wifi.activate() && wifi.link() == L::password && radio.connections == 5);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(wifi.type(c));
+    CHECK(wifi.activate(10) && radio.connections == 6 && radio.scans == 1);
+    CHECK(radio.chosen.channel == 0 && radio.chosen.bssid == WifiAccessPoint::Address{});
+    CHECK(std::string_view(radio.chosen.name.data()) == "Hidden-demo" && radio.chosen.auth == WifiAuth::wpa3);
+    CHECK(wifi.cancel_task() && wifi.link() == L::cancelled && wifi.escape());
+    CHECK(wifi.open_manual_connection() && wifi.type(u'A') && wifi.cancel_task());
+    CHECK(wifi.target().name[0] == 0 && wifi.link() == L::cancelled); // clear draft SSID
+    CHECK(!wifi.activate()); // no retry an empty manual draft
+    CHECK(wifi.escape() && radio.connections == 6 && radio.disconnects == 6);
+    return true;
 }
-int main() { return model() && cancellation() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() && connection_lifecycle() ? 0 : 1; }
+}
+int main() { return model() && cancellation() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() && connection_lifecycle() && phase_a_modes() ? 0 : 1; }

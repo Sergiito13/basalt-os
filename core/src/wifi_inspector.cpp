@@ -25,6 +25,22 @@ void clean(WifiAccessPoint &ap) noexcept {
     if (ap.busy < 0 || ap.busy > 100) ap.busy = -1;
 }
 }
+const char *wifi_auth_label(WifiAuth auth) noexcept {
+    switch (auth) {
+    case WifiAuth::open: return "Abierta";
+    case WifiAuth::owe: return "OWE";
+    case WifiAuth::wep: return "WEP";
+    case WifiAuth::wpa: return "WPA";
+    case WifiAuth::wpa2: return "WPA2";
+    case WifiAuth::mixed12: return "WPA/WPA2";
+    case WifiAuth::wpa3: return "WPA3";
+    case WifiAuth::mixed23: return "WPA2/3";
+    case WifiAuth::enterprise: return "Enterprise";
+    case WifiAuth::unknown: return "Otro";
+    }
+    return "Otro";
+}
+
 void WifiInspector::open(WifiSurvey *survey) noexcept {
     this->close();
     survey_ = survey;
@@ -138,7 +154,10 @@ void WifiInspector::stop_scan() noexcept {
 
 bool WifiInspector::cancel_task() noexcept {
     if (!survey_ || !cancelable()) return false;
-    if (view_ == View::connection) { stop_link(Link::cancelled); return true; }
+    if (view_ == View::connection) {
+        if (link_ == Link::ssid || link_ == Link::auth) target_ = {};
+        stop_link(Link::cancelled); return true;
+    }
     stop_scan();
     if (view_ == View::coverage) paused_ = true;
     failed_ = false;
@@ -161,8 +180,16 @@ bool WifiInspector::activate(std::uint64_t now) noexcept {
         if (link_ == Link::connected) { stop_link(Link::disconnected); return true; }
         if (link_ == Link::connecting) return false;
         if (link_ == Link::cleanup_error || !survey_->connection_available()) return false;
-        if (link_ != Link::password) { link_ = Link::password; return true; }
-        if (password_size_ < 8) return false;
+        if (link_ == Link::ssid) {
+            if (!target_.name[0]) return false;
+            target_.auth = WifiAuth::wpa2;
+            link_ = Link::auth;
+            return true;
+        }
+        if (link_ == Link::auth) { link_ = input_stage(); return true; }
+        if (!target_.name[0] || !wifi_phase_a_auth(target_.auth)) return false;
+        if (link_ != Link::password && link_ != Link::confirm) { link_ = input_stage(); return true; }
+        if (link_ == Link::password && password_size_ < 8) return false;
         const bool ok = survey_->connect(target_, {password_.data(), password_size_});
         wipe_password();
         if (!ok) { link_ = survey_->connection_available() ? Link::error : Link::cleanup_error; return true; }
@@ -209,6 +236,15 @@ bool WifiInspector::secondary() noexcept {
 }
 
 bool WifiInspector::move(int dx, int dy) noexcept {
+    if (view_ == View::connection && link_ == Link::auth) {
+        constexpr WifiAuth modes[] = {WifiAuth::wpa2, WifiAuth::wpa3, WifiAuth::mixed23, WifiAuth::owe, WifiAuth::open};
+        int current = 0;
+        for (int i = 0; i < 5; ++i) if (target_.auth == modes[i]) current = i;
+        const int next = std::clamp(current + (dx ? dx : dy), 0, 4);
+        if (next == current) return false;
+        target_.auth = modes[next];
+        return true;
+    }
     if (view_ == View::channels) {
         const int next = std::clamp(channel_ + dx, min_channel, max_channel);
         if (next == channel_) return false;
@@ -227,9 +263,8 @@ bool WifiInspector::can_connect() const noexcept {
     if (!survey_ || !survey_->connection_available() || view_ != View::networks ||
         scanning_ || full_ || failed_ || selected_ >= scan_.count) return false;
     const auto &ap = scan_.points[selected_];
-    // Do not connect to open, legacy or enterprise networks, nor to a lossy
-    // display name. BSSID and channel bind the explicitly chosen router.
-    return ap.connectable_name && ap.name[0] && ap.security && std::strcmp(ap.security, "WPA2") == 0;
+    // Refuse lossy names, legacy-only or Enterprise modes; exact BSSID and channel bind the selection.
+    return ap.connectable_name && ap.name[0] && ap.bssid != WifiAccessPoint::Address{} && wifi_phase_a_auth(ap.auth);
 }
 
 bool WifiInspector::open_connection() noexcept {
@@ -237,11 +272,31 @@ bool WifiInspector::open_connection() noexcept {
     wipe_password();
     target_ = scan_.points[selected_];
     view_ = View::connection;
-    link_ = Link::password;
+    link_ = input_stage();
+    return true;
+}
+
+bool WifiInspector::can_manual_connect() const noexcept {
+    return survey_ && survey_->connection_available() && view_ == View::networks && !scanning_ && !full_;
+}
+
+bool WifiInspector::open_manual_connection() noexcept {
+    if (!can_manual_connect()) return false;
+    wipe_password();
+    target_ = {};
+    view_ = View::connection;
+    link_ = Link::ssid;
     return true;
 }
 
 bool WifiInspector::type(char16_t ch) noexcept {
+    if (view_ == View::connection && link_ == Link::ssid && ch >= 32 && ch <= 126) {
+        const auto n = std::strlen(target_.name.data());
+        if (n >= target_.name.size() - 1) return false;
+        target_.name[n] = static_cast<char>(ch);
+        target_.name[n + 1] = 0;
+        return true;
+    }
     if (view_ != View::connection || link_ != Link::password || ch < 32 || ch > 126 ||
         password_size_ >= password_limit) return false;
     password_[password_size_++] = static_cast<char>(ch);
@@ -249,6 +304,12 @@ bool WifiInspector::type(char16_t ch) noexcept {
 }
 
 bool WifiInspector::erase_password() noexcept {
+    if (view_ == View::connection && link_ == Link::ssid) {
+        const auto n = std::strlen(target_.name.data());
+        if (!n) return false;
+        target_.name[n - 1] = 0;
+        return true;
+    }
     if (view_ != View::connection || link_ != Link::password || !password_size_) return false;
     volatile char *bytes = password_.data();
     bytes[--password_size_] = 0;

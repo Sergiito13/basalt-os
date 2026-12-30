@@ -19,17 +19,22 @@ namespace {
 constexpr std::size_t header = 24, fcs = 4;
 constexpr std::size_t limit = WifiScan::limit;
 
-const char *security(wifi_auth_mode_t mode) noexcept {
+WifiAuth security(wifi_auth_mode_t mode) noexcept {
     switch (mode) {
-    case WIFI_AUTH_OPEN: return "Abierta";
-    case WIFI_AUTH_WEP: return "WEP";
-    case WIFI_AUTH_WPA_PSK: return "WPA";
-    case WIFI_AUTH_WPA2_PSK:
-    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA2";
-    case WIFI_AUTH_WPA3_PSK: return "WPA3";
-    case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/3";
-    case WIFI_AUTH_WPA2_ENTERPRISE: return "Enterprise";
-    default: return "Otro";
+    case WIFI_AUTH_OPEN: return WifiAuth::open;
+    case WIFI_AUTH_WEP: return WifiAuth::wep;
+    case WIFI_AUTH_WPA_PSK: return WifiAuth::wpa;
+    case WIFI_AUTH_WPA2_PSK: return WifiAuth::wpa2;
+    case WIFI_AUTH_WPA_WPA2_PSK: return WifiAuth::mixed12;
+    case WIFI_AUTH_WPA3_PSK: return WifiAuth::wpa3;
+    case WIFI_AUTH_WPA2_WPA3_PSK: return WifiAuth::mixed23;
+    case WIFI_AUTH_OWE: return WifiAuth::owe;
+    case WIFI_AUTH_WPA2_ENTERPRISE:
+    case WIFI_AUTH_WPA3_ENTERPRISE:
+    case WIFI_AUTH_WPA2_WPA3_ENTERPRISE:
+    case WIFI_AUTH_WPA3_ENT_192:
+    case WIFI_AUTH_WPA_ENTERPRISE: return WifiAuth::enterprise;
+    default: return WifiAuth::unknown;
     }
 }
 
@@ -72,9 +77,15 @@ public:
     bool connection_available() const noexcept override { return !link_disabled_; }
 
     bool connect(const WifiAccessPoint &point, std::string_view key) noexcept override {
+        const bool manual = point.channel == 0 && point.bssid == WifiAccessPoint::Address{};
         if (link_radio_ || link_disabled_ || state_.load(std::memory_order_acquire) != State::idle ||
-            !point.connectable_name || !point.name[0] || point.channel < 1 || point.channel > 13 ||
-            !point.security || std::strcmp(point.security, "WPA2") || key.size() < 8 || key.size() > 63) return false;
+            !point.connectable_name || !point.name[0] || !wifi_phase_a_auth(point.auth) ||
+            (!manual && (point.channel < 1 || point.channel > 13 || point.bssid == WifiAccessPoint::Address{})) ||
+            (wifi_requires_password(point.auth) ? key.size() < 8 || key.size() > 63 : !key.empty())) return false;
+        const auto end = std::find(point.name.begin(), point.name.end(), '\0');
+        if (end == point.name.end()) return false;
+        if (!std::all_of(point.name.begin(), end, [](unsigned char ch) { return ch >= 32 && ch <= 126; }) ||
+            !std::all_of(key.begin(), key.end(), [](unsigned char ch) { return ch >= 32 && ch <= 126; })) return false;
         wifi_mode_t existing{};
         if (esp_wifi_get_mode(&existing) != ESP_ERR_WIFI_NOT_INIT) return false; // never take another owner's radio
         // Conservative admission guard, not a measured runtime requirement.
@@ -103,13 +114,34 @@ public:
         if (esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED,
                 link_event, this, &link_handler_) != ESP_OK) return link_failure();
         wifi_config_t cfg{};
-        std::memcpy(cfg.sta.ssid, point.name.data(), std::strlen(point.name.data()));
-        std::memcpy(cfg.sta.password, key.data(), key.size());
-        cfg.sta.bssid_set = true;
-        std::copy(point.bssid.begin(), point.bssid.end(), cfg.sta.bssid);
+        std::memcpy(cfg.sta.ssid, point.name.data(), static_cast<std::size_t>(end - point.name.begin()));
+        cfg.sta.bssid_set = !manual;
+        if (!manual) std::copy(point.bssid.begin(), point.bssid.end(), cfg.sta.bssid);
         cfg.sta.channel = static_cast<std::uint8_t>(point.channel);
-        cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
         cfg.sta.pmf_cfg.capable = true;
+        switch (point.auth) {
+        case WifiAuth::open:
+            cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
+            break;
+        case WifiAuth::owe:
+            cfg.sta.threshold.authmode = WIFI_AUTH_OWE;
+            cfg.sta.owe_enabled = true;
+            cfg.sta.pmf_cfg.required = true;
+            break;
+        case WifiAuth::wpa2:
+        case WifiAuth::mixed12:
+            cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+            break;
+        case WifiAuth::wpa3:
+        case WifiAuth::mixed23:
+            cfg.sta.threshold.authmode = WIFI_AUTH_WPA3_PSK;
+            cfg.sta.pmf_cfg.required = true;
+            cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+            cfg.sta.transition_disable = 1;
+            break;
+        default: return link_failure(); // rejected above; never fall back to Open.
+        }
+        if (!key.empty()) std::memcpy(cfg.sta.password, key.data(), key.size());
         cfg.sta.failure_retry_cnt = 0;
         const auto configured = esp_wifi_set_config(WIFI_IF_STA, &cfg);
         // Explicit wipe of our stack copy even when the API fails.
@@ -118,6 +150,9 @@ public:
         if (configured != ESP_OK || esp_wifi_start() != ESP_OK) return link_failure();
         link_started_ = true;
         link_target_ = point.bssid;
+        link_name_ = point.name;
+        link_channel_ = point.channel;
+        link_auth_ = point.auth;
         // Exactly one explicit connect. No retry or application active scan.
         // The driver may perform its own AP search as part of association.
         if (esp_wifi_connect() != ESP_OK) return link_failure();
@@ -129,7 +164,9 @@ public:
             return linked_ ? LinkResult::lost : LinkResult::error;
         wifi_ap_record_t ap{};
         if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return linked_ ? LinkResult::lost : LinkResult::pending;
-        if (!std::equal(link_target_.begin(), link_target_.end(), ap.bssid)) return LinkResult::error;
+        if ((!link_channel_ ? false : !std::equal(link_target_.begin(), link_target_.end(), ap.bssid) || ap.primary != link_channel_) ||
+            std::strncmp(link_name_.data(), reinterpret_cast<const char *>(ap.ssid), link_name_.size()) != 0 ||
+            !wifi_auth_matches(link_auth_, security(ap.authmode))) return LinkResult::error;
         esp_netif_ip_info_t info{};
         if (!esp_netif_is_netif_up(netif_) || esp_netif_get_ip_info(netif_, &info) != ESP_OK || !info.ip.addr)
             return linked_ ? LinkResult::lost : LinkResult::pending;
@@ -158,6 +195,9 @@ public:
         link_radio_ = link_started_ = link_attached_ = link_loop_ = linked_ = false;
         disconnected_.store(false, std::memory_order_release);
         link_target_ = {};
+        link_name_ = {};
+        link_channel_ = 0;
+        link_auth_ = WifiAuth::unknown;
         return !link_disabled_;
     }
 
@@ -171,6 +211,9 @@ private:
     esp_event_handler_instance_t link_handler_ = nullptr;
     std::atomic<bool> disconnected_{false};
     WifiAccessPoint::Address link_target_{};
+    std::array<char, 33> link_name_{};
+    int link_channel_ = 0;
+    WifiAuth link_auth_ = WifiAuth::unknown;
     bool link_radio_ = false, link_started_ = false, link_attached_ = false;
     bool link_loop_ = false, linked_ = false, link_disabled_ = false;
     bool link_failure() noexcept { disconnect(); return false; }
@@ -304,7 +347,7 @@ private:
             std::memcpy(out.name.data(), record.ssid, out.name.size() - 1);
             out.rssi = record.rssi;
             out.channel = record.primary;
-            out.security = security(record.authmode);
+            out.auth = security(record.authmode);
             if (radio.observe) for (std::size_t j = 0; j < load_count_; ++j) {
                 const auto &load = loads_[j];
                 if (load.bssid == out.bssid && load.channel == out.channel) { out.busy = load.busy; break; }

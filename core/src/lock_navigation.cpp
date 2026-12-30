@@ -367,6 +367,8 @@ bool LockFlow::press_wifi_inspector(LockKey key) noexcept {
     case LockKey::help:
     case LockKey::tab:
         return system_.monotonic_ms && wifi_->open_connection();
+    case LockKey::clear:
+        return system_.monotonic_ms && wifi_->open_manual_connection();
     case LockKey::backspace:
         return wifi_->erase_password();
     case LockKey::commands:

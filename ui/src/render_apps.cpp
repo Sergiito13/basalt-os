@@ -326,6 +326,86 @@ void app_tool_screen(const Row &row, const UiState &state) noexcept {
     }
 }
 
+static void wifi_connection_screen(const Row &row, const UiState &state, const WifiInspector &wifi) noexcept {
+    using Link = WifiInspector::Link;
+    text(row, 8, 17, "Gestor Wi-Fi", row.theme.text, 2);
+    text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", row.theme.muted);
+    char name[33]{};
+    std::snprintf(name, sizeof name, "%.32s", wifi.target().name.data());
+    row.fill(9, 34, 222, 29, row.theme.app_card);
+    outline(row, {8, 33, 232, 64}, row.theme.border);
+    text(row, 14, 38, name[0] ? name : "SSID manual", row.theme.text);
+    char security[36]{};
+    std::snprintf(security, sizeof security, "%s / Red autorizada", wifi_auth_label(wifi.target().auth));
+    text(row, 14, 51, security, row.theme.muted);
+    const char *action = wifi_requires_password(wifi.target().auth) ? "Nueva clave" : "Reconectar";
+    const char *message = nullptr;
+    switch (wifi.link()) {
+    case Link::ssid:
+        text(row, 8, 70, "Escribe el SSID exacto", row.theme.text);
+        outline(row, {8, 79, 232, 97}, row.highlight);
+        text(row, 14, 85, name[0] ? name : "Nombre (1-32 ASCII)", row.theme.text);
+        text(row, 8, 106, "Sin barrido adicional", row.theme.muted);
+        action = name[0] ? "Siguiente" : nullptr;
+        break;
+    case Link::auth:
+        text(row, 8, 73, "Tipo de seguridad", row.theme.muted);
+        outline(row, {8, 82, 232, 100}, row.highlight);
+        text(row, 14, 88, "<", row.highlight);
+        text(row, 120, 88, wifi_auth_label(wifi.target().auth), row.theme.text, 1, true);
+        text(row, 220, 88, ">", row.highlight);
+        text(row, 8, 106, "Flechas: elegir / OK sigue", row.theme.muted);
+        action = "Siguiente";
+        break;
+    case Link::confirm:
+        if (wifi.target().auth == WifiAuth::open) {
+            text(row, 8, 72, "RED ABIERTA: sin cifrado", row.theme.danger);
+            text(row, 8, 86, "No envies datos sensibles", row.theme.text);
+        } else {
+            text(row, 8, 72, "OWE: cifrada sin clave", row.highlight);
+            text(row, 8, 86, "No identifica al router", row.theme.text);
+        }
+        text(row, 8, 106, "OK autoriza la conexion", row.theme.muted);
+        action = "Conectar";
+        break;
+    case Link::password: {
+        text(row, 8, 70, "Clave temporal (8-63)", row.theme.muted);
+        char length[10]{};
+        std::snprintf(length, sizeof length, "%u/63", static_cast<unsigned>(wifi.password_size()));
+        text(row, 190, 70, length, row.theme.muted);
+        outline(row, {8, 79, 232, 97}, row.highlight);
+        // Never put the input in a render buffer, not even briefly.
+        char mask[30]{};
+        const auto count = wifi.password_size();
+        std::fill_n(mask, std::min<std::size_t>(count, sizeof mask - 1), '*');
+        text(row, 14, 85, count ? mask : "Escribe la clave", row.theme.text);
+        text(row, 8, 106, state.menu_demo_status ? "Demo: clave de ejemplo" : "No se guarda / OK autoriza", row.theme.muted);
+        action = count >= 8 ? "Conectar" : nullptr;
+        break;
+    }
+    case Link::connecting: message = "Conectando / DHCP..."; action = nullptr; break;
+    case Link::connected: {
+        char address[24]{};
+        const auto &ip = wifi.ip();
+        std::snprintf(address, sizeof address, "%u.%u.%u.%u", unsigned(ip[0]), unsigned(ip[1]), unsigned(ip[2]), unsigned(ip[3]));
+        text(row, 8, 72, "IP asignada", row.highlight);
+        text(row, 8, 86, "IPv4", row.theme.muted);
+        text(row, 52, 86, address, row.theme.text);
+        text(row, 8, 106, "Se corta al salir o bloquear", row.theme.muted);
+        action = "Desconectar";
+        break;
+    }
+    case Link::error: message = "Error de conexion"; break;
+    case Link::lost: message = "Conexion perdida"; break;
+    case Link::timeout: message = "Tiempo agotado (20 s)"; break;
+    case Link::cancelled: message = "Cancelado"; break;
+    case Link::disconnected: message = "Desconectado"; break;
+    case Link::cleanup_error: message = "Reinicio Wi-Fi requerido"; action = nullptr; break;
+    }
+    if (message) text(row, 8, 82, message, row.theme.text);
+    if (action) key_hint(row, 10, "OK", action, row.highlight, row.theme.text, 122, 6);
+}
+
 void wifi_screen(const Row &row, const UiState &state) noexcept {
     launcher_header(row, state.menu_demo_status);
     const auto *wifi = state.wifi;
@@ -345,6 +425,10 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
     }
     const auto &scan = wifi->scan();
     using View = WifiInspector::View;
+    if (wifi->view() == View::connection) {
+        wifi_connection_screen(row, state, *wifi);
+        return;
+    }
     if (wifi->view() == View::networks) {
         text(row, 8, 17, "Inspector Wi-Fi", row.theme.text, 2);
         text(row, 190, 20, state.menu_demo_status ? "DEMO" : "2.4 GHz", row.theme.muted);
@@ -363,7 +447,7 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
                 char label[25]{}, rssi[16]{}, info[25]{};
                 std::snprintf(label, sizeof label, "%.24s", ap.name[0] ? ap.name.data() : "(Sin nombre)");
                 std::snprintf(rssi, sizeof rssi, "%d dBm", ap.rssi);
-                std::snprintf(info, sizeof info, "%s  C%d", ap.security, ap.channel);
+                std::snprintf(info, sizeof info, "%s  C%d", wifi_auth_label(ap.auth), ap.channel);
                 text(row, 15, y + 3, label, row.theme.text);
                 text(row, 15, y + 12, info, row.theme.muted);
                 text(row, 174, y + 7, rssi, selected ? aqua : row.theme.text);
@@ -375,7 +459,9 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
                          2, thumb, row.highlight);
             }
         }
-        if (scan.count && wifi->cancelled()) description(row, 8, 109, "Escaneo cancelado", row.theme.muted);
+        if (wifi->can_connect()) description(row, 8, 109, state.physical_keyboard ? "Fn+1 Conec. / Fn+3 Manual" : "F1 Conectar / F3 Manual", row.highlight);
+        else if (wifi->can_manual_connect()) description(row, 8, 109, state.physical_keyboard ? "Fn+3 Red manual" : "F3 Red manual", row.highlight);
+        else if (scan.count && wifi->cancelled()) description(row, 8, 109, "Escaneo cancelado", row.theme.muted);
         key_hint(row, 10, "OK", scan.count ? "Medir" : "Actualizar", row.highlight, row.theme.text, 122, 6);
         key_hint(row, 89, f2, "Canales", row.highlight, row.theme.text, 122, 6);
     } else if (wifi->view() == View::coverage) {

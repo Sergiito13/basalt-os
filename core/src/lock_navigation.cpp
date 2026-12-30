@@ -363,7 +363,14 @@ bool LockFlow::press_wifi_inspector(LockKey key) noexcept {
             screen_ = LockScreen::net_diag;
         return true;
     case LockKey::enter:
-        return wifi_->activate();
+        return wifi_->activate(system_.monotonic_ms ? system_.monotonic_ms() : 0);
+    case LockKey::help:
+    case LockKey::tab:
+        return system_.monotonic_ms && wifi_->open_connection();
+    case LockKey::clear:
+        return system_.monotonic_ms && wifi_->open_manual_connection();
+    case LockKey::backspace:
+        return wifi_->erase_password();
     case LockKey::commands:
         return wifi_->secondary();
     case LockKey::left:

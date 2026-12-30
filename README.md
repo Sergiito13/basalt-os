@@ -25,8 +25,7 @@ Windows preview exercise the shared session and renderer. See the
 The ADV firmware defaults to an interactive local lock and read-only SD access.
 Calibrated millivolts and simulated interface diagnostics are opt-in. The
 [Wi-Fi Inspector](docs/wifi-inspector.md) offers passive 2.4 GHz scans,
-coverage readings and a channel view from Apps → Red. Connecting to Wi-Fi,
-SSH on the device, sleep and physical SD mutations remain unavailable.
+coverage readings and a channel view from Apps → Red. The inspector also offers an explicit, temporary WPA2/WPA3-Personal, open or OWE connection (including manual SSID) (see its limits and pending physical validation). SSH on the device, sleep and physical SD mutations remain unavailable.
 
 ## Build and test
 

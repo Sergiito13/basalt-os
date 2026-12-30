@@ -44,7 +44,7 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -227,6 +227,8 @@ class LockFlow {
     bool press_global_search(LockKey key) noexcept;
     bool open_notifications() noexcept;
     bool press_notifications(LockKey key) noexcept;
+    bool open_quick_settings() noexcept;
+    bool press_quick_settings(LockKey key) noexcept;
     bool press_apps(LockKey key) noexcept;
     bool press_app_tool(LockKey key) noexcept;
     bool observe_app_step(std::uint64_t before) noexcept;

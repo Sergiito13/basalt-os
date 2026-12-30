@@ -22,7 +22,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications };
+enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings };
 
 namespace terminal_layout {
 inline constexpr int footer_top = 119;

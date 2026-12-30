@@ -396,11 +396,12 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
 
     row.fill(8, 117, 224, 1, row.theme.text);
     if (state.notifications_available && state.global_search_available && state.sessions.enabled) {
-        key_hint(row,4,"OK","Abrir",highlight,row.theme.text,122,2);
-        key_hint(row,40,"TAB","Buscar",highlight,row.theme.text,122,2);
-        key_hint(row,87,state.physical_keyboard?"Fn+1":"F1","Avisos",highlight,row.theme.text,122,2);
-        key_hint(row,137,state.physical_keyboard?"Fn+8":"F8","Sesiones",highlight,row.theme.text,122,2);
-        key_hint(row,194,"ESC","Bloq",highlight,row.theme.text,122,2);
+        key_hint(row,2,"OK","Ir",highlight,row.theme.text,122,1);
+        key_hint(row,26,"TAB","Buscar",highlight,row.theme.text,122,1);
+        key_hint(row,70,state.physical_keyboard?"Fn+1":"F1","Avisos",highlight,row.theme.text,122,1);
+        key_hint(row,118,state.physical_keyboard?"Fn+2":"F2","Rap.",highlight,row.theme.text,122,1);
+        key_hint(row,158,state.physical_keyboard?"Fn+8":"F8","Ses.",highlight,row.theme.text,122,1);
+        key_hint(row,198,"ESC","Bloq",highlight,row.theme.text,122,1);
         return;
     }
     if (state.global_search_available && state.sessions.enabled) {

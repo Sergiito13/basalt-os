@@ -475,6 +475,14 @@ bool Shell::move_palette(int delta) noexcept {
     return true;
 }
 
+int Shell::catalogue_count() noexcept { return static_cast<int>(std::size(commands)); }
+Shell::CommandHit Shell::catalogue_hit(int index) noexcept {
+    if(index < 0 || index >= catalogue_count()) return {};
+    const auto& item = commands[index];
+    return {item.name.data(), item.name == item.spanish ? nullptr : item.spanish.data(),
+        item.summary.data(), item.usage.data()+item.name.size(), item.example};
+}
+
 Shell::CommandHit Shell::palette_hit(int index) const noexcept {
     if (!palette_active() || index < 0 || index >= palette_count_) return {};
     std::string_view query(history_query_.data(), history_query_size_);

@@ -74,6 +74,45 @@ const char *supervisor_label(SupervisorState state) noexcept {
 }
 }
 
+void global_search_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    if (!state.global_search) return;
+    const auto &s=*state.global_search;
+    text(row, 9, 19, s.details() ? "Ayuda de comando" : "Buscador global", row.theme.text);
+    char count[16]{};
+    std::snprintf(count,sizeof count,"%d/%d",s.count()?s.selection()+1:0,s.count());
+    text(row, 198, 19, count,row.theme.muted);
+    if (s.details()) {
+        const auto h=s.hit(s.selection());
+        text(row, 12, 38, h.name,row.highlight,2);
+        text(row, 12, 58, h.alternate,row.theme.text);
+        description(row, 12, 72,h.summary,row.theme.text);
+        description(row, 12, 85,h.arguments,row.theme.muted);
+        text(row, 12, 102,"Solo ayuda; no se ejecuta",row.theme.muted);
+        apps_footer(row,state,nullptr,nullptr);
+        return;
+    }
+    row.box(8,30,224,16,row.highlight);
+    text(row,12,35,*s.query()?s.query():"Escribe para buscar", *s.query()?row.theme.text:row.theme.muted);
+    if(*s.query()) row.fill(12+static_cast<int>(std::strlen(s.query()))*6,35,1,7,row.highlight);
+    if(!s.count()) text(row,120,75,"Sin resultados",row.theme.muted,1,true);
+    for(int slot=0;slot<GlobalSearch::visible_rows;++slot) {
+        const int index=s.first()+slot;
+        if(index>=s.count()) break;
+        const auto h=s.hit(index);
+        const int y=50+slot*21;
+        const bool selected=index==s.selection();
+        row.fill(9,y+1,222,18,selected&&state.accent_index==0?row.theme.selected_app_card:row.theme.app_card);
+        outline(row,{8,y,232,y+20},selected?row.highlight:row.theme.border);
+        text(row,13,y+3,h.name,row.theme.text);
+        const char* type=(h.kind==SearchKind::app||h.kind==SearchKind::wifi)?"APP":h.kind==SearchKind::setting?"AJUSTE":h.kind==SearchKind::launcher?"MENU":"AYUDA";
+        description(row,13,y+12,h.summary,row.theme.muted);
+        description(row,199,y+4,type,row.highlight);
+    }
+    apps_footer(row,state,"Abrir",nullptr);
+    description(row,102,124,"Flechas",row.theme.text);
+}
+
 void apps_screen(const Row &row, const UiState &state) noexcept {
     const auto highlight = row.highlight;
     launcher_header(row, state.menu_demo_status);

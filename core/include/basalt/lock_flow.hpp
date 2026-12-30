@@ -10,6 +10,7 @@
 #include "basalt/app_lifecycle.hpp"
 #include "basalt/session_dock.hpp"
 #include "basalt/wifi_inspector.hpp"
+#include "basalt/global_search.hpp"
 
 #include <array>
 #include <cstddef>
@@ -42,7 +43,7 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -69,6 +70,8 @@ class LockFlow {
     SessionView session_view() const noexcept;
     bool app_clock() const noexcept { return system_.monotonic_ms != nullptr; }
     AppOrder app_order() const noexcept { return app_order_; }
+    bool can_global_search() const noexcept { return screen_ == LockScreen::menu && !dock_.occupied() && !safe_boot_ && settings_fault_ == RecoveryFault::none; }
+    const GlobalSearch &global_search() const noexcept { return global_search_; }
     const Apps &apps() const noexcept { return apps_; }
     RequirementCheck selected_app_requirement() const noexcept {
         const auto &app = apps_.at(apps_.selection());
@@ -220,6 +223,7 @@ class LockFlow {
 
     bool press_lock(LockKey key) noexcept;
     bool press_menu(LockKey key) noexcept;
+    bool press_global_search(LockKey key) noexcept;
     bool press_apps(LockKey key) noexcept;
     bool press_app_tool(LockKey key) noexcept;
     bool observe_app_step(std::uint64_t before) noexcept;
@@ -327,6 +331,7 @@ class LockFlow {
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;
     Apps apps_{};
+    GlobalSearch global_search_{};
     AppLifecycle app_lifecycle_{};
     SessionDock dock_{};
     AppOrder app_order_ = AppOrder::original;

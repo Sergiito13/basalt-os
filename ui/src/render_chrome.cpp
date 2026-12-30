@@ -395,6 +395,13 @@ void menu_screen(const Row& row, const UiState& state, int selection) noexcept {
     }
 
     row.fill(8, 117, 224, 1, row.theme.text);
+    if (state.global_search_available && state.sessions.enabled) {
+        key_hint(row, 4, "OK", "Abrir", highlight, row.theme.text, 122, 3);
+        key_hint(row, 48, "TAB", "Buscar", highlight, row.theme.text, 122, 3);
+        key_hint(row, 108, state.physical_keyboard ? "Fn+8" : "F8", "Sesiones", highlight, row.theme.text, 122, 3);
+        key_hint(row, 183, "ESC", "Bloquear", highlight, row.theme.text, 122, 2);
+        return;
+    }
     key_hint(row, 13, "OK", "Abrir", highlight, row.theme.text, 122, 6);
     if (state.sessions.enabled) {
         key_hint(row, 79, state.physical_keyboard ? "Fn+8" : "F8", "Sesiones", highlight, row.theme.text, 122, 4);

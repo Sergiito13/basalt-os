@@ -5,6 +5,9 @@ namespace basalt {
 bool LockFlow::press_menu(LockKey key) noexcept {
     const int previous = selection_;
     switch (key) {
+    case LockKey::tab:
+        if (!can_global_search()) return false;
+        global_search_.open(wifi_ != nullptr); screen_ = LockScreen::global_search; return true;
     case LockKey::escape:
         if (dock_.occupied()) return lock_and_resume();
         last_terminal_dir_ = {'/'};
@@ -41,6 +44,46 @@ bool LockFlow::press_menu(LockKey key) noexcept {
         return false;
     }
     return previous != selection_;
+}
+
+bool LockFlow::press_global_search(LockKey key) noexcept {
+    auto &search = global_search_;
+    switch (key) {
+    case LockKey::escape:
+        if (search.details()) { search.details(false); return true; }
+        search.clear(); screen_ = LockScreen::menu; return true;
+    case LockKey::backspace: return search.erase();
+    case LockKey::up: return search.move(-1);
+    case LockKey::down: return search.move(1);
+    case LockKey::enter: {
+        if (!search.count() || search.details()) return false;
+        const auto hit = search.hit(search.selection());
+        if (hit.kind == SearchKind::command) { search.details(true); return true; }
+        if (dock_.occupied()) return false; // Never replace a parked session.
+        search.clear(); screen_ = LockScreen::menu;
+        if (hit.kind == SearchKind::launcher) {
+            selection_ = hit.target; return press_menu(LockKey::enter);
+        }
+        if (hit.kind == SearchKind::setting) {
+            selection_ = 3; press_menu(LockKey::enter);
+            settings_selection_ = hit.target;
+            return true; // Selecting a setting never changes its value.
+        }
+        selection_ = 2; open_apps();
+        for (int i=0;i<Apps::count;++i) {
+            if (apps_.at(i).id != static_cast<AppId>(hit.target)) continue;
+            const int dx=i%Apps::columns, dy=i/Apps::columns;
+            for(int j=0;j<dy;++j) apps_.move(0,1);
+            if(dx) apps_.move(1,0);
+            const bool launched = launch_selected_app();
+            if (hit.kind == SearchKind::wifi && screen_ == LockScreen::net_diag)
+                return press_net_diag(LockKey::commands) || launched;
+            return launched;
+        }
+        return true;
+    }
+    default: return false;
+    }
 }
 
 void LockFlow::open_apps() noexcept {

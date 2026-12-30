@@ -162,7 +162,7 @@ int main(int argc, char **) {
           std::string_view(parked.shell().input()) == "a");
     GlobalSearch s;
     s.open();
-    CHECK(s.count() == Shell::catalogue_count() + 22);
+    CHECK(s.count() == Shell::catalogue_count() + 23);
     CHECK(!s.move(-1));
     for (int i = 1; i < s.count(); ++i)
         CHECK(s.move(1));

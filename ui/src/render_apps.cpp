@@ -105,12 +105,107 @@ void global_search_screen(const Row &row, const UiState &state) noexcept {
         row.fill(9,y+1,222,18,selected&&state.accent_index==0?row.theme.selected_app_card:row.theme.app_card);
         outline(row,{8,y,232,y+20},selected?row.highlight:row.theme.border);
         text(row,13,y+3,h.name,row.theme.text);
-        const char* type=(h.kind==SearchKind::app||h.kind==SearchKind::wifi)?"APP":h.kind==SearchKind::setting?"AJUSTE":h.kind==SearchKind::launcher?"MENU":"AYUDA";
+        const char* type=(h.kind==SearchKind::app||h.kind==SearchKind::wifi)?"APP":h.kind==SearchKind::setting?"AJUSTE":(h.kind==SearchKind::launcher||h.kind==SearchKind::notifications)?"MENU":"AYUDA";
         description(row,13,y+12,h.summary,row.theme.muted);
         description(row,199,y+4,type,row.highlight);
     }
     apps_footer(row,state,"Abrir",nullptr);
     description(row,102,124,"Flechas",row.theme.text);
+}
+
+namespace {
+struct NoticeCopy { const char *title, *source, *line1, *line2, *line3; };
+NoticeCopy notice_copy(EventCode code) noexcept {
+    switch (code) {
+    case EventCode::sd_unavailable: return {"microSD no lista", "Almacenamiento", "La tarjeta no esta", "disponible.", "Comprueba su conexion."};
+    case EventCode::degraded_sd: return {"microSD no disponible", "Almacenamiento", "Modo degradado por SD.", "Documentos restringidos.", "Comprueba la tarjeta."};
+    case EventCode::sd_failed: return {"Fallo microSD", "Almacenamiento", "No se pudo acceder", "a los metadatos.", "Consulta el Monitor."};
+    case EventCode::sd_ready: case EventCode::recovered_sd: return {"microSD disponible", "Almacenamiento", "Se ha observado acceso", "a la tarjeta.", ""};
+    case EventCode::saver_enabled: return {"Ahorro activo", "Bateria", "El ahorro de energia", "se ha activado.", ""};
+    case EventCode::saver_disabled: return {"Ahorro inactivo", "Bateria", "El ahorro de energia", "se ha desactivado.", ""};
+    case EventCode::app_finished: return {"Tarea finalizada", "Sistema", "Se ha cerrado la app.", "No hay datos privados.", ""};
+    case EventCode::app_failed: return {"Fallo de app", "Sistema", "No pudo completar", "su ciclo de vida.", "Consulta el Monitor."};
+    case EventCode::app_step_overrun: return {"App lenta", "Sistema", "Paso de app >50 ms.", "Consulta el Monitor.", ""};
+    case EventCode::degraded_ram: return {"RAM restringida", "Sistema", "Margen de memoria bajo.", "Funciones restringidas.", ""};
+    case EventCode::recovered_ram: return {"RAM recuperada", "Sistema", "Margen de memoria", "recuperado.", ""};
+    case EventCode::degraded_wifi: return {"Red degradada", "Red", "Fallo de proveedor.", "Consulta diagnostico.", ""};
+    case EventCode::recovered_wifi: return {"Red recuperada", "Red", "Proveedor recuperado.", "No implica Internet.", ""};
+    case EventCode::settings_saved: return {"Ajustes guardados", "Sistema", "Cambios de ajustes", "guardados correctamente.", ""};
+    case EventCode::sessions_busy: return {"Cierra tarea", "Sistema", "Una tarea impide", "cambiar de sesion.", ""};
+    default: return {describe(code).text, "Sistema", "Aviso observado.", "", ""};
+    }
+}
+void notice_time(char *out, std::size_t size, const NoticeCopy &copy, SystemEvent event) noexcept {
+    std::snprintf(out,size,"%s / +%lus",copy.source,static_cast<unsigned long>(event.seconds));
+}
+}
+
+void notification_screen(const Row &row, const UiState &state) noexcept {
+    launcher_header(row, state.menu_demo_status);
+    const auto *c = state.notifications;
+    const bool details = c && c->details(), confirm = c && c->confirming();
+    text(row,9,19,details ? "Detalle del aviso" : confirm ? "Vaciar avisos" : "Notificaciones",row.theme.text);
+    text(row,170,19,state.menu_demo_status ? "SIM" : "OBS",row.theme.muted);
+    char count[16]{};
+    if (!details && !confirm) {
+        std::snprintf(count,sizeof count,"%d/%d",c && c->count()?c->selection()+1:0,c?c->count():0);
+        text(row,198,19,count,row.theme.muted);
+    }
+    if (confirm) {
+        row.fill(9,33,222,68,row.theme.app_card);
+        outline(row,{8,32,232,102},row.highlight);
+        text(row,13,39,"Descartar todos los avisos?",row.theme.text);
+        text(row,13,56,"Se conserva el diario",row.theme.muted);
+        text(row,13,67,"de diagnostico.",row.theme.muted);
+        text(row,13,86,"OK confirma / ESC cancela",row.theme.text);
+        apps_footer(row,state,"Confirmar",nullptr);
+        return;
+    }
+    if (!c || !c->available()) {
+        text(row,120,59,"Fuente no disponible",row.theme.muted,1,true);
+        text(row,120,76,"No se inventan avisos",row.theme.muted,1,true);
+        apps_footer(row,state,nullptr,nullptr); return;
+    }
+    if (details) {
+        const auto event=c->at(c->selection());
+        if (!event) return;
+        const auto copy=notice_copy(event->code);
+        char sub[40]{}; notice_time(sub,sizeof sub,copy,*event);
+        row.fill(9,33,222,68,row.theme.app_card);
+        outline(row,{8,32,232,102},row.highlight);
+        text(row,13,37,copy.title,row.highlight);
+        text(row,13,50,sub,row.theme.muted);
+        text(row,13,64,copy.line1,row.theme.text);
+        text(row,13,76,copy.line2,row.theme.text);
+        text(row,13,89,copy.line3,row.theme.text);
+        apps_footer(row,state,nullptr,"Borrar");
+        text(row,11,123,"Leido",row.theme.muted);
+        return;
+    }
+    if (!c->count()) text(row,120,75,"Sin avisos de sesion",row.theme.muted,1,true);
+    for (int slot=0;slot<NotificationCenter::rows;++slot) {
+        const int index=c->first()+slot;
+        const auto event=c->at(index);
+        if (!event) break;
+        const int y=32+slot*26;
+        const bool selected=index==c->selection();
+        const auto copy=notice_copy(event->code);
+        char sub[40]{};notice_time(sub,sizeof sub,copy,*event);
+        row.fill(9,y+1,222,22,selected&&state.accent_index==0?row.theme.selected_app_card:row.theme.app_card);
+        outline(row,{8,y,232,y+24},selected?row.highlight:row.theme.border);
+        text(row,13,y+3,copy.title,row.theme.text);
+        text(row,13,y+13,sub,row.theme.muted);
+        const auto level=describe(event->code).level;
+        const auto ink=level==EventLevel::error?row.theme.danger:row.highlight;
+        text(row,192,y+3,c->new_at(index)?"NUEVO":level==EventLevel::error?"FALLO":level==EventLevel::warning?"AVISO":"LEIDO",ink);
+    }
+    row.fill(8,117,224,1,row.theme.text);
+    if(c->count()) {
+        key_hint(row,4,"OK","Abrir",row.highlight,row.theme.text,122,3);
+        key_hint(row,51,state.physical_keyboard?"Fn+2":"F2","Vaciar",row.highlight,row.theme.text,122,3);
+        description(row,112,124,"Flechas",row.theme.text);
+    }
+    key_hint(row,179,state.physical_keyboard?"Fn+`":"ESC","Volver",row.highlight,row.theme.text,122,3);
 }
 
 void apps_screen(const Row &row, const UiState &state) noexcept {

@@ -177,6 +177,7 @@ void poll_session(LockFlow &flow, std::uint64_t now) noexcept {
     flow.poll_viewer();
     flow.poll_app();
     flow.expire_header_notice();
+    flow.poll_notifications();
     flow.poll_monitor(static_cast<std::uint32_t>(now));
 }
 } // namespace

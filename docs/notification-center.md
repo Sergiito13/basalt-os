@@ -1,0 +1,14 @@
+# Centro de notificaciones (plan antes de implementación)
+
+- Reutilizar EventLog, HeaderNotices y LockFlow; no segundo anillo, no NVS, no red ni operaciones del usuario. Solo códigos semánticos, sin texto externo. Revisar triggers existentes de almacenamiento, ahorro y app.
+- Core: filtro de avisos de sesión mediante dos bitsets alineados con revisión del anillo (32 registros); no alterar ni borrar EventLog. Nuevo/leído y descartes independientes. Confirmación para descartar todo; si llegan avisos durante la confirmación, cancelarla. Entrada F1/Fn+1 desde el escritorio, búsqueda estática; no reemplazar sesiones aparcadas.
+- Recursos: objetivo 24 bytes adicionales en LockFlow, límite inalterado 12288; no heap, ni framebuffer; mismo orden de render por fila, paleta y glyph originales; reloj relativo del EventLog, sin fecha/hora inventada. Simulador se etiqueta SIM.
+- Seguridad: comenzar tras autenticar, reiniciar al bloquear/apagar/recuperación/modo seguro; eventos fuera de sesión no se reproducen. Sin fuente se muestra N/D. Cualquier pérdida por sobrescritura sigue las 32 entradas del diagnóstico.
+- F1 (Fn+1 físico), flechas y OK; F2/Fn+2 vaciar en lista (confirmación si varios), borrar solo uno en detalle; Backspace descarta el seleccionado; ESC vuelve. El tiempo +Ns es relativo al origen del diario y no una hora civil.
+- TDD: orden, nueva/leída, borrado/confirmación, actualización con eventos en confirmación, wrap/overwrite, no contaminación del diagnóstico, lock/power, triggers, búsqueda, renderer y sentinelas; pruebas Debug/Release y controles arquitectónicos. Validación solo host/simulador.
+
+## Resultado de validacion local
+
+Windows x86-64, Clang 23.1.7: LockFlow 12256 -> 12280 bytes (+24; margen de solo 8 respecto de 12288), UiState 344 -> 360 (+16). NotificationCenter 24 bytes, EventLog conserva su capacidad de 32 y estructura. No elevar el presupuesto ni tomar esta medicion como margen de SRAM en la placa. Debug/Release: 174/174 cada uno; arquitectura y metricas Python en verde. Bridge Studio Release: 39 frames reales, F1/buscador, cerrar app, detalle y volver.
+
+La lista muestra eventos de diagnostico de la sesion, no un registro permanente. Si el diario pierde entradas por sobrescritura, el centro no puede recuperarlas. No se afirma que la tarjeta fue extraida: un fallo de montaje/degradacion solo acredita que no esta disponible. El aviso de ahorro procede de las transiciones ya comunicadas por HeaderNotices (la activacion automatica depende de que el adaptador entregue porcentaje); las otras alertas del encabezado que no tienen fuente registrada no se inventan. El reloj +Ns es monotono relativo al inicio del diario, no la hora civil. Sin reloj/diario, fuente no disponible. Pendiente compilacion CI de ADV y prueba fisica; las tres capturas son del renderer compartido en host, no de una placa.

@@ -5,6 +5,7 @@ namespace basalt {
 bool LockFlow::press_menu(LockKey key) noexcept {
     const int previous = selection_;
     switch (key) {
+    case LockKey::help: return open_notifications();
     case LockKey::tab:
         if (!can_global_search()) return false;
         global_search_.open(wifi_ != nullptr); screen_ = LockScreen::global_search; return true;
@@ -12,6 +13,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
         if (dock_.occupied()) return lock_and_resume();
         last_terminal_dir_ = {'/'};
         header_notices_.clear();
+        notifications_.reset();
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
@@ -46,6 +48,29 @@ bool LockFlow::press_menu(LockKey key) noexcept {
     return previous != selection_;
 }
 
+bool LockFlow::open_notifications() noexcept {
+    if (!can_notifications()) return false;
+    if (!notifications_.active()) notifications_.begin(system_.monotonic_ms ? journal_ : nullptr);
+    notifications_.reopen();
+    screen_ = LockScreen::notifications;
+    return true;
+}
+
+bool LockFlow::press_notifications(LockKey key) noexcept {
+    const bool updated = notifications_.sync();
+    switch (key) {
+    case LockKey::up: return notifications_.move(-1) || updated;
+    case LockKey::down: return notifications_.move(1) || updated;
+    case LockKey::enter: return notifications_.enter() || updated;
+    case LockKey::commands: return (notifications_.details() ? notifications_.discard() : notifications_.request_clear()) || updated;
+    case LockKey::backspace: return notifications_.discard() || updated;
+    case LockKey::escape:
+        if (notifications_.back()) return true;
+        screen_ = LockScreen::menu; return true;
+    default: return updated;
+    }
+}
+
 bool LockFlow::press_global_search(LockKey key) noexcept {
     auto &search = global_search_;
     switch (key) {
@@ -61,6 +86,7 @@ bool LockFlow::press_global_search(LockKey key) noexcept {
         if (hit.kind == SearchKind::command) { search.details(true); return true; }
         if (dock_.occupied()) return false; // Never replace a parked session.
         search.clear(); screen_ = LockScreen::menu;
+        if (hit.kind == SearchKind::notifications) return open_notifications();
         if (hit.kind == SearchKind::launcher) {
             selection_ = hit.target; return press_menu(LockKey::enter);
         }

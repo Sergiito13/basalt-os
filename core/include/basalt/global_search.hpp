@@ -6,7 +6,7 @@
 #include <string_view>
 
 namespace basalt {
-enum class SearchKind : std::uint8_t { app, setting, launcher, command, wifi };
+enum class SearchKind : std::uint8_t { app, setting, launcher, command, wifi, notifications };
 struct SearchHit {
     SearchKind kind{};
     std::uint8_t target{};
@@ -133,6 +133,7 @@ class GlobalSearch {
         {SearchKind::launcher, 1, "Archivos", "files explorer carpeta", "Escritorio"},
         {SearchKind::launcher, 2, "Apps", "applications launcher", "Escritorio"},
         {SearchKind::launcher, 3, "Ajustes", "settings preferences", "Escritorio"},
+        {SearchKind::notifications, 0, "Notificaciones", "avisos alerts notifications", "Avisos de sesion"},
     };
     static_assert(Apps::count == 6, "Review searchable app catalogue when installing apps");
     static constexpr int fixed_count = sizeof(fixed_) / sizeof(fixed_[0]);

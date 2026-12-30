@@ -17,7 +17,8 @@ enum class EventCode : std::uint8_t {
     flash_warning, flash_failed, lcd_init, lcd_transfer, keyboard_init, keyboard_io,
     keyboard_lost, cleanup_pending, session_ready, sd_ready, sd_unavailable, sd_failed,
     degraded_sd, recovered_sd, degraded_ram, recovered_ram, degraded_wifi, recovered_wifi,
-    boot_interrupted, safe_boot_restored, app_step_overrun, app_cancel_requested, app_finished, app_failed
+    boot_interrupted, safe_boot_restored, app_step_overrun, app_cancel_requested, app_finished, app_failed,
+    saver_enabled, saver_disabled, settings_saved, sessions_busy
 };
 
 struct EventDescription {
@@ -63,6 +64,10 @@ constexpr EventDescription describe(EventCode code) noexcept {
     case EventCode::app_cancel_requested: return {L::info, "App cancelar"};
     case EventCode::app_finished: return {L::info, "App finalizada"};
     case EventCode::app_failed: return {L::error, "App fallo"};
+    case EventCode::saver_enabled: return {L::info, "Ahorro activo"};
+    case EventCode::saver_disabled: return {L::info, "Ahorro inactivo"};
+    case EventCode::settings_saved: return {L::info, "Ajustes guardados"};
+    case EventCode::sessions_busy: return {L::warning, "Cierra tarea"};
     }
     return {L::warning, "Evento desconocido"};
 }

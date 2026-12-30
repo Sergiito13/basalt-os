@@ -47,6 +47,8 @@ bool LockFlow::poll_auto_lock() noexcept {
 }
 
 bool LockFlow::lock_and_resume() noexcept {
+    notifications_.reset();
+    if (screen_ == LockScreen::notifications) screen_ = LockScreen::menu;
     if (screen_ == LockScreen::global_search) {
         global_search_.clear(); screen_ = LockScreen::menu;
     }
@@ -280,6 +282,7 @@ bool LockFlow::type(char16_t character) noexcept {
 }
 
 void LockFlow::load_settings(SettingsStore &store, bool safe_boot) noexcept {
+    notifications_.reset();
     settings_store_ = &store;
     SettingsStore::Record record{};
     SettingsValues values{};
@@ -378,6 +381,7 @@ bool LockFlow::restore_boot_preferences() noexcept {
 }
 
 void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept {
+    notifications_.reset();
     recovery_fault_ = fault;
     recovery_return_ = return_to;
     reset_settings_notice_ = ResetSettingsNotice::none;
@@ -408,6 +412,20 @@ void LockFlow::refresh_battery_saver(bool mode_changed) noexcept {
             (!mode_changed && battery_saver_active_ && battery_percent_ < limit + 5);
     else if (mode_changed) battery_saver_active_ = false;
     // A missing sample does not start or interrupt an ongoing automatic session.
+}
+
+void LockFlow::post_header_notice(HeaderNotice notice) noexcept {
+    if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off || !system_.monotonic_ms) return;
+    const auto now = system_.monotonic_ms();
+    header_notices_.post(notice, now);
+    if (!journal_ || safe_boot_ || screen_ == LockScreen::recovery || settings_fault_ != RecoveryFault::none) return;
+    switch (notice) {
+    case HeaderNotice::saver_enabled: journal_->record(EventCode::saver_enabled, now); break;
+    case HeaderNotice::saver_disabled: journal_->record(EventCode::saver_disabled, now); break;
+    case HeaderNotice::settings_saved: journal_->record(EventCode::settings_saved, now); break;
+    case HeaderNotice::sessions_busy: journal_->record(EventCode::sessions_busy, now); break;
+    default: break;
+    }
 }
 
 bool LockFlow::update_battery_percent(int percent) noexcept {
@@ -448,6 +466,7 @@ void LockFlow::open_terminal() noexcept {
 }
 
 void LockFlow::power_off() noexcept {
+    notifications_.reset();
     global_search_.clear();
     if (screen_ == LockScreen::settings || screen_ == LockScreen::system_info ||
         screen_ == LockScreen::keyboard_test || screen_ == LockScreen::terminal_settings ||
@@ -523,6 +542,7 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockScreen::sessions: return press_session_dock(key);
     case LockScreen::menu: return press_menu(key);
     case LockScreen::global_search: return press_global_search(key);
+    case LockScreen::notifications: return press_notifications(key);
     case LockScreen::apps: return press_apps(key);
     case LockScreen::app_tool: return press_app_tool(key);
     case LockScreen::viewer: return press_viewer(key);
@@ -585,6 +605,8 @@ bool LockFlow::press_lock(LockKey key) noexcept {
                 }
             }
             resume_after_unlock_ = false;
+            if (screen_ != LockScreen::recovery && !safe_boot_ && settings_fault_ == RecoveryFault::none)
+                notifications_.begin(system_.monotonic_ms ? journal_ : nullptr);
         }
         return true;
     }

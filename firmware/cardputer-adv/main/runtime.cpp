@@ -214,6 +214,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
         }
         dirty |= flow.observe_media_health(media.diagnostic());
         journal.observe_media(diagnostics.storage, media.diagnostic(), ms);
+        dirty |= flow.poll_notifications();
         diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();
         const bool app_clock_changed = flow.poll_app();

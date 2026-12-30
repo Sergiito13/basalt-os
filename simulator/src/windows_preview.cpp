@@ -170,7 +170,8 @@ class Preview {
                     return 0;
                 }
                 const bool network_changed = flow_.poll_network();
-                if (changed || locked || network_changed) refresh(window);
+                const bool notifications_changed = flow_.poll_notifications();
+                if (changed || locked || network_changed || notifications_changed) refresh(window);
                 if (flow_.poll_app()) invalidate(window, 0, app_clock_layout::top, screen_width,
                                                app_clock_layout::top + app_clock_layout::height);
                 if (flow_.screen() == LockScreen::monitor) {
@@ -185,7 +186,7 @@ class Preview {
             } else if (wparam == utility_timer) {
                 if (!power_.manager().transfers_allowed()) return 0;
                 flow_.expire_header_notice();
-                if (flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi() ||
+                if (flow_.poll_notifications() || flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi() ||
                     (painted_state_ && painted_state_->header_notice != flow_.header_notice()))
                     refresh(window);
             } else if (wparam == repeat_timer) {

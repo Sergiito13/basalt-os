@@ -55,6 +55,8 @@ constexpr Screen session_screen(LockScreen screen) noexcept {
         return Screen::sessions;
     case LockScreen::global_search:
         return Screen::global_search;
+    case LockScreen::notifications:
+        return Screen::notifications;
     }
     return Screen::lock;
 }
@@ -122,6 +124,8 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.screen = detail::session_screen(flow.screen());
     if (state.screen == Screen::global_search) state.global_search = &flow.global_search();
     state.global_search_available = flow.can_global_search();
+    state.notifications_available = flow.can_notifications();
+    if (state.screen == Screen::notifications) state.notifications = &flow.notifications();
     if (state.screen == Screen::monitor) state.storage = &flow.storage();
     if (state.screen == Screen::system_info)
         state.firmware_version = flow.firmware_version();

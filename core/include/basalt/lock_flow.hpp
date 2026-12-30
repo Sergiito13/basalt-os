@@ -11,6 +11,7 @@
 #include "basalt/session_dock.hpp"
 #include "basalt/wifi_inspector.hpp"
 #include "basalt/global_search.hpp"
+#include "basalt/notification_center.hpp"
 
 #include <array>
 #include <cstddef>
@@ -43,7 +44,7 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -72,6 +73,9 @@ class LockFlow {
     AppOrder app_order() const noexcept { return app_order_; }
     bool can_global_search() const noexcept { return screen_ == LockScreen::menu && !dock_.occupied() && !safe_boot_ && settings_fault_ == RecoveryFault::none; }
     const GlobalSearch &global_search() const noexcept { return global_search_; }
+    bool can_notifications() const noexcept { return can_global_search(); }
+    const NotificationCenter &notifications() const noexcept { return notifications_; }
+    bool poll_notifications() noexcept { return screen_ == LockScreen::notifications && notifications_.sync(); }
     const Apps &apps() const noexcept { return apps_; }
     RequirementCheck selected_app_requirement() const noexcept {
         const auto &app = apps_.at(apps_.selection());
@@ -105,10 +109,7 @@ class LockFlow {
     int battery_percent() const noexcept { return battery_percent_; }
     // Accept only a trustworthy, already-filtered percentage; -1 means unavailable.
     bool update_battery_percent(int percent) noexcept;
-    void post_header_notice(HeaderNotice notice) noexcept {
-        if (screen_ != LockScreen::lock && screen_ != LockScreen::powered_off && system_.monotonic_ms)
-            header_notices_.post(notice, system_.monotonic_ms());
-    }
+    void post_header_notice(HeaderNotice notice) noexcept;
     void expire_header_notice() noexcept {
         if (header_notices_.pending() && system_.monotonic_ms) header_notices_.expire(system_.monotonic_ms());
     }
@@ -186,7 +187,7 @@ class LockFlow {
     void set_firmware_version(const char *(*read)() noexcept) noexcept { system_.firmware_version = read; }
     void set_rebooter(void (*reboot)() noexcept) noexcept { system_.reboot = reboot; }
     // Configure before opening Monitor; the runtime owner outlives this flow.
-    void set_event_log(EventLog *log) noexcept { journal_ = log; system_.event_log = log; }
+    void set_event_log(EventLog *log) noexcept { journal_ = log; system_.event_log = log; notifications_.reset(); }
     const DegradedMode &degraded_mode() const noexcept { return system_.degraded; }
     const HardwareCapabilities &hardware_capabilities() const noexcept { return system_.hardware; }
     bool observe_media_health(MediaDiagnostic state) noexcept;
@@ -224,6 +225,8 @@ class LockFlow {
     bool press_lock(LockKey key) noexcept;
     bool press_menu(LockKey key) noexcept;
     bool press_global_search(LockKey key) noexcept;
+    bool open_notifications() noexcept;
+    bool press_notifications(LockKey key) noexcept;
     bool press_apps(LockKey key) noexcept;
     bool press_app_tool(LockKey key) noexcept;
     bool observe_app_step(std::uint64_t before) noexcept;
@@ -318,6 +321,7 @@ class LockFlow {
     LockInput input_;
     SystemControls system_;
     EventLog *journal_ = nullptr;
+    NotificationCenter notifications_{};
     bool record_degradation(DegradedChange change, EventCode enter, EventCode recover) noexcept;
     Shell shell_;
     FileBrowser files_;

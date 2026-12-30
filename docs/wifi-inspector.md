@@ -2,7 +2,7 @@
 
 Desde **Apps → Red**, pulsa **Fn+2 (Wi-Fi)**. En el simulador de Windows
 usa **F2**: los datos de esa vista son ficticios y se marcan como **DEMO**.
-El inspector es independiente del diagnóstico de IP/DNS y no se conecta a redes.
+El escaneo y el diagnóstico IP/DNS siguen siendo independientes. Solo el Gestor Wi-Fi, abierto manualmente, permite iniciar una asociación.
 
 - **Redes:** usa las flechas verticales para elegir un punto de acceso. **OK**
   mide la señal de ese punto; **Fn+2** abre Canales. El barrido es pasivo,
@@ -26,14 +26,13 @@ El inspector es independiente del diagnóstico de IP/DNS y no se conecta a redes
   canal, se muestra **No disponible**. No se calcula un porcentaje a partir
   de RSSI, ni se usa el porcentaje de un canal para rellenar otro.
 - **Volver:** **Fn+`** vuelve a la lista, y desde allí al diagnóstico.
-  No cambia el canal de tu router, no pide clave y no guarda datos en SD.
+  No cambia el canal de tu router ni guarda datos en SD.
 
 El firmware no inicia Wi-Fi al arrancar. La radio se utiliza en un trabajo
 acotado fuera del bucle de teclado y se apaga al acabar el escaneo. Al salir,
 se descarta el resultado pendiente y no se programan nuevos barridos. No
 registra tramas ni analiza tráfico; solo lee el dato público opcional de
-las balizas y usa el escaneo estándar del SDK. Esta función no ofrece
-conexión, inyección, ataques ni pruebas de Internet.
+las balizas y usa el escaneo estándar del SDK. El inspector pasivo no ofrece inyección, ataques ni pruebas de Internet.
 
 ## Prueba física pendiente
 
@@ -42,4 +41,50 @@ verifica selección, nombres, canal y RSSI. Aléjate, pausa, vuelve y confirma
 que el teclado sigue respondiendo. Prueba un punto que anuncie BSS Load y otro
 que no; compara con el dato de ese punto y cambia de canal sin arrastrar su
 porcentaje. Repite abrir/salir del inspector y comprueba la memoria libre
-desde el Monitor del sistema. No se requiere clave ni flasheo desde esta función.
+desde el Monitor del sistema. No se requiere clave para medir ni se flashea desde esta función.
+
+## Gestor de conexión (WPA2-Personal, sesión local)
+
+Selecciona una red propia WPA2 de 2,4 GHz de la lista pasiva y pulsa **Fn+1**
+(o **Tab**; en Windows **F1**). Introduce una clave de 8–63 caracteres ASCII
+imprimibles. Se muestra exclusivamente una máscara de asteriscos. **OK** inicia
+una asociación explícita; conectarse significa recibir una IPv4, no verificar
+Internet. **OK** conectado desconecta; **Esc/Fn+`** cancela primero y vuelve a la
+lista después. Tiempo límite de asociación más DHCP: 20 segundos. Los fallos,
+pérdidas de enlace y errores de cierre no se confunden con una IP asignada.
+
+La sesión queda acotada al gestor: salir, bloquear (manual/automático), apagar,
+entrar en recuperación o cancelar corta el enlace y borra la clave de la UI.
+No se ofrece aún conectividad persistente para el resto de aplicaciones. Nunca
+se conecta automáticamente o reintenta sin una nueva entrada. No se admiten
+redes abiertas, WEP, WPA legado, WPA3 exclusivo, Enterprise, SSID ocultos o
+nombres que se hayan tenido que sustituir para mostrar en ASCII. No se confía en
+un SSID sanitizado: la selección fija también el BSSID y el canal. No se admite
+la clave hexadecimal cruda de 64 caracteres.
+
+El proveedor ADV usa ESP-IDF 5.5.4 STA, `nvs_enable = 0`, `WIFI_STORAGE_RAM`,
+un único `esp_wifi_connect()`, umbral WPA2 y cero reintentos. Antes de iniciar la pila se exige una reserva conservadora de heap interno de 96 KiB y un bloque máximo de 24 KiB; no son mediciones de consumo de la placa. La clave de la
+aplicación y la copia de configuración en pila se borran explícitamente. El SDK
+puede mantener credenciales en su RAM mientras dura la sesión; no prometemos
+borrado forense del SDK. No se instala ningún cliente de red, DNS activo, ping,
+SSH, telemetría ni prueba de Internet. No se inicia un nuevo barrido activo desde
+la aplicación; la asociación solicitada por el usuario puede generar tramas de
+búsqueda/autenticación del propio driver y DHCP/ARP normales. La interfaz se
+retira y se desinicializa Wi-Fi al cerrar. El núcleo TCP/IP global del SDK puede
+seguir inicializado tras el cierre (LwIP no admite desinicialización); sin STA
+no representa una conexión activa. Si el cierre devuelve error, se muestra la
+necesidad de reinicio y no se permite iniciar nuevas asociaciones; no afirmar
+que la radio está apagada en ese caso.
+
+Documentación de referencia: [Wi-Fi ESP-IDF 5.5.4 ESP32-S3](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/network/esp_wifi.html),
+[ESP-NETIF](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/network/esp_netif.html)
+y [gestión de interfaces del SDK](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_wifi/src/wifi_default.c).
+
+En Windows la función es siempre sintética: usa `demo-key`, nunca claves reales
+ni adaptadores/perfiles del host; la IPv4 de ejemplo 192.0.2.42 pertenece a TEST-NET-1.
+Pruebas automatizadas validan selección, máscara (sin acceso render al texto),
+clave mínima, borrado, cancelación, timeout, desconexión, fallo y pérdida del
+vínculo. Sigue pendiente compilar en CI ESP-IDF y la comprobación física del
+ADV: red privada propia de prueba, WPA2, DHCP asignado, contraseña incorrecta,
+AP apagado, cierre, bloqueo y medir memoria/latencia de inicio y cierre. No se
+ha encendido la radio de ninguna placa ni se ha flasheado desde esta entrega.

@@ -26,7 +26,25 @@ public:
     }
     void cancel() noexcept override { waiting_ = sequence_ = 0; }
 
+    bool connection_available() const noexcept override { return true; }
+    bool connect(const WifiAccessPoint &point, std::string_view key) noexcept override {
+        // Never consult Windows radio, stores or network. No key is retained.
+        if (point.bssid.back() != 1 && point.bssid.back() != 3) return false;
+        link_wait_ = 3;
+        link_ok_ = key == "demo-key";
+        return true;
+    }
+    LinkResult poll_link(IPv4 &out) noexcept override {
+        if (link_wait_ && --link_wait_) return LinkResult::pending;
+        if (!link_ok_) return LinkResult::error;
+        out = {192, 0, 2, 42}; // TEST-NET-1, demonstration only.
+        return LinkResult::connected;
+    }
+    bool disconnect() noexcept override { link_wait_ = 0; link_ok_ = false; return true; }
+
 private:
+    int link_wait_ = 0;
+    bool link_ok_ = false;
     int waiting_ = 0, channel_ = 0, sequence_ = 0, target_ = 0;
 
     void add(WifiScan &scan, int id, const char *name, int channel, int rssi, int busy, const char *security) noexcept {

@@ -269,6 +269,7 @@ bool LockFlow::type(char16_t character) noexcept {
         if (test_key_count_ < 9999) ++test_key_count_;
         return true;
     }
+    if (screen_ == LockScreen::wifi_inspector && wifi_) return wifi_->type(character);
     if (screen_ == LockScreen::global_search) return global_search_.type(character);
     if (screen_ == LockScreen::terminal) return shell_.type(character);
     if (screen_ == LockScreen::editor) return editor_.insert(character);
@@ -381,6 +382,7 @@ bool LockFlow::restore_boot_preferences() noexcept {
 }
 
 void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept {
+    if (screen_ == LockScreen::wifi_inspector && wifi_) wifi_->close();
     notifications_.reset();
     recovery_fault_ = fault;
     recovery_return_ = return_to;
@@ -391,6 +393,7 @@ void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept
 bool LockFlow::poll_wifi() noexcept {
     if (screen_ != LockScreen::wifi_inspector || !app_lifecycle_.foreground(AppId::network) || !wifi_ ||
         !wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0)) return false;
+    if (wifi_->view() == WifiInspector::View::connection) return true;
     if (wifi_->failed()) observe_wifi_health(true);
     else if (wifi_->measured()) observe_wifi_health(false);
     // No networks is a valid result. Only a provider failure before the first

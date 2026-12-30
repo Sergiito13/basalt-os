@@ -6,7 +6,7 @@ if(NOT CONFIG_BASALT_SD_SMOKE)
     if(CONFIG_BASALT_BATTERY_MV)
         list(APPEND sources battery.cpp)
     endif()
-    list(APPEND wifi_components esp_wifi esp_event app_update)
+    list(APPEND wifi_components esp_wifi esp_event esp_netif app_update)
     include("${CMAKE_CURRENT_LIST_DIR}/${ui}/render_sources.cmake")
     list(APPEND sources runtime.cpp runtime_snapshot.cpp display.cpp wifi_survey.cpp
          ${BASALT_CORE_WIFI} ${BASALT_RENDER_SOURCES} ${BASALT_CORE_SESSION})

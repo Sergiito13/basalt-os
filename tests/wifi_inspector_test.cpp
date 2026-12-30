@@ -246,5 +246,106 @@ bool launcher_and_pixels() {
     CHECK(key(0) && flow.screen() == LockScreen::apps);
     return true;
 }
+
+class LinkSurvey final : public WifiSurvey {
+public:
+    bool start(int, const WifiAccessPoint::Address *) noexcept override { ++scans; return true; }
+    Result poll(WifiScan &out) noexcept override {
+        out.count = 2;
+        out.points[0] = ap(1, 6, -45);
+        out.points[0].name = {'D','E','M','O'};
+        out.points[0].security = "WPA2";
+        out.points[1] = ap(2, 6, -60);
+        out.points[1].security = "WPA2"; // sanitized SSID must not become a target.
+        return Result::ready;
+    }
+    void cancel() noexcept override {}
+    bool connection_available() const noexcept override { return true; }
+    bool connect(const WifiAccessPoint &point, std::string_view pass) noexcept override {
+        ++connections;
+        valid = point.bssid.back() == 1 && pass == "demo-key";
+        return valid;
+    }
+    LinkResult poll_link(IPv4 &out) noexcept override { out = {192, 0, 2, 10}; return result; }
+    bool disconnect() noexcept override { ++disconnects; return cleanup_ok; }
+    int scans = 0, connections = 0, disconnects = 0;
+    bool valid = false, cleanup_ok = true;
+    LinkResult result = LinkResult::pending;
+};
+
+bool connection_lifecycle() {
+    using K = LockKey;
+    using V = WifiInspector::View;
+    using L = WifiInspector::Link;
+    Settings settings;
+    LinkSurvey radio;
+    WifiInspector wifi;
+    LockFlow flow(verify, nullptr);
+    flow.set_wifi_inspector(wifi, radio);
+    flow.set_clocks(now, nullptr);
+    flow.load_settings(settings);
+    const auto unlock = [&] { return flow.type(u'o') && flow.type(u'k') && flow.press(K::enter); };
+    CHECK(unlock() && flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::commands) && flow.poll_wifi() && flow.poll_wifi());
+    CHECK(radio.scans == 1 && radio.connections == 0);
+    CHECK(flow.press(K::down) && !flow.press(K::help)); // unsafe replacement characters
+    CHECK(flow.press(K::up) && flow.press(K::tab) && wifi.view() == V::connection);
+    CHECK(wifi.link() == L::password && !flow.press(K::enter) && radio.connections == 0);
+    CHECK(!flow.type(u'\u00e9'));
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    CHECK(wifi.password_size() == 8 && flow.press(K::backspace) && wifi.password_size() == 7);
+    CHECK(flow.type(u'y') && flow.press(K::quick_lock) && wifi.password_size() == 0);
+    const auto erased = [&] {
+        const auto *first = reinterpret_cast<const char *>(&wifi);
+        const std::string_view bytes(first, sizeof wifi);
+        return bytes.find("demo-key") == std::string_view::npos;
+    };
+    CHECK(erased());
+    CHECK(radio.connections == 0 && unlock() && wifi.link() == L::cancelled);
+    CHECK(flow.press(K::enter) && wifi.link() == L::password);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    clock_ms = 100;
+    CHECK(flow.press(K::enter) && radio.valid && wifi.link() == L::connecting && wifi.password_size() == 0 && erased());
+    CHECK(radio.connections == 1 && radio.scans == 1);
+    CHECK(!flow.poll_wifi());
+    radio.result = WifiSurvey::LinkResult::connected;
+    CHECK(flow.poll_wifi() && wifi.link() == L::connected && wifi.ip()[3] == 10);
+    CHECK(flow.press(K::enter) && wifi.link() == L::disconnected && radio.disconnects == 1);
+    CHECK(wifi.ip() == IPv4{});
+    CHECK(flow.press(K::enter) && wifi.link() == L::password);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    radio.result = WifiSurvey::LinkResult::pending;
+    CHECK(flow.press(K::enter) && wifi.link() == L::connecting);
+    clock_ms += WifiInspector::link_timeout_ms;
+    CHECK(flow.poll_wifi() && wifi.link() == L::timeout && radio.disconnects == 2);
+    CHECK(flow.press(K::enter) && wifi.link() == L::password);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    CHECK(flow.press(K::enter) && flow.press(K::escape) && wifi.link() == L::cancelled && radio.disconnects == 3);
+    CHECK(flow.press(K::enter) && wifi.link() == L::password);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    CHECK(flow.press(K::enter));
+    radio.result = WifiSurvey::LinkResult::error;
+    CHECK(flow.poll_wifi() && wifi.link() == L::error && radio.disconnects == 4);
+    CHECK(flow.press(K::enter) && wifi.link() == L::password);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    CHECK(flow.press(K::enter));
+    radio.result = WifiSurvey::LinkResult::connected;
+    CHECK(flow.poll_wifi() && wifi.link() == L::connected);
+    radio.result = WifiSurvey::LinkResult::lost;
+    CHECK(flow.poll_wifi() && wifi.link() == L::lost && wifi.ip() == IPv4{});
+    CHECK(flow.press(K::enter) && wifi.link() == L::password);
+    for (auto c : std::u16string_view(u"demo-key")) CHECK(flow.type(c));
+    CHECK(flow.press(K::enter));
+    radio.result = WifiSurvey::LinkResult::connected;
+    CHECK(flow.poll_wifi() && wifi.link() == L::connected);
+    radio.cleanup_ok = false;
+    CHECK(flow.press(K::quick_lock) && unlock() && wifi.link() == L::cleanup_error);
+    CHECK(!flow.press(K::enter) && wifi.password_size() == 0 && wifi.ip() == IPv4{});
+    CHECK(flow.press(K::escape) && wifi.view() == V::networks && radio.scans == 1);
+    CHECK(flow.press(K::escape) && flow.screen() == LockScreen::net_diag && radio.connections == 6);
+    std::printf("LockFlow=%zu UiState=%zu WifiInspector=%zu\n", sizeof(LockFlow), sizeof(UiState), sizeof(WifiInspector));
+    return true;
 }
-int main() { return model() && cancellation() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() ? 0 : 1; }
+}
+int main() { return model() && cancellation() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() && connection_lifecycle() ? 0 : 1; }

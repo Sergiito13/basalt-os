@@ -6,6 +6,7 @@
 #include "mock_network.hpp"
 #endif
 #include "wifi_survey.hpp"
+#include "audio_driver.hpp"
 #include "local_store.hpp"
 #include <optional>
 #include <type_traits>
@@ -69,7 +70,7 @@ void record_reset(EventLog &journal) noexcept {
     }
 }
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal, bool &safe_boot, bool &boot_stable) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAudio &audio, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal, bool &safe_boot, bool &boot_stable) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -104,6 +105,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, bool &sh
     } cleanup{gate};
     const bool keyboard_ready = controller.start();
     diagnostics.keyboard_started(keyboard_ready);
+    if (keyboard_ready) flow.set_audio_control(audio);
     diagnostics.storage = MediaDiagnostic::deferred;
     diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
@@ -271,6 +273,7 @@ void run() {
         journal.record(EventCode::nvs_failed, boot_ms());
     }
     KeyboardController controller;
+    BoardAudio audio(controller.bus);
     PeripheralRetry retry;
     bool show_boot = true;
     BootDiagnostics diagnostics{};
@@ -278,8 +281,10 @@ void run() {
     for (;;) {
         const bool display_ready = open_display();
         diagnostics.display_opened(display_ready);
-        const auto outcome = display_ready ? session(gate, controller, show_boot, diagnostics, journal, safe_boot, boot_stable) : PeripheralOutcome{PeripheralFault::lcd_init};
-        const bool keyboard_closed = controller.close();
+        const auto outcome = display_ready ? session(gate, controller, audio, show_boot, diagnostics, journal, safe_boot, boot_stable) : PeripheralOutcome{PeripheralFault::lcd_init};
+        // Audio borrows the keyboard bus. Never destroy the bus before its child.
+        const bool audio_closed = audio.finish();
+        const bool keyboard_closed = audio_closed && controller.close();
         const bool display_closed = close_display();
         const auto now = boot_ms();
         journal.record(peripheral_event(outcome.fault), now);

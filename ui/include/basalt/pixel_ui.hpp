@@ -1,4 +1,5 @@
 #pragma once
+#include "basalt/audio_control.hpp"
 
 #include "basalt/shell.hpp"
 #include "basalt/file_browser.hpp"
@@ -163,6 +164,8 @@ struct UiState {
     const char* date = "S\xc3\xa1" "b, 12 Dic 2026";
     LockOverlay overlay = LockOverlay::none;
     bool menu_demo_status = false;
+    AudioStatus audio_status = AudioStatus::unavailable;
+    std::uint8_t audio_volume = 0;
     int battery_percent = -1; // Unknown; only a validated provider may supply 0–100.
     bool battery_saver_active = false;
     BatterySaver battery_saver_pending = BatterySaver::auto20;

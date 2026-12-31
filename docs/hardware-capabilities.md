@@ -5,8 +5,11 @@ El núcleo posee un catálogo de siete estados en SystemControls, sin heap ni
 E/S propia. Se distingue **Observado**, **Simulado**, **Pendiente**,
 **Fallo observado**, **No disponible**, **Sin medición** y
 **Sin controlador**. No garantiza compatibilidad física. No prueba radios,
-no escanea redes y no realiza lecturas adicionales. Bluetooth y audio no
-tienen controlador de aplicación conectado; no se afirma ausencia física.
+no escanea redes y no realiza lecturas adicionales. Bluetooth no tiene controlador de aplicación conectado; no se afirma ausencia física.
+Audio se registra como pendiente con el proveedor de prueba; sólo el simulador
+indica Simulado tras una prueba explícita. Los comandos de placa no demuestran
+sonido físico, que queda pendiente; un fallo marca Fallo observado. Véase
+[prueba de audio ADV](adv-audio-driver.md).
 Wi-Fi pasa de sin controlador a pendiente al registrar su proveedor ya
 existente; solo una observación explícita de ese proveedor cambia el estado.
 

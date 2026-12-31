@@ -46,6 +46,7 @@ class Preview {
         journal_.observe_boot(observed, GetTickCount64());
         flow_.set_change_key(change_current, &path_);
         flow_.set_wifi_inspector(inspector_, demo_wifi_);
+        flow_.set_audio_control(audio_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
         flow_.set_monitor_probe(ResourceMonitor::Source::windows,
@@ -477,6 +478,7 @@ class Preview {
             ((state.screen == Screen::settings || state.screen == Screen::quick_settings) && (painted_state_->settings_selection != state.settings_selection ||
                 painted_state_->settings_status != state.settings_status ||
                 painted_state_->settings_brightness != state.settings_brightness ||
+                painted_state_->audio_volume != state.audio_volume || painted_state_->audio_status != state.audio_status ||
                 painted_state_->battery_saver_pending != state.battery_saver_pending ||
                 painted_state_->display_timeout != state.display_timeout ||
                 painted_state_->dim_before_off != state.dim_before_off ||
@@ -728,6 +730,7 @@ class Preview {
     WindowsNetwork network_;
     basalt::preview::DemoWifi demo_wifi_;
     WifiInspector inspector_;
+    DemoAudio audio_;
     WindowsSshClient ssh_;
     WindowsHistoryStore history_{path_.empty() ? std::filesystem::path{} :
                                  path_.parent_path() / L"preview-history.bin"};

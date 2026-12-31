@@ -207,7 +207,9 @@ int main(int argc, char **argv) {
     preview::SimCard card(storage_mode ? 8ull * 1024 * 1024 * 1024 : 8 * 1024);
     EventLog journal(monotonic());
     journal.record(EventCode::simulated_boot, monotonic());
+    DemoAudio audio;
     LockFlow flow(demo_key, nullptr, Card{card}, true);
+    flow.set_audio_control(audio);
     flow.set_event_log(&journal);
     flow.set_clocks(energy_mode ? preview::StudioEnergy::clock : monotonic, nullptr);
     flow.disable_power_control();

@@ -1,0 +1,25 @@
+# Prueba de audio Cardputer ADV
+
+En escritorio desbloqueado: F2 (Fn+2 en teclado físico) → Sonido. Flechas izquierda/derecha: 0 (silencio), 10, 20, 30 %. Enter es la única acción que solicita una prueba original de 750 Hz, 120 ms con rampas y silencios de 10 ms a ambos lados. El volumen empieza en 10 % al abrir; no se guarda en NVS ni disco y solo afecta esta prueba, no un motor de audio general. Cero no inicializa hardware. Al fallar, N/D y bloqueo de nuevas pruebas hasta reiniciar el runtime. Esc vuelve al escritorio. Sin micrófono, grabación, reproducción musical, red, escaneo ni sonido automático.
+
+## Hardware y límites
+
+- M5Stack Cardputer ADV SKU K132-Adv: ES8311 (I2C 0x18, G8/G9 compartidos con TCA8418). Se toma prestado el bus del teclado, nunca se crea otro. GPIO41 BCLK, GPIO43 LRCK, GPIO42 DSDIN; GPIO46 ASDOUT no se configura. MCLK de códec derivado de BCLK (esquema y callback M5Unified), I2S1 master TX Philips 16 bit, slots duplicados, 24 kHz. No RX.
+- Amplificador NS4150B, altavoz 1 W/8 ohm, jack 3,5 mm. Según esquema v1.0, HP_DET controla el amplificador en hardware y no llega al ESP32. No hay detección de jack ni selección de salida software: inserción corta el altavoz físicamente. No se toca GPIO de amplificador. Se atenúa DAC antes de encender salida (registro 0x32 = 0xA7 versus 0xBF en callback M5), y el PCM no supera 3 % FS. El nivel acústico real no está medido.
+- A petición explícita, se verifica presencia en dirección fija y memoria interna mínima estimada 32 KiB / mayor bloque 8 KiB. Se abre I2S, 3 descriptores de 120 frames, autolimpieza de TX. Buffer PCM temporal de 480 B; DMA de datos estimado 1440 B más descriptores y objetos SDK (no medida). Timeout 20 ms por transferencia, envío con límite 350 ms, máximo 3360 frames (140 ms). Se corta el reloj I2S y se liberan DMA y child I2C aun tras error; si falla un ACK de apagado, se marca error, no se reintenta reproducción y no se garantiza estado analógico. El hardware no dispone de línea de corte amp software.
+- El comando síncrono es breve y no hay sesión de audio activa en menús, bloqueo, recuperación ni apagado. Cierre del runtime vuelve a intentar los handles pendientes antes de cerrar bus del teclado. El simulador y Studio bridge solo ejecutan un proveedor sintético; no usan APIs de sonido del PC. Estado físico observado no se reclama solo por ejecutar un comando: se muestra pendiente en capacidades.
+- La prueba de placa, medición acústica, consumo de RAM/Flash de ADV y ruidos de transitorio siguen pendientes de compilación/validación CI y hardware físico. No se ha conectado ni flasheado placa.
+
+## Fuentes primarias
+
+- [M5Stack Cardputer ADV, pinout y jack](https://docs.m5stack.com/en/core/Cardputer-Adv)
+- [Esquema oficial v1.0, página 3](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1178/Sch_M5CardputerAdv_v1.0_2025_06_20_17_19_58.pdf)
+- [M5Unified, callback específico ADV y pinout](https://github.com/m5stack/M5Unified/blob/master/src/M5Unified.inl), [configuración I2S](https://github.com/m5stack/M5Unified/blob/master/src/utility/Speaker_Class.inl), [licencia MIT](https://github.com/m5stack/M5Unified/blob/master/LICENSE). Usados como evidencia de registros/valores y hardware, no se incorpora código ni dependencia M5Unified.
+- [ESP-IDF 5.5.4 I2S](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/peripherals/i2s.html), [I2C](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/peripherals/i2c.html), [API fuente I2S común](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_driver_i2s/include/driver/i2s_common.h). Usa componentes ya incluidos en ESP-IDF (Apache-2.0 y avisos propios de componentes); sin dependencia nueva externa.
+
+## Resultados locales
+
+- Windows x64, Clang 23.1.7: Debug y Release 176/176 pruebas. El primer Debug detectó dos contratos afectados (registro de nuevo source y capability pendiente); se actualizaron sus expectativas exactas y se verificó que el perfil smoke no incluye I2S. Sin rebajar guardas.
+- LockFlow 12.280 B, UiState 360 B, ambos sin incremento; se aprovecha padding de un enum preexistente. AudioControl vive fuera de LockFlow; no atribuir 0 B al consumo total. Buffer 480 B temporal, tres DMA de 480 B más asignaciones SDK, costes reales de placa pendientes. Tamaño de binarios host Release: preview 2.503.680 B y bridge 1.004.032 B (+1.536 B cada uno frente a los binarios host de la implementación Wi-Fi previa de mismo código base de producción).
+- Bridge real 19 frames, incluyendo navegación Fn+2, volumen inicial, silencio, prueba sintética, máximo acotado y vuelta al escritorio. Render RGB565 ampliado ×5; ningún dispositivo de sonido abierto. La prueba focal cubre el transporte portátil: inicio fallido, envío fallido, cierre fallido, rechazo de amplitudes fuera de rango, PCM simétrico, longitud y máximo; no ejecuta SDK ni placa.
+- No se detectaron ESP-IDF ni idf.py en el entorno local disponible. El manifiesto de perfiles se prueba sin SDK; la compilación ESP-IDF real y medida enlazada Flash/RAM deben confirmarse en CI antes de merge. La prueba acústica real queda pendiente de la placa.

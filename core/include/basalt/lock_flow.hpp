@@ -12,6 +12,7 @@
 #include "basalt/wifi_inspector.hpp"
 #include "basalt/global_search.hpp"
 #include "basalt/notification_center.hpp"
+#include "basalt/audio_control.hpp"
 
 #include <array>
 #include <cstddef>
@@ -93,6 +94,11 @@ class LockFlow {
     bool wifi_from_red() const noexcept { return app_lifecycle_.foreground(AppId::network) && wifi_ != nullptr; }
     const WifiInspector *wifi() const noexcept { return wifi_; }
     bool poll_wifi() noexcept;
+    void set_audio_control(AudioControl &audio) noexcept {
+        audio_ = &audio; system_.hardware.set(HardwareCapability::audio, CapabilityState::pending);
+    }
+    int audio_volume() const noexcept { return audio_ ? audio_->volume() : 0; }
+    AudioStatus audio_status() const noexcept { return audio_ ? audio_->status() : AudioStatus::unavailable; }
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
@@ -276,6 +282,8 @@ class LockFlow {
     void refresh_battery_saver(bool mode_changed = false) noexcept;
     int battery_percent_ = -1;
     bool battery_saver_active_ = false;
+    // Pack the existing monitor source into alignment padding.
+    ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
     HeaderNotices header_notices_{};
     bool dim_before_off_ = true;
     KeyRepeatMode key_repeat_mode_ = KeyRepeatMode::normal;
@@ -333,7 +341,6 @@ class LockFlow {
     bool net_help_ = false;
     ResourceMonitor monitor_{};
     StorageManager storage_;
-    ResourceMonitor::Source monitor_source_ = ResourceMonitor::Source::unknown;
     ResourceMonitor::Probe monitor_probe_ = nullptr;
     void *monitor_context_ = nullptr;
     Apps apps_{};
@@ -344,6 +351,7 @@ class LockFlow {
     AppFavorites app_favorites_ = 0;
     WifiInspector *wifi_ = nullptr;
     WifiSurvey *wifi_survey_ = nullptr;
+    AudioControl *audio_ = nullptr;
     LockScreen utility_return_ = LockScreen::terminal;
     LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;

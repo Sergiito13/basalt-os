@@ -39,6 +39,13 @@ endif()
 macro(idf_component_register)
     cmake_parse_arguments(reg "" "" "SRCS;INCLUDE_DIRS;PRIV_REQUIRES" ${ARGN})
     check_sources("${profile}" "${component}" ${reg_SRCS})
+    if(profile STREQUAL "smoke")
+        if("esp_driver_i2s" IN_LIST reg_PRIV_REQUIRES)
+            message(FATAL_ERROR "smoke must not include audio driver")
+        endif()
+    elseif(NOT "esp_driver_i2s" IN_LIST reg_PRIV_REQUIRES)
+        message(FATAL_ERROR "interactive profile missing I2S dependency")
+    endif()
     set(registered TRUE)
     return()
 endmacro()
@@ -62,6 +69,7 @@ function(check_variant profile)
         list(APPEND expected
             firmware/cardputer-adv/main/runtime.cpp firmware/cardputer-adv/main/runtime_snapshot.cpp
             firmware/cardputer-adv/main/display.cpp firmware/cardputer-adv/main/wifi_survey.cpp
+            firmware/cardputer-adv/main/audio_driver.cpp
             core/src/wifi_inspector.cpp ${renderer}
             core/src/lock_flow.cpp core/src/lock_settings.cpp
             core/src/lock_workspace.cpp core/src/lock_navigation.cpp core/src/lock_sessions.cpp

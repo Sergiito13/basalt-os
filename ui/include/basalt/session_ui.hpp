@@ -65,6 +65,8 @@ constexpr Screen session_screen(LockScreen screen) noexcept {
 
 inline void project_settings(UiState &state, const LockFlow &flow) noexcept {
     state.settings_selection = flow.settings_selection();
+    state.audio_status = flow.audio_status();
+    state.audio_volume = static_cast<std::uint8_t>(flow.audio_volume());
     state.battery_saver_pending = flow.battery_saver();
     state.display_timeout = flow.display_timeout();
     state.dim_before_off = flow.dim_before_off();

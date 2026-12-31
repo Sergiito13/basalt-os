@@ -541,10 +541,20 @@ void quick_settings_screen(const Row &row, const UiState &state) noexcept {
                 std::snprintf(battery,sizeof battery,"Actual: %s / Bateria %d%%",state.battery_saver_active?"activo":"inactivo",state.battery_percent);
             text(row,13,y+13,battery,row.theme.muted);
         } else {
-            text(row,13,y+3,"Sonido",row.theme.muted);
-            text(row,207,y+3,"N/D",row.theme.muted);
-            // Audio is intentionally unsupported until a real provider exists.
-            text(row,13,y+13,"Sin controlador",row.theme.muted);
+            const bool available = state.audio_status != AudioStatus::unavailable;
+            const bool failed_audio = state.audio_status == AudioStatus::failed;
+            text(row,13,y+3,"Sonido",available ? row.theme.text : row.theme.muted);
+            char volume[20]{};
+            if (available && !failed_audio) {
+                if (state.audio_volume == 0) std::snprintf(volume,sizeof volume,"< Silencio >");
+                else std::snprintf(volume,sizeof volume,"< %d%% >",int(state.audio_volume));
+                text(row,225-static_cast<int>(std::strlen(volume))*6,y+3,volume,row.highlight);
+            } else text(row,207,y+3,"N/D",row.theme.muted);
+            const char *hint = !available ? "Sin controlador" : failed_audio ? "Fallo / Reiniciar" :
+                state.audio_volume == 0 ? "Prueba silenciada" : state.audio_status == AudioStatus::complete ?
+                (state.menu_demo_status ? "Prueba simulada OK" : "Comando OK / Oir prueba") :
+                (state.menu_demo_status ? "Enter: prueba simulada" : "Enter: tono breve");
+            text(row,13,y+13,hint,failed_audio?row.theme.danger:row.theme.muted);
         }
     }
     row.fill(8,117,224,1,row.theme.text);

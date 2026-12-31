@@ -1,5 +1,7 @@
 # Panel de ajustes rápidos (plan previo)
 
+> Ampliación: la fila Sonido se activa solo con proveedor registrado. Véase [prueba de audio ADV](adv-audio-driver.md). El contenido de este plan y resultados históricos corresponde al estado anterior sin controlador.
+
 - Reutiliza LockFlow, SettingsValues, persist_settings/save_settings, adjust_setting y press_battery_settings; sin otro estado ni configuración, sin nueva escritura. Brillo 10–100 % (paso 10), ahorro en los cinco modos existentes. Preview del brillo; ahorro no se aplica hasta F2 Guardar. Esc cancela solo cambios sin guardar, como Ajustes. F2 desde escritorio, Fn+2 físico; flechas; búsqueda Ajustes rápidos.
 - Audio: HardwareCapabilities::audio = unsupported (documentación hardware-capabilities.md). Mostrar N/D / Sin controlador, sin inventar slider, nivel, volumen, tono ni dispositivo. No contratar/instalar audio.
 - Reutilizar settings_selection_ y proyección UiState existente, sin aumentar sizeof(LockFlow) (base 12280/12288) ni UiState (360). Sin heap/framebuffer nuevo. Pantalla renderer 240×135 con encabezado, tarjetas, paleta y footer nativos. Sin cambios en física, hardware, red ni notificaciones.

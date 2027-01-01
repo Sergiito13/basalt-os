@@ -19,6 +19,7 @@ Introducir polimorfismo solo ante una variación real con contrato probado.
 
 Comprobar el grafo textual en host con Python estándar, sin alterar el enlace.
 En core y UI revisar explícitamente nuevas cabeceras estándar en `PORTABLE`.
+La cabecera estándar C++17 <cmath> se usa exclusivamente para la inclinación estimada del BMI270 (atan2, sqrt, lround), calculada una vez por muestra; sin dependencia externa, sin aritmética de punto flotante en el render. Builds host y ESP-IDF verifican su disponibilidad; no se presume la exactitud física del sensor.
 Solo el interior de UI importa el recurso Teide generado. Mantener el SDK en
 su plataforma y las dependencias de prueba fuera del producto.
 

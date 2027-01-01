@@ -113,4 +113,5 @@ void apps_screen(const Row&, const UiState&) noexcept;
 void app_tool_screen(const Row&, const UiState&) noexcept;
 void wifi_screen(const Row&, const UiState&) noexcept;
 void ble_screen(const Row&, const UiState&) noexcept;
+void sensor_screen(const Row&, const UiState&) noexcept;
 } // namespace basalt::render_detail

@@ -69,7 +69,7 @@ function(check_variant profile)
         list(APPEND expected
             firmware/cardputer-adv/main/runtime.cpp firmware/cardputer-adv/main/runtime_snapshot.cpp
             firmware/cardputer-adv/main/display.cpp firmware/cardputer-adv/main/wifi_survey.cpp
-            firmware/cardputer-adv/main/audio_driver.cpp firmware/cardputer-adv/main/ble_survey.cpp
+            firmware/cardputer-adv/main/audio_driver.cpp firmware/cardputer-adv/main/ble_survey.cpp firmware/cardputer-adv/main/motion_driver.cpp
             core/src/wifi_inspector.cpp core/src/ble_inspector.cpp ${renderer}
             core/src/lock_flow.cpp core/src/lock_settings.cpp
             core/src/lock_workspace.cpp core/src/lock_navigation.cpp core/src/lock_sessions.cpp

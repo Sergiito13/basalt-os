@@ -155,12 +155,13 @@ void LockFlow::close_app(AppExit reason) noexcept {
     if (!owner)
         return;
     if (*owner == AppId::monitor) {
+        if (sensor_control()) sensor_control()->close();
         monitor_.close();
         monitor_ = ResourceMonitor{};
     } else if (*owner == AppId::network) {
         if (wifi_ && wifi_->available())
             wifi_->close();
-        if (ble_) ble_->close();
+        if (ble_control()) ble_control()->close();
         net_diagnostic_ = {};
         net_help_ = false;
     }
@@ -305,6 +306,9 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
         }
     }
     switch (key) {
+    case LockKey::clear: case LockKey::tab:
+        if (monitor_.page()!=3 || !sensors_available()) return false;
+        sensor_control()->open(); screen_=LockScreen::sensor_manager; return true;
     case LockKey::commands:
         if (monitor_.page() == 3) return monitor_.open_capabilities();
         return monitor_.page() == 1 && !safe_boot_ && settings_fault_ == RecoveryFault::none &&
@@ -332,6 +336,14 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
     }
 }
 
+bool LockFlow::press_sensors(LockKey key) noexcept {
+    if (!sensor_control()) return false;
+    if (key==LockKey::escape) {
+        sensor_control()->close(); screen_=LockScreen::monitor; return true;
+    }
+    return key==LockKey::enter && sensors_available() && sensor_control()->toggle(system_.monotonic_ms());
+}
+
 bool LockFlow::press_net_diag(LockKey key) noexcept {
     switch (key) {
     case LockKey::escape:
@@ -348,7 +360,7 @@ bool LockFlow::press_net_diag(LockKey key) noexcept {
         return true;
     case LockKey::clear:
         if (!ble_from_red()) return false;
-        ble_->open();
+        ble_control()->open();
         screen_ = LockScreen::ble_inspector;
         return true;
     case LockKey::commands:
@@ -366,14 +378,14 @@ bool LockFlow::press_ble_inspector(LockKey key) noexcept {
     if (!ble_from_red()) return false;
     switch (key) {
     case LockKey::escape:
-        if (!ble_->escape()) screen_ = LockScreen::net_diag;
+        if (!ble_control()->escape()) screen_ = LockScreen::net_diag;
         return true;
-    case LockKey::enter: return ble_->start(system_.monotonic_ms());
-    case LockKey::help: return ble_->detail();
+    case LockKey::enter: return ble_control()->start(system_.monotonic_ms());
+    case LockKey::help: return ble_control()->detail();
     case LockKey::up:
-    case LockKey::left: return ble_->move(-1);
+    case LockKey::left: return ble_control()->move(-1);
     case LockKey::down:
-    case LockKey::right: return ble_->move(1);
+    case LockKey::right: return ble_control()->move(1);
     default: return false;
     }
 }

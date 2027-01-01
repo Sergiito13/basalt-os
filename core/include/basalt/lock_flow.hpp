@@ -14,6 +14,7 @@
 #include "basalt/global_search.hpp"
 #include "basalt/notification_center.hpp"
 #include "basalt/audio_control.hpp"
+#include "basalt/sensor_manager.hpp"
 
 #include <array>
 #include <cstddef>
@@ -46,7 +47,9 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings, ble_inspector };
+// Borrowed peripheral registry. Owners outlive LockFlow; no session allocation.
+struct AuxiliaryControls { BleInspector *ble=nullptr; AudioControl *audio=nullptr; SensorManager *sensors=nullptr; };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings, ble_inspector, sensor_manager };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -95,16 +98,21 @@ class LockFlow {
     bool wifi_from_red() const noexcept { return app_lifecycle_.foreground(AppId::network) && wifi_ != nullptr; }
     const WifiInspector *wifi() const noexcept { return wifi_; }
     bool poll_wifi() noexcept;
-    void set_ble_inspector(BleInspector &inspector) noexcept { ble_ = &inspector; }
-    bool ble_from_red() const noexcept { return ble_ && system_.monotonic_ms && !safe_boot_ &&
-        settings_fault_ == RecoveryFault::none && app_lifecycle_.foreground(AppId::network); }
-    const BleInspector *ble() const noexcept { return ble_; }
-    bool poll_ble() noexcept;
-    void set_audio_control(AudioControl &audio) noexcept {
-        audio_ = &audio; system_.hardware.set(HardwareCapability::audio, CapabilityState::pending);
+    void set_auxiliary(AuxiliaryControls &controls) noexcept {
+        auxiliary_=&controls;
+        if (audio_control()) system_.hardware.set(HardwareCapability::audio,CapabilityState::pending);
     }
-    int audio_volume() const noexcept { return audio_ ? audio_->volume() : 0; }
-    AudioStatus audio_status() const noexcept { return audio_ ? audio_->status() : AudioStatus::unavailable; }
+    bool ble_from_red() const noexcept { return ble_control() && system_.monotonic_ms && !safe_boot_ &&
+        settings_fault_ == RecoveryFault::none && app_lifecycle_.foreground(AppId::network); }
+    const BleInspector *ble() const noexcept { return ble_control(); }
+    bool poll_ble() noexcept;
+    int audio_volume() const noexcept { return audio_control() ? audio_control()->volume() : 0; }
+    AudioStatus audio_status() const noexcept { return audio_control() ? audio_control()->status() : AudioStatus::unavailable; }
+    const SensorManager *sensors() const noexcept { return sensor_control(); }
+    bool sensors_available() const noexcept { return sensor_control() && system_.monotonic_ms &&
+        !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
+        utility_return_!=LockScreen::system_info; }
+    bool poll_sensors() noexcept;
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }
@@ -258,6 +266,7 @@ class LockFlow {
     bool press_net_diag(LockKey key) noexcept;
     bool press_wifi_inspector(LockKey key) noexcept;
     bool press_ble_inspector(LockKey key) noexcept;
+    bool press_sensors(LockKey key) noexcept;
     bool press_recovery(LockKey key) noexcept;
     bool open_session_dock() noexcept;
     bool press_session_dock(LockKey key) noexcept;
@@ -364,8 +373,10 @@ class LockFlow {
     AppOrder app_order_ = AppOrder::original;
     AppFavorites app_favorites_ = 0;
     WifiInspector *wifi_ = nullptr;
-    BleInspector *ble_ = nullptr;
-    AudioControl *audio_ = nullptr;
+    AuxiliaryControls *auxiliary_ = nullptr;
+    BleInspector *ble_control() const noexcept { return auxiliary_ ? auxiliary_->ble : nullptr; }
+    AudioControl *audio_control() const noexcept { return auxiliary_ ? auxiliary_->audio : nullptr; }
+    SensorManager *sensor_control() const noexcept { return auxiliary_ ? auxiliary_->sensors : nullptr; }
     LockScreen utility_return_ = LockScreen::terminal;
     LockScreen file_return_ = LockScreen::menu;
     LockScreen screen_ = LockScreen::lock;

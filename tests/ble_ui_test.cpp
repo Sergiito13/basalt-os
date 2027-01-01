@@ -49,8 +49,8 @@ int main(int argc, char **argv) {
     preview::DemoWifi wifi;
     BleInspector ble(demo);
     WifiInspector inspector;
-    LockFlow flow(verify,nullptr);
-    flow.set_ble_inspector(ble);
+    AuxiliaryControls controls{&ble};
+    LockFlow flow(verify,nullptr); flow.set_auxiliary(controls);
     flow.set_wifi_inspector(inspector,wifi);
     flow.set_clocks(now,nullptr);
     flow.load_settings(settings);

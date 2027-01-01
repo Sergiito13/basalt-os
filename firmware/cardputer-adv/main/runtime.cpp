@@ -8,6 +8,7 @@
 #include "wifi_survey.hpp"
 #include "ble_survey.hpp"
 #include "audio_driver.hpp"
+#include "motion_driver.hpp"
 #include "local_store.hpp"
 #include <optional>
 #include <type_traits>
@@ -71,7 +72,7 @@ void record_reset(EventLog &journal) noexcept {
     }
 }
 
-PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAudio &audio, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal, bool &safe_boot, bool &boot_stable) {
+PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAudio &audio, BoardMotion &motion, bool &show_boot, BootDiagnostics &diagnostics, EventLog &journal, bool &safe_boot, bool &boot_stable) {
     static SdCard sd;
     static std::optional<LockFlow> storage;
     NetworkDiagnostics *network = nullptr;
@@ -88,7 +89,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     static WifiInspector inspector;
     flow.set_wifi_inspector(inspector, board_wifi_survey());
     static BleInspector ble(board_ble_survey());
-    flow.set_ble_inspector(ble);
+    SensorManager sensors(motion);
+    AuxiliaryControls auxiliary{&ble,nullptr,nullptr};
+    flow.set_auxiliary(auxiliary);
 #ifdef CONFIG_BASALT_BATTERY_MV
     flow.set_battery_reader([]() noexcept { return (board_wifi_busy() || board_ble_busy()) ? 0 : analog.battery_mv(read_pin_mv); });
 #endif
@@ -101,17 +104,21 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     flow.set_rebooter([]() noexcept { esp_restart(); });
     struct Cleanup {
         Access &owner;
+        SensorManager &sensors;
         ~Cleanup() {
+            sensors.close();
             inspector.close();
             ble.close();
             storage.reset();
             owner.cancel();
             sd.unmount();
         }
-    } cleanup{gate};
+    } cleanup{gate,sensors};
     const bool keyboard_ready = controller.start();
     diagnostics.keyboard_started(keyboard_ready);
-    if (keyboard_ready) flow.set_audio_control(audio);
+    if (keyboard_ready) {
+        auxiliary.audio=&audio; auxiliary.sensors=&sensors; flow.set_auxiliary(auxiliary);
+    }
     diagnostics.storage = MediaDiagnostic::deferred;
     diagnostics.access = gate.blocked() ? CheckState::failed : CheckState::deferred;
     if (show_boot) {
@@ -226,6 +233,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
         diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();
         dirty |= flow.poll_ble();
+        dirty |= flow.poll_sensors();
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();
         waiting = gate.waiting();
@@ -281,6 +289,7 @@ void run() {
     }
     KeyboardController controller;
     BoardAudio audio(controller.bus);
+    BoardMotion motion(controller.bus);
     PeripheralRetry retry;
     bool show_boot = true;
     BootDiagnostics diagnostics{};
@@ -288,17 +297,23 @@ void run() {
     for (;;) {
         const bool display_ready = open_display();
         diagnostics.display_opened(display_ready);
-        const auto outcome = display_ready ? session(gate, controller, audio, show_boot, diagnostics, journal, safe_boot, boot_stable) : PeripheralOutcome{PeripheralFault::lcd_init};
-        // Audio borrows the keyboard bus. Never destroy the bus before its child.
+        // A retained sensor child must be released before keyboard startup can
+        // attempt to close/reopen the shared I2C bus.
+        if (!motion.detached()) (void)motion.stop();
+        const auto outcome = !display_ready ? PeripheralOutcome{PeripheralFault::lcd_init} :
+            !motion.detached() ? PeripheralOutcome{PeripheralFault::keyboard_io} :
+            session(gate, controller, audio, motion, show_boot, diagnostics, journal, safe_boot, boot_stable);
+        // Audio and sensor borrow the keyboard bus. Release children first.
         const bool audio_closed = audio.finish();
-        const bool keyboard_closed = audio_closed && controller.close();
+        const bool motion_closed = motion.stop();
+        const bool keyboard_closed = audio_closed && motion.detached() && controller.close();
         const bool display_closed = close_display();
         const auto now = boot_ms();
         journal.record(peripheral_event(outcome.fault), now);
-        if (!keyboard_closed || !display_closed) journal.record(EventCode::cleanup_pending, now);
+        if (!keyboard_closed || !display_closed || !motion_closed) journal.record(EventCode::cleanup_pending, now);
         const auto delay = retry.next(outcome.healthy_ms);
         ESP_LOGW(tag, "%s; retry in %u ms%s", peripheral_fault_name(outcome.fault),
-                 static_cast<unsigned>(delay), keyboard_closed && display_closed ? "" : " (cleanup pending)");
+                 static_cast<unsigned>(delay), keyboard_closed && display_closed && motion_closed ? "" : " (cleanup pending)");
         vTaskDelay(pdMS_TO_TICKS(delay));
     }
 }

@@ -1,4 +1,5 @@
 #include "preview_state.hpp"
+#include "demo_motion.hpp"
 #include "sim_card.hpp"
 #include "studio_energy.hpp"
 #include "studio_storage.hpp"
@@ -179,6 +180,7 @@ void poll_session(LockFlow &flow, std::uint64_t now) noexcept {
     flow.poll_network();
     flow.poll_viewer();
     flow.poll_app();
+    flow.poll_sensors();
     flow.expire_header_notice();
     flow.poll_notifications();
     flow.poll_monitor(static_cast<std::uint32_t>(now));
@@ -211,8 +213,11 @@ int main(int argc, char **argv) {
     EventLog journal(monotonic());
     journal.record(EventCode::simulated_boot, monotonic());
     DemoAudio audio;
+    preview::DemoMotion demo_motion;
+    SensorManager sensors(demo_motion);
+    AuxiliaryControls auxiliary{nullptr,&audio,&sensors};
     LockFlow flow(demo_key, nullptr, Card{card}, true);
-    flow.set_audio_control(audio);
+    flow.set_auxiliary(auxiliary);
     flow.set_event_log(&journal);
     flow.set_clocks(energy_mode ? preview::StudioEnergy::clock : monotonic, nullptr);
     SystemClock system_clock;

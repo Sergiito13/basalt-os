@@ -83,6 +83,7 @@ inline UiState ui_state(const LockFlow &flow, WelcomeArt art = WelcomeArt::teide
     case Screen::keyboard_test:
     case Screen::terminal_settings:
     case Screen::recovery:
+    case Screen::sensor_manager:
     case Screen::ble_inspector:
     case Screen::wifi_inspector:
     case Screen::apps:

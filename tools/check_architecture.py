@@ -12,7 +12,7 @@ SHARED = {"core", "ui"}
 MODULES = SHARED | {"firmware", "simulator"}
 # Review additions against both C++17 toolchains before extending this list.
 PORTABLE = set("""
-algorithm array cstddef cstdint cstdio cstdlib cstring ctime iterator limits new optional
+algorithm array cmath cstddef cstdint cstdio cstdlib cstring ctime iterator limits new optional
 string_view utility
 """.split())
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include\b[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>|(\S+))', re.M)

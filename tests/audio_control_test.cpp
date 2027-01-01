@@ -44,7 +44,7 @@ int main() {
     CHECK(!run_audio_test(fail_write,10)&&fail_write.finish_count==1&&fail_write.sends==3);
     Transport fail_close;fail_close.finish_ok=false;
     CHECK(!run_audio_test(fail_close,10)&&fail_close.finish_count==1);
-    Speaker speaker; LockFlow f(verify,nullptr,{},true); f.set_audio_control(speaker);
+    Speaker speaker; AuxiliaryControls controls{nullptr,&speaker}; LockFlow f(verify,nullptr,{},true); f.set_auxiliary(controls);
     CHECK(!f.press(LockKey::commands)&&speaker.calls==0);
     unlock(f);CHECK(f.press(LockKey::commands)&&f.press(LockKey::up));
     CHECK(f.screen()==LockScreen::quick_settings&&speaker.volume()==10&&speaker.calls==0);

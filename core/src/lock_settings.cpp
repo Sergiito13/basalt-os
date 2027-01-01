@@ -7,7 +7,7 @@ namespace basalt {
 
 bool LockFlow::open_quick_settings() noexcept {
     if (!can_global_search()) return false;
-    if (audio_) audio_->begin_panel();
+    if (audio_control()) audio_control()->begin_panel();
     settings_selection_ = 0;
     settings_at_entry_ = settings_values();
     settings_saved_ = settings_failed_ = false;
@@ -28,10 +28,10 @@ bool LockFlow::press_quick_settings(LockKey key) noexcept {
     case LockKey::left: case LockKey::right:
         if (settings_selection_ == 0) return adjust_setting(SettingsRow::brightness, key == LockKey::right ? 1 : -1);
         if (settings_selection_ == 1) return press_battery_settings(key);
-        return audio_ && audio_->adjust(key == LockKey::right ? 1 : -1);
+        return audio_control() && audio_control()->adjust(key == LockKey::right ? 1 : -1);
     case LockKey::enter:
-        if (settings_selection_ == 2 && audio_ && audio_->test()) {
-            system_.hardware.set(HardwareCapability::audio, audio_->status() == AudioStatus::failed ?
+        if (settings_selection_ == 2 && audio_control() && audio_control()->test()) {
+            system_.hardware.set(HardwareCapability::audio, audio_control()->status() == AudioStatus::failed ?
                 CapabilityState::failed : (system_.simulated ? CapabilityState::simulated : CapabilityState::pending));
             return true;
         }

@@ -213,6 +213,56 @@ void support_screen(const Row &row, const UiState &state, const ResourceMonitor 
     key_hint(row, 145, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
 }
 } // namespace
+void sensor_screen(const Row &row,const UiState &state) noexcept {
+    const auto *sensor=state.sensors;
+    launcher_header(row,sensor && sensor->simulated());
+    text(row,8,17,"Sensores",row.theme.text,2);
+    text(row,135,20,sensor&&sensor->simulated()?"SIMULADO":"BMI270 / ADV",row.highlight);
+    row.fill(5,35,230,1,row.theme.border);
+    if (!sensor) return;
+    const auto status=sensor->status();
+    const auto *label=status==SensorStatus::idle?"Listo - OK iniciar":
+        status==SensorStatus::starting?"Iniciando / esperando":
+        status==SensorStatus::live?"En vivo - hasta 4 Hz":
+        status==SensorStatus::unavailable?"Sensor no detectado":"Fallo de lectura/cierre";
+    text(row,8,40,label,status==SensorStatus::failed?row.theme.danger:row.highlight);
+    text(row,78,56,"X",row.theme.muted);
+    text(row,138,56,"Y",row.theme.muted);
+    text(row,198,56,"Z",row.theme.muted);
+    text(row,8,68,"Acc mg",row.theme.text);
+    text(row,8,81,"Giro d/s",row.theme.text);
+    if (sensor->sample()) {
+        const auto &s=*sensor->sample();
+        for(unsigned i=0;i<3;++i) {
+            char v[14]{};
+            std::snprintf(v,sizeof v,"%+ld",static_cast<long>(s.accel_mg[i]));
+            text(row,68+60*static_cast<int>(i),68,v,row.theme.text);
+            const auto rate=s.gyro_mdps[i]/100;
+            const auto absolute=rate<0?-rate:rate;
+            std::snprintf(v,sizeof v,"%c%ld.%ld",rate<0?'-':'+',static_cast<long>(absolute/10),
+                          static_cast<long>(absolute%10));
+            text(row,68+60*static_cast<int>(i),81,v,row.theme.text);
+        }
+        if(row.y>=95&&row.y<103) {
+            const auto tilt=sensor->tilt();
+            char line[39]{};
+            if(tilt.valid) std::snprintf(line,sizeof line,"Incl. est. R:%+d P:%+d deg",tilt.roll,tilt.pitch);
+            else std::snprintf(line,sizeof line,"Incl. no fiable / movimiento");
+            text(row,8,95,line,row.theme.muted);
+        }
+    } else {
+        for(int i=0;i<3;++i) {
+            text(row,78+i*60,68,"--",row.theme.subdued);
+            text(row,78+i*60,81,"--",row.theme.subdued);
+        }
+        text(row,8,95,"Sin muestras / max. 30 s",row.theme.muted);
+    }
+    text(row,8,106,"Ejes sensor; sin rumbo",row.theme.subdued);
+    row.fill(4,117,232,1,row.theme.border);
+    key_hint(row,8,"OK",status==SensorStatus::live||status==SensorStatus::starting?"Detener":"Medir");
+    key_hint(row,150,state.physical_keyboard?"Fn+`":"ESC","Volver");
+}
+
 void monitor_screen(const Row &row, const UiState &state) noexcept {
     row.fill(0, row.y, screen_width, 1, row.theme.background);
     const auto *monitor = state.monitor;
@@ -271,7 +321,10 @@ void monitor_screen(const Row &row, const UiState &state) noexcept {
         key_hint(row, 4, state.physical_keyboard ? "Fn+^v" : "^v", "Pag");
         if (!state.safe_boot && state.recovery_fault == RecoveryFault::none)
             key_hint(row, 68, state.physical_keyboard ? "Fn+1" : "F1", "Test");
-        key_hint(row, 135, state.physical_keyboard ? "Fn+2" : "F2", "Cap");
+        if (state.sensors_available) {
+            key_hint(row, 115, state.physical_keyboard ? "Fn+2" : "F2", "Cap",row.highlight,row.theme.text,122,3);
+            key_hint(row, 161, state.physical_keyboard ? "Fn+3" : "F3", "IMU",row.highlight,row.theme.text,122,3);
+        } else key_hint(row, 135, state.physical_keyboard ? "Fn+2" : "F2", "Cap");
         key_hint(row, 203, state.physical_keyboard ? "Fn+\x60" : "ESC", "");
         return;
     }

@@ -6,6 +6,7 @@
 #include "mock_network.hpp"
 #endif
 #include "wifi_survey.hpp"
+#include "ble_survey.hpp"
 #include "audio_driver.hpp"
 #include "local_store.hpp"
 #include <optional>
@@ -86,8 +87,10 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     flow.set_change_key(Access::change, &gate);
     static WifiInspector inspector;
     flow.set_wifi_inspector(inspector, board_wifi_survey());
+    static BleInspector ble(board_ble_survey());
+    flow.set_ble_inspector(ble);
 #ifdef CONFIG_BASALT_BATTERY_MV
-    flow.set_battery_reader([]() noexcept { return board_wifi_busy() ? 0 : analog.battery_mv(read_pin_mv); });
+    flow.set_battery_reader([]() noexcept { return (board_wifi_busy() || board_ble_busy()) ? 0 : analog.battery_mv(read_pin_mv); });
 #endif
     flow.disable_power_control();
     // Manual calendar clock is RAM-only and distinct from ESP-IDF deadlines.
@@ -100,6 +103,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
         Access &owner;
         ~Cleanup() {
             inspector.close();
+            ble.close();
             storage.reset();
             owner.cancel();
             sd.unmount();
@@ -221,6 +225,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
         dirty |= flow.poll_notifications();
         diagnostics.storage = media.diagnostic();
         dirty |= flow.poll_wifi();
+        dirty |= flow.poll_ble();
         const bool app_clock_changed = flow.poll_app();
         dirty |= waiting != gate.waiting();
         waiting = gate.waiting();

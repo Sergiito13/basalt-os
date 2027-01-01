@@ -73,6 +73,8 @@ public:
     WifiInspector &operator=(const WifiInspector &) = delete;
     ~WifiInspector() { wipe_password(); }
     static constexpr int samples = 32, visible = 3, missing = 1;
+    void configure(WifiSurvey &survey) noexcept { configured_ = &survey; }
+    void open_configured() noexcept { open(configured_); }
     void open(WifiSurvey *) noexcept;
     void close() noexcept;
     bool poll(std::uint64_t now) noexcept;
@@ -116,6 +118,7 @@ public:
 
 private:
     WifiSurvey *survey_ = nullptr;
+    WifiSurvey *configured_ = nullptr;
     WifiScan scan_{};
     WifiScan incoming_{};
     WifiAccessPoint target_{};

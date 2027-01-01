@@ -35,10 +35,13 @@ void net_diag_screen(const Row& row, const UiState& state) noexcept {
             row.fill(8, y + 11, 224, 1, row.theme.border);
         }
     }
-    if (state.wifi_from_red) {
+    if (state.wifi_from_red || state.ble_from_red) {
         row.fill(8, 117, 224, 1, row.theme.text);
         key_hint(row, 10, "OK", "Repetir", row.highlight, row.theme.text, 122, 6);
-        key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Wi-Fi", row.highlight, row.theme.text, 122, 6);
+        if (state.wifi_from_red)
+            key_hint(row, 83, state.physical_keyboard ? "Fn+2" : "F2", "Wi-Fi", row.highlight, row.theme.text, 122, 6);
+        if (state.ble_from_red)
+            key_hint(row, 135, state.physical_keyboard ? "Fn+3" : "F3", "BLE", row.highlight, row.theme.text, 122, 6);
         key_hint(row, 179, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text, 122, 6);
     } else {
         key_hint(row, 4, "ENTER", "Repetir");

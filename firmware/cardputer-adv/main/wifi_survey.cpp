@@ -1,4 +1,5 @@
 #include "wifi_survey.hpp"
+#include "ble_survey.hpp"
 
 #include "esp_event.h"
 #include "esp_wifi.h"
@@ -41,7 +42,11 @@ WifiAuth security(wifi_auth_mode_t mode) noexcept {
 class BoardSurvey final : public WifiSurvey {
 public:
     bool start(int channel, const WifiAccessPoint::Address *bssid) noexcept override {
-        if (link_radio_ || state_.load(std::memory_order_acquire) != State::idle) return false;
+        if (board_ble_fault() && state_.load(std::memory_order_acquire) == State::idle) {
+            state_.store(State::failed, std::memory_order_release);
+            return true;
+        }
+        if (board_ble_busy() || link_radio_ || state_.load(std::memory_order_acquire) != State::idle) return false;
         if (link_disabled_) { state_.store(State::failed, std::memory_order_release); return true; }
         channel_ = channel;
         targeted_ = bssid != nullptr;
@@ -74,11 +79,11 @@ public:
         return state == State::running || state == State::discarded;
     }
 
-    bool connection_available() const noexcept override { return !link_disabled_; }
+    bool connection_available() const noexcept override { return !link_disabled_ && !board_ble_busy(); }
 
     bool connect(const WifiAccessPoint &point, std::string_view key) noexcept override {
         const bool manual = point.channel == 0 && point.bssid == WifiAccessPoint::Address{};
-        if (link_radio_ || link_disabled_ || state_.load(std::memory_order_acquire) != State::idle ||
+        if (board_ble_busy() || link_radio_ || link_disabled_ || state_.load(std::memory_order_acquire) != State::idle ||
             !point.connectable_name || !point.name[0] || !wifi_phase_a_auth(point.auth) ||
             (!manual && (point.channel < 1 || point.channel > 13 || point.bssid == WifiAccessPoint::Address{})) ||
             (wifi_requires_password(point.auth) ? key.size() < 8 || key.size() > 63 : !key.empty())) return false;

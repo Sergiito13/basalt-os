@@ -322,8 +322,14 @@ void terminal_screen(const Row &row, const Shell &session, const UiState &state)
     const bool large = font == ReadingFont::large;
     const int height = reading_height(font);
     const bool physical = state.physical_keyboard;
-    if (session.palette_active()) {
+    const auto header = [&] {
         launcher_header(row, !physical, colors.prompt, colors.text_color);
+        // Keep the system notice area unobstructed while a notice is displayed.
+        if (state.clock && state.header_notice == HeaderNotice::none)
+            text(row, 132, 3, state.clock, row.theme.neutral_text);
+    };
+    if (session.palette_active()) {
+        header();
         if (row.y >= 14)
             command_palette_view(row, session, colors, state.cursor, physical);
         return;
@@ -337,7 +343,7 @@ void terminal_screen(const Row &row, const Shell &session, const UiState &state)
                  row.y < 107 ? 0
                              : row.theme.background); // Keep the illustrated Teide surface dark.
     else
-        launcher_header(row, !physical, colors.prompt, colors.text_color);
+        header();
     if (row.y < 14)
         return;
     if (row.y >= terminal_layout::footer_top) {

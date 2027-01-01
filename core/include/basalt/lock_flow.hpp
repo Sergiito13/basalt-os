@@ -188,7 +188,14 @@ class LockFlow {
     void disable_power_control() noexcept { system_.power_control_unavailable = true; }
     void set_battery_reader(int (*read_mv)() noexcept) noexcept { system_.battery_mv = read_mv; }
     void set_clocks(std::uint64_t (*mono)() noexcept, std::int64_t (*utc)() noexcept) noexcept {
-        system_.monotonic_ms = mono; system_.utc_seconds = utc;
+        system_.monotonic_ms = mono; system_.utc_seconds = utc; system_.clock_service_registered = false;
+    }
+    void set_system_clock(SystemClock &clock) noexcept {
+        system_.system_clock = &clock; system_.clock_service_registered = true;
+    }
+    const ClockDisplay *clock_display() const noexcept {
+        const auto *clock = system_.clock();
+        return clock && system_.monotonic_ms ? clock->display(system_.monotonic_ms()) : nullptr;
     }
     void set_firmware_version(const char *(*read)() noexcept) noexcept { system_.firmware_version = read; }
     void set_rebooter(void (*reboot)() noexcept) noexcept { system_.reboot = reboot; }

@@ -10,6 +10,7 @@
 #include "basalt/ssh_client.hpp"
 #include "basalt/shell_search.hpp"
 #include "basalt/shell_tools.hpp"
+#include "basalt/system_clock.hpp"
 
 #include <array>
 
@@ -19,9 +20,15 @@ struct SystemControls {
     int brightness = 100;
     bool simulated = false;
     bool power_control_unavailable = false;
+    bool clock_service_registered = false;
     int (*battery_mv)() noexcept = nullptr;
     std::uint64_t (*monotonic_ms)() noexcept = nullptr;
-    std::int64_t (*utc_seconds)() noexcept = nullptr;
+    // Mutually exclusive legacy civil provider and runtime-owned Basalt clock.
+    union {
+        std::int64_t (*utc_seconds)() noexcept = nullptr;
+        SystemClock *system_clock;
+    };
+    SystemClock *clock() const noexcept { return clock_service_registered ? system_clock : nullptr; }
     const char *(*firmware_version)() noexcept = nullptr;
     void (*reboot)() noexcept = nullptr;
     bool (*temperature_tenths)(int &) noexcept = nullptr;

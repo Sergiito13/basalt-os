@@ -4,6 +4,7 @@ get_filename_component(basalt_src "${CMAKE_CURRENT_LIST_DIR}/src" ABSOLUTE)
 set(basalt_shell
     "${basalt_src}/card.cpp"
     "${basalt_src}/shell.cpp"
+    "${basalt_src}/system_clock.cpp"
     "${basalt_src}/shell_search.cpp"
     "${basalt_src}/shell_tools.cpp"
     "${basalt_src}/sha256.cpp"

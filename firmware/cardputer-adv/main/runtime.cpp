@@ -90,8 +90,10 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     flow.set_battery_reader([]() noexcept { return board_wifi_busy() ? 0 : analog.battery_mv(read_pin_mv); });
 #endif
     flow.disable_power_control();
-    // ESP-IDF boot timer is monotonic. No trusted/synchronized wall clock yet.
+    // Manual calendar clock is RAM-only and distinct from ESP-IDF deadlines.
     flow.set_clocks(boot_ms, nullptr);
+    static SystemClock clock;
+    if (!safe_boot) flow.set_system_clock(clock);
     flow.set_firmware_version([]() noexcept { return esp_app_get_description()->version; });
     flow.set_rebooter([]() noexcept { esp_restart(); });
     struct Cleanup {

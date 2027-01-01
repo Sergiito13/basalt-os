@@ -108,6 +108,9 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
     if (draw) {
         std::array<std::uint16_t, screen_width> row{};
         auto state = preview::ui_state(flow);
+        const auto *clock = flow.clock_display();
+        state.clock = clock ? clock->time.data() : nullptr;
+        state.date = clock ? clock->label.data() : "";
         state.physical_keyboard = true;
         state.boot = boot;
         if (energy && !boot) energy->decorate(state);
@@ -212,6 +215,8 @@ int main(int argc, char **argv) {
     flow.set_audio_control(audio);
     flow.set_event_log(&journal);
     flow.set_clocks(energy_mode ? preview::StudioEnergy::clock : monotonic, nullptr);
+    SystemClock system_clock;
+    flow.set_system_clock(system_clock);
     flow.disable_power_control();
     // Start in the simulated menu. If locked by the user, the public demo key is studio.
     Recovery recovery(scenario);

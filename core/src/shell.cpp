@@ -58,7 +58,7 @@ constexpr struct Command {
     {"du", "tamano", "du [ruta]", "Suma bytes de datos en la ruta"},
     {"rename", "renombrar", "rename origen destino", "Mueve sin sobrescribir"},
     {"echo", "mostrar", "echo texto", "Muestra texto"},
-    {"date", "fecha", "date", "Fecha UTC si esta disponible"},
+    {"date", "fecha", "date [zone|set|clear]", "UTC, hora local y fuente"},
     {"uptime", "actividad", "uptime", "Tiempo desde arranque"},
     {"sleep", "esperar", "sleep segundos", "Espera 0-60 s; Esc cancela"},
     {"sort", "ordenar", "sort ruta", "Ordena hasta 32 lineas"},
@@ -1742,6 +1742,37 @@ bool Shell::execute_utility(std::string_view verb, std::string_view args) noexce
         std::snprintf(lines_[0].value.data(), columns + 1, "%lld", static_cast<long long>(result));
         return true;
     }
+    if (verb == "date" && (!args.empty() || (system_ && system_->clock()))) {
+        while (!args.empty() && args.front() == ' ') args.remove_prefix(1);
+        auto *clock = system_ ? system_->clock() : nullptr;
+        if (!clock || !system_->monotonic_ms) return error("Reloj no disponible");
+        const auto now = system_->monotonic_ms();
+        if (args.substr(0,5) == "zone ") {
+            if (!clock->set_zone(args.substr(5))) return error("Zona: utc, canarias, madrid");
+        } else if (args.substr(0,4) == "set ") {
+            if (args.size()!=31 || args.substr(23)!=" confirm")
+                return error("date set YYYY-MM-DD HH:MM:SS\nUTC; termina con confirm");
+            if (!clock->set_utc(args.substr(4,19),now)) return error("Fecha UTC no valida (2000-2099)");
+        } else if (args=="clear confirm") {
+            clock->clear();
+        } else if (!args.empty() && args!="status") {
+            return error("date | date zone zona\ndate set fecha hora confirm\ndate clear confirm");
+        }
+        const auto reading=clock->reading(now);
+        const auto *shown=clock->display(now);
+        std::array<char,20> utc{};
+        if (!reading.available() || !shown || !SystemClock::format_utc(reading.utc,utc)) {
+            print("Fecha no disponible");
+        } else {
+            std::snprintf(lines_[0].value.data(),columns+1,"%s UTC",utc.data());
+            std::snprintf(lines_[1].value.data(),columns+1,"%s %s",shown->date.data(),shown->time.data());
+        }
+        std::snprintf(lines_[2].value.data(),columns+1,"Zona: %s",clock->zone_name());
+        lines_[3] = reading.source==ClockSource::manual ? Line{"Fuente: ajuste manual"} :
+                    reading.source==ClockSource::host ? Line{"Fuente: reloj del anfitrion"} : Line{"Fuente: sin hora"};
+        lines_[4] = {"TLS: tiempo no verificado"};
+        return true;
+    }
     if (verb == "date" || verb == "uptime" || verb == "reboot" || verb == "version") {
         if (!args.empty()) return error("Este comando no usa argumentos");
         if (verb == "version") {
@@ -1768,7 +1799,7 @@ bool Shell::execute_utility(std::string_view verb, std::string_view args) noexce
                                            : Line{"Fuente: arranque del dispositivo"};
             return true;
         }
-        if (!system_ || !system_->utc_seconds) return error("Fecha no disponible");
+        if (!system_ || system_->clock_service_registered || !system_->utc_seconds) return error("Fecha no disponible");
         const auto seconds = system_->utc_seconds();
         if (seconds <= 0 || seconds > 253402300799LL) return error("Fecha no disponible");
         const auto time = static_cast<std::time_t>(seconds);

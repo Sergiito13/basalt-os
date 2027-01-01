@@ -203,3 +203,7 @@ Desde el escritorio desbloqueado, pulsa Tab para buscar aplicaciones, ajustes y 
 ## Ajustes
 
 Consulta los [controles de Ajustes](docs/settings.md): brillo, acento e información del equipo.
+
+## Reloj del sistema
+
+Consulta el [reloj civil](docs/system-clock.md): fecha, hora local, zona y ajuste manual confirmado. El estado no acredita tiempo verificado para TLS.

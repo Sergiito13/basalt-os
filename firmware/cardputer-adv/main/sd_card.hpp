@@ -19,6 +19,7 @@ class SdCard final : public Card::Provider {
     esp_err_t mount() noexcept;
     void unmount() noexcept;
     bool io_fault() const noexcept { return io_fault_; }
+    bool quiescent() const noexcept { return !lease_.pending(); }
     bool mounted() const noexcept override { return lease_.ready(); }
     Card::Error stat(const char *, Card::Info &) const noexcept override;
     Card::Error list(const char *, Card::Visit, void *) const noexcept override;

@@ -29,6 +29,7 @@ class DisplayIdle {
             started_ = true;
             last_ = now;
         }
+        if (forced_) return false;
         const auto limit = display_timeout_ms(timeout);
         const auto elapsed = now - last_;
         const auto next = !limit ? State::on : elapsed >= limit ? State::off
@@ -38,12 +39,22 @@ class DisplayIdle {
         return changed;
     }
 
+    // Explicit standby, independent of the configured inactivity timeout.
+    // No flash write, CPU sleep or wake-pin assumption.
+    void standby(std::uint64_t now) noexcept {
+        started_ = true;
+        last_ = now;
+        forced_ = true;
+        state_ = State::off;
+    }
+
     // True means wake only; the caller must discard input and its repeat events.
     bool activity(std::uint64_t now) noexcept {
         const bool consume = off();
         started_ = true;
         last_ = now;
         state_ = State::on;
+        forced_ = false;
         return consume;
     }
     State state() const noexcept { return state_; }
@@ -56,7 +67,7 @@ class DisplayIdle {
     static constexpr std::uint64_t dim_lead_ms = 5000;
     std::uint64_t last_ = 0;
     State state_ = State::on;
-    bool started_ = false;
+    bool started_ = false, forced_ = false;
 };
 
 } // namespace basalt

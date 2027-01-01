@@ -11,6 +11,7 @@ public:
     bool stop() noexcept override;
     bool simulated() const noexcept override { return false; }
     bool detached() const noexcept { return chip_==nullptr; }
+    bool quiescent() const noexcept { return phase_==Phase::idle && !chip_ && !dirty_; }
 private:
     bool write(std::uint8_t reg,std::uint8_t val) noexcept;
     bool write_bytes(std::uint8_t reg,const std::uint8_t *bytes,unsigned size) noexcept;

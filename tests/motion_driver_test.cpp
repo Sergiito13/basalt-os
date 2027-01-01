@@ -56,13 +56,13 @@ int main(){
     FakeBus actual; i2c_master_bus_handle_t bus=&actual; BoardMotion sensor(bus); MotionSample sample{};
     // The production UI must distinguish the ADV provider from synthetic sources.
     SensorManager manager(sensor);
-    CHECK(!manager.simulated() && sensor.detached() && sensor.read(sample)==MotionRead::failed);
-    CHECK(sensor.begin() && !added && !writes);
+    CHECK(!manager.simulated() && sensor.detached() && sensor.quiescent() && sensor.read(sample)==MotionRead::failed);
+    CHECK(sensor.begin() && !sensor.quiescent() && !added && !writes);
     CHECK(until_sample(sensor,sample)==MotionRead::sample && added && !wrong);
     CHECK(uploads==11&&blob.size()==sizeof bmi270_config&&std::equal(blob.begin(),blob.end(),bmi270_config));
     CHECK(sample.accel_mg[2]==1000&&sample.gyro_mdps[0]==250000);
     ready=false;CHECK(sensor.read(sample)==MotionRead::pending);
-    CHECK(sensor.stop()&&!added&&power_off==1);
+    CHECK(sensor.stop()&&!added&&power_off==1&&sensor.quiescent());
     clear(); address=0x68;
     CHECK(sensor.begin()&&until_sample(sensor,sample)==MotionRead::sample&&sensor.stop()&&!wrong);
     clear();bad_id=true;
@@ -71,12 +71,12 @@ int main(){
     CHECK(sensor.begin()&&until_sample(sensor,sample)==MotionRead::failed&&sensor.stop()&&!added&&power_off==1&&!wrong);
     clear();
     CHECK(sensor.begin()&&until_sample(sensor,sample)==MotionRead::sample);
-    fail_stop=true;CHECK(!sensor.stop()&&!added&&!wrong&&sensor.detached()&&powersave==1);
+    fail_stop=true;CHECK(!sensor.stop()&&!added&&!wrong&&sensor.detached()&&!sensor.quiescent()&&powersave==1);
     CHECK(!sensor.begin()&&!sensor.stop()&&!added&&!wrong);
-    fail_stop=false; CHECK(sensor.stop()&&!added&&!wrong);
+    fail_stop=false; CHECK(sensor.stop()&&!added&&!wrong&&sensor.quiescent());
     clear();CHECK(sensor.begin()&&until_sample(sensor,sample)==MotionRead::sample);
     const auto removed_before=removal; fail_remove=true;
-    CHECK(!sensor.stop()&&!sensor.detached()&&added&&!sensor.begin()&&removal==removed_before);
+    CHECK(!sensor.stop()&&!sensor.detached()&&!sensor.quiescent()&&added&&!sensor.begin()&&removal==removed_before);
     fail_remove=false; CHECK(sensor.stop()&&sensor.detached()&&!added&&!wrong&&removal==removed_before+1);
     clear();CHECK(sensor.begin()&&sensor.read(sample)==MotionRead::pending);CHECK(sensor.stop()&&!added&&!writes);
     bus=nullptr;CHECK(!sensor.begin()&&!added&&!wrong);

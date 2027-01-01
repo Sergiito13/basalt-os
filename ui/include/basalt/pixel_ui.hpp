@@ -172,7 +172,7 @@ struct UiState {
     bool battery_saver_active = false;
     BatterySaver battery_saver_pending = BatterySaver::auto20;
     // Only the desktop energy lab sets this; physical firmware keeps old settings UI.
-    bool power_settings_available = false;
+    bool power_settings_available = false, standby_available = false;
     PowerProfile power_profile{};
     int power_selection = 0;
     SettingsStatus power_status = SettingsStatus::current;

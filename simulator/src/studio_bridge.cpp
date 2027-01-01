@@ -99,7 +99,7 @@ bool demo_key(const void *, std::u16string_view key) noexcept { return key == u"
 bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool hardware,
            preview::StudioEnergy *energy = nullptr, bool draw = true,
            const preview::StudioStorage *storage = nullptr, bool capabilities = false,
-           preview::StudioPerformance *performance = nullptr) noexcept {
+           preview::StudioPerformance *performance = nullptr, bool standby_dark = false) noexcept {
     if (performance) performance->dispatch_finished();
     static std::array<unsigned char, frame_bytes + diagnostic_bytes +
         std::max({hardware_bytes, capabilities_bytes, preview::StudioEnergy::trailer_bytes, preview::StudioStorage::trailer_bytes, preview::StudioPerformance::trailer_bytes})> data{};
@@ -126,6 +126,7 @@ bool frame(const LockFlow &flow, const BootTrace *boot, const Lab *lab, bool har
         }
         if (energy && !boot) energy->presented();
     }
+    if (standby_dark) std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
     if (lab) {
         if (lab->display) {
             std::fill(data.begin() + header, data.begin() + frame_bytes, 0);
@@ -215,7 +216,9 @@ int main(int argc, char **argv) {
     DemoAudio audio;
     preview::DemoMotion demo_motion;
     SensorManager sensors(demo_motion);
-    AuxiliaryControls auxiliary{nullptr,&audio,&sensors};
+    DisplayIdle standby;
+    const bool plain_mode = !diagnostic_mode && !energy_mode && !storage_mode && !performance_mode;
+    AuxiliaryControls auxiliary{nullptr,&audio,&sensors,plain_mode ? &standby : nullptr};
     LockFlow flow(demo_key, nullptr, Card{card}, true);
     flow.set_auxiliary(auxiliary);
     flow.set_event_log(&journal);
@@ -309,15 +312,17 @@ int main(int argc, char **argv) {
             if (!frame(flow, nullptr, output_lab, false, nullptr, true, output_storage)) return 1;
         } else {
             if (injection) lab.inject(code, monotonic());
-            else if (!lab.keyboard && key) flow.press(*key);
-            else if (!lab.keyboard && !tick) flow.type(static_cast<char16_t>(code));
+            else if (!lab.keyboard && !tick && (!plain_mode || !standby.activity(monotonic()))) {
+                if (key) flow.press(*key);
+                else flow.type(static_cast<char16_t>(code));
+            }
             if (recovery_mode) diagnostics.configuration = flow.settings_integrity();
             if (capabilities) {
                 // Advance only the monitor sampling clock for deterministic fault observation.
                 capabilities_poll_ms += ResourceMonitor::interval_ms;
                 poll_session(flow, capabilities_poll_ms);
             } else poll_session(flow, monotonic());
-            if (!frame(flow, nullptr, output_lab, hardware, nullptr, true, nullptr, capabilities, output_performance)) return 1;
+            if (!frame(flow, nullptr, output_lab, hardware, nullptr, true, nullptr, capabilities, output_performance, plain_mode && standby.off())) return 1;
         }
     }
     return std::ferror(stdin) ? 1 : 0;

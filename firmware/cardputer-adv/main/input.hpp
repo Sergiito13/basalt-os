@@ -22,6 +22,7 @@ class Keyboard {
 
   public:
     void reset() { held = 0; repeat_gate.stop(); waking = idle_fn = false; }
+    bool quiescent() const noexcept { return !held && !waking && !idle_fn; }
 
     template<class Sink>
     bool repeat(std::uint32_t now, Sink &sink, KeyRepeatMode mode = KeyRepeatMode::normal) {

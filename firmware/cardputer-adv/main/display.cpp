@@ -21,6 +21,7 @@ esp_lcd_panel_handle_t panel{};
 bool owns_bus = false;
 bool pwm = false;
 unsigned current = 0;
+PanelPower panel_power;
 constexpr auto mode = LEDC_LOW_SPEED_MODE;
 constexpr auto channel = LEDC_CHANNEL_0;
 
@@ -38,6 +39,7 @@ bool backlight() {
     light.channel = channel;
     light.timer_sel = timer.timer_num;
     current = 0;
+    panel_power.reset();
     pwm = ledc_timer_config(&timer) == ESP_OK && ledc_channel_config(&light) == ESP_OK;
     return pwm;
 }
@@ -123,11 +125,15 @@ bool paint(const UiState &state, int brightness, Redraw redraw) {
         return esp_lcd_panel_draw_bitmap(panel, 0, top, screen_width, end, pixels) == ESP_OK;
     };
     const auto wait = [] { return ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(250)) == 1; };
-    if (!send_frame(redraw, state, render, submit, wait)) return false;
-    const auto target = duty(brightness);
-    if (target == current) return true;
-    if (ledc_set_duty_and_update(mode, channel, target, 0) != ESP_OK) return false;
-    current = target;
-    return true;
+    const auto light = [](int percent) {
+        const auto target = duty(percent);
+        if (target == current) return true;
+        if (ledc_set_duty_and_update(mode, channel, target, 0) != ESP_OK) return false;
+        current = target;
+        return true;
+    };
+    return panel_power.present(brightness, redraw, light,
+        [](bool on) { return esp_lcd_panel_disp_on_off(panel, on) == ESP_OK; },
+        [&](Redraw requested) { return send_frame(requested, state, render, submit, wait); });
 }
 } // namespace basalt::device

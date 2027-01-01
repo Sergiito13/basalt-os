@@ -51,6 +51,9 @@ if(TARGET basalt_studio_bridge)
     add_test(NAME simulator.studio_bridge COMMAND ${CMAKE_COMMAND}
         -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_bridge_test.cmake)
+    add_test(NAME simulator.studio_standby COMMAND ${CMAKE_COMMAND}
+        -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_standby_test.cmake)
     add_test(NAME simulator.studio_energy_lab COMMAND ${CMAKE_COMMAND}
         -DBRIDGE=$<TARGET_FILE:basalt_studio_bridge> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/studio_energy_lab_test.cmake)
@@ -415,6 +418,12 @@ add_executable(basalt_motion_driver_test motion_driver_test.cpp ../firmware/card
 target_include_directories(basalt_motion_driver_test PRIVATE imu_fake ../firmware/cardputer-adv/main)
 target_link_libraries(basalt_motion_driver_test PRIVATE basalt_core)
 add_test(NAME device.motion_driver COMMAND basalt_motion_driver_test)
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_advanced_power_test advanced_power_test.cpp)
+    target_include_directories(basalt_advanced_power_test PRIVATE ../firmware/cardputer-adv/main)
+    target_link_libraries(basalt_advanced_power_test PRIVATE basalt_pixel_ui)
+    add_test(NAME device.advanced_power COMMAND basalt_advanced_power_test)
+endif()
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

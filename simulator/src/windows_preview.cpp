@@ -49,6 +49,7 @@ class Preview {
         flow_.set_audio_control(audio_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
+        flow_.set_system_clock(system_clock_);
         flow_.set_monitor_probe(ResourceMonitor::Source::windows,
             [](void *context, ResourceSample &out) noexcept {
                 const auto &card = *static_cast<const SimCard *>(context);
@@ -308,28 +309,19 @@ class Preview {
     }
 
     bool update_clock() {
-        SYSTEMTIME local{};
-        GetLocalTime(&local);
-        if (local.wYear == shown_time_.wYear && local.wMonth == shown_time_.wMonth &&
-            local.wDay == shown_time_.wDay && local.wHour == shown_time_.wHour &&
-            local.wMinute == shown_time_.wMinute) {
-            return false;
-        }
-        shown_time_ = local;
-        constexpr const char *days[] = {"Dom", "Lun", "Mar", "Mi\xc3\xa9", "Jue", "Vie", "S\xc3\xa1" "b"};
-        constexpr const char *months[] = {"Ene", "Feb", "Mar", "Abr", "May", "Jun",
-                                          "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"};
-        std::snprintf(clock_.data(), clock_.size(), "%02u:%02u", static_cast<unsigned>(local.wHour),
-                      static_cast<unsigned>(local.wMinute));
-        std::snprintf(date_.data(), date_.size(), "%s, %02u %s %04u", days[local.wDayOfWeek],
-                      static_cast<unsigned>(local.wDay), months[local.wMonth - 1],
-                      static_cast<unsigned>(local.wYear));
+        const auto *shown = flow_.clock_display();
+        const std::string_view time = shown ? shown->time.data() : "";
+        const std::string_view date = shown ? shown->label.data() : "";
+        if (time == clock_.data() && date == date_.data()) return false;
+        clock_.fill(0); date_.fill(0);
+        time.copy(clock_.data(),time.size());
+        date.copy(date_.data(),date.size());
         return true;
     }
 
     UiState current_state() const {
         auto state = ui_state(flow_, art_);
-        state.clock = clock_.data();
+        state.clock = clock_[0] ? clock_.data() : nullptr;
         state.date = date_.data();
         state.cursor = focused_;
         state.overlay = overlay_;
@@ -437,6 +429,8 @@ class Preview {
         if (!power_.manager().transfers_allowed() || !update_clock() || setup_ != Setup::none) return;
         if (flow_.screen() == LockScreen::lock) {
             invalidate(window, lock_layout::clock_date);
+        } else if (flow_.screen() == LockScreen::terminal) {
+            invalidate(window, 132, 3, 163, 11);
         } else if (flow_.screen() == LockScreen::unavailable) {
             invalidate(window, 151, 8, 180, 15);
         }
@@ -757,7 +751,7 @@ class Preview {
     LockScreen repeat_screen_{};
     unsigned repeat_modifiers_ = 0;
     bool focused_ = false, utility_timer_active_ = false;
-    SYSTEMTIME shown_time_{};
+    SystemClock system_clock_{[]() noexcept -> std::int64_t { return std::time(nullptr); }};
     std::array<char, 6> clock_{};
     std::array<char, 24> date_{};
     std::optional<UiState> painted_state_;

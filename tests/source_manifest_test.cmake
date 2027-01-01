@@ -18,7 +18,7 @@ function(check_sources profile base)
     endif()
 endfunction()
 
-set(expected system_identity card shell shell_search shell_tools sha256 integrity file_browser text_editor
+set(expected system_identity card shell system_clock shell_search shell_tools sha256 integrity file_browser text_editor
     file_viewer resource_monitor support_report appearance apps wifi_inspector lock_flow lock_settings
     lock_workspace lock_navigation lock_sessions)
 list(TRANSFORM expected PREPEND "core/src/")
@@ -55,7 +55,7 @@ function(check_variant profile)
     set(CONFIG_BASALT_BATTERY_MV OFF)
     set(CONFIG_BASALT_MOCK_NETWORK OFF)
     set(expected firmware/cardputer-adv/main/main.cpp firmware/cardputer-adv/main/sd_card.cpp
-        core/src/card.cpp core/src/shell.cpp core/src/shell_search.cpp core/src/shell_tools.cpp
+        core/src/card.cpp core/src/shell.cpp core/src/system_clock.cpp core/src/shell_search.cpp core/src/shell_tools.cpp
         core/src/sha256.cpp core/src/integrity.cpp
         core/src/system_identity.cpp core/src/appearance.cpp)
     if(profile STREQUAL "smoke")

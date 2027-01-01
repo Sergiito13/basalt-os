@@ -11,12 +11,28 @@ struct Refresh {
     std::uint32_t last = 0;
     Screen previous{};
     HeaderNotice notice = HeaderNotice::none;
+    std::array<char,6> shown_clock{};
+    std::array<char,24> shown_date{};
     bool first = true, cursor = true, blinking = false;
     Redraw update(std::uint32_t now, bool dirty, const UiState &state) {
         const bool terminal = state.screen == Screen::terminal && state.terminal;
         const bool active = terminal || (state.screen == Screen::lock && !state.lock_notice &&
                                          state.overlay == LockOverlay::none);
-        if (first || dirty || state.screen != previous || active != blinking) {
+        const bool shows_time = state.screen == Screen::lock || terminal;
+        bool time_changed = false;
+        if (shows_time) {
+            const std::string_view time = state.clock ? state.clock : "";
+            std::string_view date = state.date ? state.date : "";
+            if (date.size() >= shown_date.size()) date = {};
+            time_changed = time != shown_clock.data() || date != shown_date.data();
+            if (time_changed) {
+                shown_clock.fill(0); shown_date.fill(0);
+                if (time.size() < shown_clock.size()) time.copy(shown_clock.data(), time.size());
+                // Keep the exact bounded date label displayed by the renderer.
+                if (date.size() < shown_date.size()) date.copy(shown_date.data(), date.size());
+            }
+        }
+        if (first || dirty || time_changed || state.screen != previous || active != blinking) {
             previous = state.screen;
             notice = state.header_notice;
             blinking = active;

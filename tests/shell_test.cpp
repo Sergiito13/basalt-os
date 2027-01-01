@@ -32,6 +32,13 @@ int main() {
     CHECK(top == 108 && row(state, top)[44] == orange);
     CHECK(state.welcome_art == WelcomeArt::teide && preview::welcome_option(L"") == WelcomeArt::teide);
     const auto peren = preview::ui_state(flow, preview::welcome_option(L"--peren"));
+    auto peren_without_clock = peren;
+    peren_without_clock.clock = nullptr;
+    auto peren_notice = peren;
+    peren_notice.header_notice = HeaderNotice::settings_saved;
+    auto peren_notice_without_clock = peren_notice;
+    peren_notice_without_clock.clock = nullptr;
+    unsigned clock_pixels = 0;
     auto hidden = state;
     hidden.cursor = false;
     auto mounted = state;
@@ -41,7 +48,15 @@ int main() {
     for (int y = 0; y < screen_height; ++y) {
         const auto on = row(state, y), off = row(hidden, y), alternative = row(peren, y);
         const auto sd = row(mounted, y);
-        if (y <= 13) CHECK(row(menu, y) == alternative);
+        if (y <= 13) {
+            const auto no_clock=row(peren_without_clock,y);
+            CHECK(row(menu,y)==no_clock);
+            CHECK(row(peren_notice,y)==row(peren_notice_without_clock,y));
+            for (int x=0;x<screen_width;++x) if (no_clock[x]!=alternative[x]) {
+                CHECK(y>=3 && y<11 && x>=132 && x<163);
+                ++clock_pixels;
+            }
+        }
         for (int x = 0; x < screen_width; ++x) {
             const bool cursor = y >= top && y < top + 8 && x >= 44 && x < 49;
             CHECK((on[x] != off[x]) == cursor);
@@ -61,6 +76,7 @@ int main() {
             }
         }
     }
+    CHECK(clock_pixels > 0);
     CHECK(sky_pixels > 70 && teide_pixels > 100 && title_pixels > 200 && os_pixels > 70);
     CHECK(sd_pixels > 20);
     const auto glyph = [&](const UiState& ui, int start, int column, int y) {

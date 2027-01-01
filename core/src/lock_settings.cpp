@@ -100,6 +100,7 @@ bool LockFlow::adjust_setting(SettingsRow row, int direction) noexcept {
 
 bool LockFlow::activate_setting(SettingsRow row) noexcept {
     if (row == SettingsRow::battery) {
+        if (standby_available()) settings_selection_ = 0;
         screen_ = LockScreen::battery_settings;
         return true;
     }
@@ -141,15 +142,33 @@ bool LockFlow::activate_setting(SettingsRow row) noexcept {
 }
 
 bool LockFlow::press_battery_settings(LockKey key) noexcept {
+    const bool standby_panel = screen_ == LockScreen::battery_settings && standby_available();
+    if (standby_panel && (key == LockKey::up || key == LockKey::down)) {
+        settings_selection_ = (settings_selection_ + (key == LockKey::up ? 2 : 1)) % 3;
+        return true;
+    }
+    if (key == LockKey::clear || (standby_panel && settings_selection_ == 2 && key == LockKey::enter)) {
+        const auto status = settings_status();
+        if (screen_ != LockScreen::battery_settings || !standby_available() ||
+            status == SettingsStatus::dirty || status == SettingsStatus::failed) return false;
+        lock_and_resume();
+        auxiliary_->standby->standby(system_.monotonic_ms());
+        return true;
+    }
     if (key == LockKey::escape) {
         battery_saver_ = settings_at_entry_.battery_saver;
+        if (standby_panel) display_timeout_ = settings_at_entry_.display_timeout;
         settings_failed_ = false;
+        settings_selection_ = static_cast<int>(SettingsRow::battery);
         screen_ = LockScreen::settings;
         return true;
     }
     if (key == LockKey::commands)
         return save_settings();
     if (key == LockKey::left || key == LockKey::right || key == LockKey::enter) {
+        if (standby_panel && settings_selection_ == 2) return false;
+        if (standby_panel && settings_selection_ == 1)
+            return adjust_setting(SettingsRow::timeout, key == LockKey::left ? -1 : 1);
         constexpr int count = static_cast<int>(BatterySaver::count);
         const int direction = key == LockKey::left ? -1 : 1;
         battery_saver_ = static_cast<BatterySaver>(

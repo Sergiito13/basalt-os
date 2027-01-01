@@ -13,6 +13,7 @@
 #include <optional>
 #include <type_traits>
 #include "display.hpp"
+#include "standby_policy.hpp"
 #include "sd_card.hpp"
 #include "media_poll.hpp"
 #include "basalt/pixel_ui.hpp"
@@ -90,7 +91,8 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     flow.set_wifi_inspector(inspector, board_wifi_survey());
     static BleInspector ble(board_ble_survey());
     SensorManager sensors(motion);
-    AuxiliaryControls auxiliary{&ble,nullptr,nullptr};
+    DisplayIdle idle;
+    AuxiliaryControls auxiliary{&ble,nullptr,nullptr,&idle};
     flow.set_auxiliary(auxiliary);
 #ifdef CONFIG_BASALT_BATTERY_MV
     flow.set_battery_reader([]() noexcept { return (board_wifi_busy() || board_ble_busy()) ? 0 : analog.battery_mv(read_pin_mv); });
@@ -153,7 +155,6 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     SessionInput input(gate, flow);
     bool waiting = gate.waiting();
     Refresh refresh;
-    DisplayIdle idle;
     int light = -1;
     bool dirty = true;
     std::optional<std::uint64_t> first_paint, last_ram_check;
@@ -268,7 +269,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
             boot_progress.ready();
             boot_stable = true;
         }
-        vTaskDelay(pdMS_TO_TICKS(10) + 1);
+        const auto delay = standby_delay_ms({
+            idle.off() && light==0, flow.screen()==LockScreen::lock,
+            boot_stable && gate.ready() && !flow.safe_boot() && flow.password_length()==0,
+            keys.quiescent(), !board_wifi_busy() && !board_ble_busy(),
+            audio.quiescent() && flow.audio_status()!=AudioStatus::failed,
+            motion.quiescent(), sd.quiescent()
+        });
+        vTaskDelay(pdMS_TO_TICKS(delay) + 1);
     }
 }
 } // namespace

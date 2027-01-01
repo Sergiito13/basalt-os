@@ -48,7 +48,7 @@ class LockInput {
 bool strong_local_key(std::u16string_view value) noexcept;
 
 // Borrowed peripheral registry. Owners outlive LockFlow; no session allocation.
-struct AuxiliaryControls { BleInspector *ble=nullptr; AudioControl *audio=nullptr; SensorManager *sensors=nullptr; };
+struct AuxiliaryControls { BleInspector *ble=nullptr; AudioControl *audio=nullptr; SensorManager *sensors=nullptr; DisplayIdle *standby=nullptr; };
 enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings, ble_inspector, sensor_manager };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
@@ -113,6 +113,11 @@ class LockFlow {
         !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
         utility_return_!=LockScreen::system_info; }
     bool poll_sensors() noexcept;
+    // Explicit lock-and-display-standby is provided by the owning runtime.
+    bool standby_available() const noexcept {
+        return auxiliary_ && auxiliary_->standby && system_.monotonic_ms &&
+            !safe_boot_ && settings_fault_==RecoveryFault::none && recovery_fault_==RecoveryFault::none;
+    }
     int selection() const noexcept { return selection_; }
     int password_length() const noexcept { return static_cast<int>(input_.value().size()); }
     bool invalid() const noexcept { return invalid_; }

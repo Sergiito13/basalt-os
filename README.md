@@ -25,7 +25,7 @@ Windows preview exercise the shared session and renderer. See the
 The ADV firmware defaults to an interactive local lock and read-only SD access.
 Calibrated millivolts and simulated interface diagnostics are opt-in. The
 [Wi-Fi Inspector](docs/wifi-inspector.md) offers passive 2.4 GHz scans,
-coverage readings and a channel view from Apps → Red. The inspector also offers an explicit, temporary WPA2/WPA3-Personal, open or OWE connection (including manual SSID) (see its limits and pending physical validation). The [Bluetooth BLE Inspector](docs/ble-inspector.md) offers a single explicit passive scan from Apps / Red (F3), with temporary advertisement details, no pairing or connections, and physical validation pending. SSH on the device, sleep and physical SD mutations remain unavailable.
+coverage readings and a channel view from Apps → Red. The inspector also offers an explicit, temporary WPA2/WPA3-Personal, open or OWE connection (including manual SSID) (see its limits and pending physical validation). The [Bluetooth BLE Inspector](docs/ble-inspector.md) offers a single explicit passive scan from Apps / Red (F3), with temporary advertisement details, no pairing or connections, and physical validation pending. [Safe display standby](docs/adv-standby.md) adds explicit lock-and-display-standby and bounded idle polling; physical validation is pending. SSH on the device, actual ESP light/deep sleep and physical SD mutations remain unavailable.
 
 ## Build and test
 

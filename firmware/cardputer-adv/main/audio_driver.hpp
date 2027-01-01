@@ -12,6 +12,7 @@ class BoardAudio final : public AudioControl {
   public:
     explicit BoardAudio(i2c_master_bus_handle_t &bus) noexcept : bus_(bus) {}
     bool finish() noexcept;
+    bool quiescent() const noexcept { return !codec_ && !tx_ && !running_ && !codec_configured_; }
     bool begin() noexcept;
     bool send(const std::int16_t *samples, unsigned frames) noexcept;
   private:

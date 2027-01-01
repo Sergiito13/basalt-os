@@ -57,6 +57,32 @@ struct Refresh {
     }
 };
 
+// Turn off panel output only after lowering the backlight. On wake, paint a
+// complete current frame before enabling the panel and restoring backlight.
+// An error returns to the ordinary peripheral recovery path, never lights
+// an old authenticated frame and never assumes that a failed command succeeded.
+class PanelPower {
+    bool on_ = true;
+public:
+    void reset() noexcept { on_ = true; }
+    template<class Light, class Switch, class Draw>
+    bool present(int brightness, Redraw redraw, Light light, Switch change, Draw draw) {
+        if (!brightness) {
+            if (!light(0)) return false;
+            if (on_) {
+                if (!change(false)) return false;
+                on_ = false;
+            }
+            return true;
+        }
+        if (!on_) {
+            if (!draw(Redraw::full) || !change(true)) return false;
+            on_ = true;
+        } else if (!draw(redraw)) return false;
+        return light(brightness);
+    }
+};
+
 bool open_display();
 bool close_display();
 bool paint(const UiState &, int brightness = 100, Redraw redraw = Redraw::full);

@@ -626,6 +626,42 @@ void battery_settings_screen(const Row &row, const UiState &state) noexcept {
     }
     launcher_header(row, state.menu_demo_status);
     text(row, 10, 21, "BATERIA", row.theme.text, 2);
+    if (state.standby_available) {
+        const bool failed = state.settings_status == SettingsStatus::failed;
+        const bool dirty = state.settings_status == SettingsStatus::dirty;
+        const bool ready = !failed && !dirty;
+        const auto selection = state.settings_selection;
+        const auto role = [&](int index) { return selection == index ? row.highlight : row.theme.muted; };
+        for(int i=0;i<3;++i) {
+            const int y=39+i*21;
+            outline(row,{8,y,232,y+19},selection==i?row.highlight:row.theme.border);
+        }
+        text(row,15,45,"Modo de ahorro",row.theme.text);
+        const auto threshold=battery_threshold(state.battery_saver_pending);
+        char automatic[18]{};
+        if(threshold) std::snprintf(automatic,sizeof automatic,"Auto al %d%%",threshold);
+        const char *label=threshold?automatic:state.battery_saver_pending==BatterySaver::manual?"Manual":"Desactivado";
+        text(row,221-static_cast<int>(std::strlen(label))*6,45,label,role(0));
+        text(row,15,66,"Apagar pantalla",row.theme.text);
+        const auto index=static_cast<unsigned>(state.display_timeout);
+        const char *limit=index<static_cast<unsigned>(display_timeout_count)?display_timeout_labels[index]:"N/D";
+        text(row,221-static_cast<int>(std::strlen(limit))*6,66,limit,role(1));
+        text(row,15,87,"Reposo seguro",ready?row.theme.text:row.theme.muted);
+        text(row,221-2*6,87,"OK",ready?role(2):row.theme.muted);
+        char battery[32]{};
+        if(state.menu_demo_status && state.battery_percent<0) std::snprintf(battery,sizeof battery,"Bateria SIM / sin lectura");
+        else if(state.battery_percent>=0 && state.battery_percent<=100)
+            std::snprintf(battery,sizeof battery,"Bateria: %d%%",state.battery_percent);
+        else std::snprintf(battery,sizeof battery,"Bateria: N/D");
+        const char *message=failed?"Error: guardar primero":dirty?"Guarda cambios primero":
+            selection==2?"Bloqueo y pantalla apagada":state.battery_saver_active?"Ahorro activo: max. 30 s":battery;
+        description(row,13,105,message,failed?row.theme.danger:row.theme.muted);
+        row.fill(8,117,224,1,row.theme.text);
+        key_hint(row, 8, state.physical_keyboard ? "Fn+2" : "F2", "Guardar", row.highlight, row.theme.text, 122, 2);
+        description(row, 99, 124, "Flechas", row.theme.text);
+        key_hint(row, 160, state.physical_keyboard ? "Fn+`" : "ESC", "Volver", row.highlight, row.theme.text, 122, 2);
+        return;
+    }
     outline(row, {8, 41, 232, 60}, row.highlight);
     text(row, 15, 47, "Modo de ahorro", row.theme.text);
     const auto mode = state.battery_saver_pending;

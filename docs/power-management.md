@@ -20,6 +20,10 @@ In the simulator, open Ajustes → Bateria. Up/down selects a row; left/right or
 3. Shift+F11 cycles synthetic readings N/D → 80 → 15 → 5 → 30 → N/D. At 15%, a warning and minimum brightness; at 5%, checkpoint before off. Recovery requires a valid sample above the critical threshold. The low warning clears at 20%. Missing readings do not assert new low/critical conditions. Failure to save stays active at the safe brightness with a visible error; no unbounded retry loop. The synthetic input is not the laptop battery or Cardputer telemetry.
 4. Saved settings should survive a preview restart; no authenticated state should survive that restart. Unit tests cover corruption and unsuccessful writes without changing real credentials.
 
+## Reposo seguro ADV
+
+El nuevo [gestor de reposo de pantalla](adv-standby.md) habilita bloqueo explícito, apagado del panel y reactivación; no habilita los modos de sueño del chip.
+
 ## Board calibration (pending physical ADV)
 
 No current, wake-pin capability, LCD power draw or battery health has been measured on the board. The simulator reports monotonic dwell time per logical state, wake count, last wake-to-paint and first subsequently dispatched key latency. The title exposes the last two host measurements; these are not device latency or energy estimates.

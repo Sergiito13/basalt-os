@@ -31,6 +31,8 @@ constexpr Screen session_screen(LockScreen screen) noexcept {
         return Screen::menu;
     case LockScreen::wifi_inspector:
         return Screen::wifi_inspector;
+    case LockScreen::ble_inspector:
+        return Screen::ble_inspector;
     case LockScreen::apps:
         return Screen::apps;
     case LockScreen::app_tool:
@@ -118,7 +120,9 @@ inline UiState session_ui_state(const LockFlow &flow) noexcept {
     state.apps = &flow.apps();
     state.supervisor = &flow.app_lifecycle();
     state.sessions = flow.session_view();
-    state.wifi = flow.wifi();
+    if (flow.screen() == LockScreen::ble_inspector) state.ble = flow.ble();
+    else state.wifi = flow.wifi();
+    state.ble_from_red = flow.ble_from_red();
     state.wifi_from_red = flow.wifi_from_red();
     state.app_clock = flow.app_clock();
     state.app_requirement = flow.selected_app_requirement();

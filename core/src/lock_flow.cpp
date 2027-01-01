@@ -72,6 +72,7 @@ bool LockFlow::lock_and_resume() noexcept {
         viewer_.cancel_search();
     }
     if (screen_ == LockScreen::wifi_inspector && wifi_) wifi_->cancel_task();
+    if (screen_ == LockScreen::ble_inspector && ble_) { ble_->close(); screen_ = LockScreen::net_diag; }
     // Only suspend/resume a foreground owner for the lock itself. A parked app
     // must not be resumed behind a different workspace when authentication succeeds.
     resume_app_after_unlock_ = app_lifecycle_.suspend();
@@ -383,11 +384,16 @@ bool LockFlow::restore_boot_preferences() noexcept {
 
 void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept {
     if (screen_ == LockScreen::wifi_inspector && wifi_) wifi_->close();
+    if (screen_ == LockScreen::ble_inspector && ble_) ble_->close();
     notifications_.reset();
     recovery_fault_ = fault;
     recovery_return_ = return_to;
     reset_settings_notice_ = ResetSettingsNotice::none;
     screen_ = LockScreen::recovery;
+}
+
+bool LockFlow::poll_ble() noexcept {
+    return screen_ == LockScreen::ble_inspector && ble_from_red() && ble_->poll(system_.monotonic_ms());
 }
 
 bool LockFlow::poll_wifi() noexcept {
@@ -491,6 +497,7 @@ void LockFlow::power_off() noexcept {
     storage_.close();
     apps_.reset();
     if (wifi_) wifi_->close();
+    if (ble_) ble_->close();
     viewer_.close();
     header_notices_.clear();
     screen_ = LockScreen::powered_off;
@@ -551,6 +558,7 @@ bool LockFlow::press(LockKey key) noexcept {
     case LockScreen::app_tool: return press_app_tool(key);
     case LockScreen::viewer: return press_viewer(key);
     case LockScreen::wifi_inspector: return press_wifi_inspector(key);
+    case LockScreen::ble_inspector: return press_ble_inspector(key);
     case LockScreen::net_diag: return press_net_diag(key);
     case LockScreen::monitor: return press_monitor(key);
     case LockScreen::editor: return press_editor(key);

@@ -19,7 +19,7 @@ function(check_sources profile base)
 endfunction()
 
 set(expected system_identity card shell system_clock shell_search shell_tools sha256 integrity file_browser text_editor
-    file_viewer resource_monitor support_report appearance apps wifi_inspector lock_flow lock_settings
+    file_viewer resource_monitor support_report appearance apps wifi_inspector ble_inspector lock_flow lock_settings
     lock_workspace lock_navigation lock_sessions)
 list(TRANSFORM expected PREPEND "core/src/")
 list(TRANSFORM expected APPEND ".cpp")
@@ -40,11 +40,11 @@ macro(idf_component_register)
     cmake_parse_arguments(reg "" "" "SRCS;INCLUDE_DIRS;PRIV_REQUIRES" ${ARGN})
     check_sources("${profile}" "${component}" ${reg_SRCS})
     if(profile STREQUAL "smoke")
-        if("esp_driver_i2s" IN_LIST reg_PRIV_REQUIRES)
-            message(FATAL_ERROR "smoke must not include audio driver")
+        if("esp_driver_i2s" IN_LIST reg_PRIV_REQUIRES OR "bt" IN_LIST reg_PRIV_REQUIRES)
+            message(FATAL_ERROR "smoke must not include audio or BLE driver")
         endif()
-    elseif(NOT "esp_driver_i2s" IN_LIST reg_PRIV_REQUIRES)
-        message(FATAL_ERROR "interactive profile missing I2S dependency")
+    elseif(NOT "esp_driver_i2s" IN_LIST reg_PRIV_REQUIRES OR NOT "bt" IN_LIST reg_PRIV_REQUIRES)
+        message(FATAL_ERROR "interactive profile missing I2S or BLE dependency")
     endif()
     set(registered TRUE)
     return()
@@ -69,8 +69,8 @@ function(check_variant profile)
         list(APPEND expected
             firmware/cardputer-adv/main/runtime.cpp firmware/cardputer-adv/main/runtime_snapshot.cpp
             firmware/cardputer-adv/main/display.cpp firmware/cardputer-adv/main/wifi_survey.cpp
-            firmware/cardputer-adv/main/audio_driver.cpp
-            core/src/wifi_inspector.cpp ${renderer}
+            firmware/cardputer-adv/main/audio_driver.cpp firmware/cardputer-adv/main/ble_survey.cpp
+            core/src/wifi_inspector.cpp core/src/ble_inspector.cpp ${renderer}
             core/src/lock_flow.cpp core/src/lock_settings.cpp
             core/src/lock_workspace.cpp core/src/lock_navigation.cpp core/src/lock_sessions.cpp
             core/src/apps.cpp core/src/file_browser.cpp

@@ -13,6 +13,7 @@
 #include "basalt/power_manager.hpp"
 #include "basalt/header_notice.hpp"
 #include "basalt/wifi_inspector.hpp"
+#include "basalt/ble_inspector.hpp"
 #include "basalt/session_dock.hpp"
 #include "basalt/global_search.hpp"
 #include "basalt/notification_center.hpp"
@@ -23,7 +24,7 @@ namespace basalt {
 
 inline constexpr int screen_width = 240, screen_height = 135;
 
-enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings };
+enum class Screen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings, ble_inspector };
 
 namespace terminal_layout {
 inline constexpr int footer_top = 119;
@@ -182,8 +183,12 @@ struct UiState {
     const FileViewer *viewer = nullptr;
     const Appearance *appearance = nullptr;
     const NetSnapshot *net_diagnostic = nullptr;
-    bool net_help = false, wifi_from_red = false;
-    const WifiInspector *wifi = nullptr;
+    bool net_help = false, wifi_from_red = false, ble_from_red = false;
+    // The projected screen selects the active inspector; neither borrows the other model.
+    union {
+        const WifiInspector *wifi = nullptr;
+        const BleInspector *ble;
+    };
     const ResourceMonitor *monitor = nullptr;
     const HardwareCapabilities *hardware_capabilities = nullptr;
     const StorageManager *storage = nullptr;

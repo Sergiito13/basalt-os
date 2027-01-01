@@ -72,6 +72,7 @@ void render_row(const UiState& state, int y, std::uint16_t* out) noexcept {
         break;
     }
     case Screen::wifi_inspector: wifi_screen(row, state); break;
+    case Screen::ble_inspector: ble_screen(row, state); break;
     case Screen::apps: apps_screen(row, state); break;
     case Screen::sessions: sessions_screen(row, state); break;
     case Screen::global_search: global_search_screen(row, state); break;

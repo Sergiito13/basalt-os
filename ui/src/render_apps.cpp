@@ -406,6 +406,75 @@ static void wifi_connection_screen(const Row &row, const UiState &state, const W
     if (action) key_hint(row, 10, "OK", action, row.highlight, row.theme.text, 122, 6);
 }
 
+void ble_screen(const Row &row, const UiState &state) noexcept {
+    const auto *ble = state.ble;
+    launcher_header(row, ble && ble->simulated());
+    text(row, 8, 17, "Bluetooth BLE", row.theme.text, 2);
+    if (!ble) return;
+    text(row, 182, 20, ble->simulated() ? "SIMULADO" : "PASIVO", row.highlight);
+    using Status = BleInspector::Status;
+    const auto status = ble->status();
+    const auto &scan = ble->scan();
+    const char *back = state.physical_keyboard ? "Fn+`" : "ESC";
+    const char *details = state.physical_keyboard ? "Fn+1" : "F1";
+    row.fill(8, 117, 224, 1, row.theme.text);
+    key_hint(row, 165, back, status == Status::scanning ? "Cancelar" : "Volver", row.highlight, row.theme.text, 122, 6);
+    if (ble->detail_open()) {
+        const auto &entry = scan.reports[ble->selected()];
+        char title[40]{}, rssi[18]{}, counter[20]{};
+        std::snprintf(title, sizeof title, "%.24s", entry.name[0] ? entry.name.data() : "(Sin nombre)");
+        std::snprintf(rssi, sizeof rssi, "%d dBm", entry.rssi);
+        text(row, 8, 34, title, row.theme.text);
+        text(row, 180, 34, entry.rssi == 127 ? "RSSI N/D" : rssi, row.highlight);
+        text(row, 8, 51, "UUID anunciado (no GATT)", row.theme.muted);
+        if (!entry.uuid_count)
+            text(row, 120, 70, "No anunciado", row.theme.text, 1, true);
+        else {
+            const auto &uuid = entry.uuids[ble->uuid_index()];
+            char first[23]{};
+            std::snprintf(first, sizeof first, "%.22s", uuid.data());
+            text(row, 8, 67, first, row.theme.text);
+            if (uuid[22]) text(row, 8, 80, uuid.data() + 22, row.theme.text);
+            std::snprintf(counter, sizeof counter, "%d/%d%s", ble->uuid_index() + 1,
+                          entry.uuid_count, entry.more_uuids ? "+" : "");
+            text(row, 8, 101, counter, row.highlight);
+            if (entry.uuid_count > 1) text(row, 50, 101, "Flechas: UUID", row.theme.muted);
+        }
+        return;
+    }
+    const char *status_text = status == Status::idle ? "OK: escaneo pasivo 5 s" :
+        status == Status::scanning ? "Escaneando sin transmitir..." :
+        status == Status::cancelled ? "Escaneo cancelado" :
+        status == Status::error ? "Error de escaneo" :
+        status == Status::fault ? "Reinicio requerido" :
+        status == Status::busy ? "Radio ocupada / sin memoria" : "Sin anuncios visibles";
+    if (status != Status::ready || !scan.count) {
+        text(row, 120, 65, status_text, row.theme.text, 1, true);
+        text(row, 120, 87, "Sin conectar ni emparejar", row.theme.muted, 1, true);
+    } else {
+        for (int i = 0; i < BleInspector::visible && ble->first() + i < scan.count; ++i) {
+            const int index = ble->first() + i;
+            const auto &entry = scan.reports[index];
+            const bool selected = index == ble->selected();
+            const int y = 33 + 25 * i;
+            row.fill(9, y + 1, 222, 20, selected ? row.theme.selected_app_card : row.theme.app_card);
+            outline(row, {8, y, 232, y + 22}, selected ? row.highlight : row.theme.border);
+            char name[25]{}, rssi[18]{}, info[26]{};
+            std::snprintf(name, sizeof name, "%.24s", entry.name[0] ? entry.name.data() : "(Sin nombre)");
+            std::snprintf(rssi, sizeof rssi, "%d dBm", entry.rssi);
+            std::snprintf(info, sizeof info, "%d UUID%s", entry.uuid_count, entry.more_uuids ? "+" : "");
+            text(row, 15, y + 3, name, row.theme.text);
+            text(row, 15, y + 12, entry.uuid_count ? info : "UUID no anunciado", row.theme.muted);
+            text(row, 174, y + 7, entry.rssi == 127 ? "N/D" : rssi, selected ? row.highlight : row.theme.text);
+        }
+        char count[38]{};
+        std::snprintf(count, sizeof count, "%d anuncios%s | RAM temporal", scan.count, scan.truncated ? "+" : "");
+        text(row, 8, 109, count, row.theme.muted);
+        key_hint(row, 83, details, "Detalle", row.highlight, row.theme.text, 122, 6);
+    }
+    if (status != Status::scanning && status != Status::fault) key_hint(row, 10, "OK", "Escanear", row.highlight, row.theme.text, 122, 6);
+}
+
 void wifi_screen(const Row &row, const UiState &state) noexcept {
     launcher_header(row, state.menu_demo_status);
     const auto *wifi = state.wifi;

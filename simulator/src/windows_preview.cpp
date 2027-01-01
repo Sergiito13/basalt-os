@@ -8,6 +8,7 @@
 #include "preview_power.hpp"
 #include "windows_network.hpp"
 #include "demo_wifi.hpp"
+#include "demo_ble.hpp"
 #include "windows_ssh.hpp"
 #include "windows_input.hpp"
 
@@ -46,6 +47,7 @@ class Preview {
         journal_.observe_boot(observed, GetTickCount64());
         flow_.set_change_key(change_current, &path_);
         flow_.set_wifi_inspector(inspector_, demo_wifi_);
+        flow_.set_ble_inspector(ble_inspector_);
         flow_.set_audio_control(audio_);
         flow_.set_clocks([]() noexcept -> std::uint64_t { return GetTickCount64(); },
                          []() noexcept -> std::int64_t { return std::time(nullptr); });
@@ -188,7 +190,7 @@ class Preview {
             } else if (wparam == utility_timer) {
                 if (!power_.manager().transfers_allowed()) return 0;
                 flow_.expire_header_notice();
-                if (flow_.poll_notifications() || flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi() ||
+                if (flow_.poll_notifications() || flow_.poll_network() || flow_.poll_viewer() || flow_.poll_wifi() || flow_.poll_ble() ||
                     (painted_state_ && painted_state_->header_notice != flow_.header_notice()))
                     refresh(window);
             } else if (wparam == repeat_timer) {
@@ -441,7 +443,7 @@ class Preview {
         const bool running = setup_ == Setup::none && power_.manager().transfers_allowed() &&
             ((flow_.screen() == LockScreen::terminal && flow_.shell().utility_running()) ||
              (flow_.screen() == LockScreen::viewer && flow_.viewer().busy()) ||
-             flow_.screen() == LockScreen::wifi_inspector || flow_.header_notice() != HeaderNotice::none);
+             flow_.screen() == LockScreen::wifi_inspector || flow_.screen() == LockScreen::ble_inspector || flow_.header_notice() != HeaderNotice::none);
         if (running && !utility_timer_active_)
             utility_timer_active_ = SetTimer(window, utility_timer, 16, nullptr) != 0;
         else if (!running && utility_timer_active_) {
@@ -481,7 +483,7 @@ class Preview {
         } else if (state.screen == Screen::apps || state.screen == Screen::app_tool ||
                    state.screen == Screen::keyboard_test) {
             invalidate(window, 4, 15, 236, screen_height);
-        } else if (state.screen == Screen::net_diag || state.screen == Screen::wifi_inspector) {
+        } else if (state.screen == Screen::net_diag || state.screen == Screen::wifi_inspector || state.screen == Screen::ble_inspector) {
             invalidate(window, 0, 0, screen_width, screen_height);
         } else if (state.screen == Screen::viewer) {
             invalidate(window, 4, 17, 236, screen_height);
@@ -724,6 +726,8 @@ class Preview {
     WindowsNetwork network_;
     basalt::preview::DemoWifi demo_wifi_;
     WifiInspector inspector_;
+    preview::DemoBle demo_ble_;
+    BleInspector ble_inspector_{demo_ble_};
     DemoAudio audio_;
     WindowsSshClient ssh_;
     WindowsHistoryStore history_{path_.empty() ? std::filesystem::path{} :

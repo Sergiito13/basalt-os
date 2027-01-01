@@ -160,6 +160,7 @@ void LockFlow::close_app(AppExit reason) noexcept {
     } else if (*owner == AppId::network) {
         if (wifi_ && wifi_->available())
             wifi_->close();
+        if (ble_) ble_->close();
         net_diagnostic_ = {};
         net_help_ = false;
     }
@@ -345,14 +346,35 @@ bool LockFlow::press_net_diag(LockKey key) noexcept {
     case LockKey::help:
         net_help_ = !net_help_;
         return true;
+    case LockKey::clear:
+        if (!ble_from_red()) return false;
+        ble_->open();
+        screen_ = LockScreen::ble_inspector;
+        return true;
     case LockKey::commands:
         if (!wifi_from_red())
             return false;
-        wifi_->open(wifi_survey_);
+        wifi_->open_configured();
         screen_ = LockScreen::wifi_inspector;
         return true;
     default:
         return false;
+    }
+}
+
+bool LockFlow::press_ble_inspector(LockKey key) noexcept {
+    if (!ble_from_red()) return false;
+    switch (key) {
+    case LockKey::escape:
+        if (!ble_->escape()) screen_ = LockScreen::net_diag;
+        return true;
+    case LockKey::enter: return ble_->start(system_.monotonic_ms());
+    case LockKey::help: return ble_->detail();
+    case LockKey::up:
+    case LockKey::left: return ble_->move(-1);
+    case LockKey::down:
+    case LockKey::right: return ble_->move(1);
+    default: return false;
     }
 }
 

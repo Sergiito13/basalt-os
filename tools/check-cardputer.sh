@@ -6,9 +6,10 @@ export IDF_COMPONENT_MANAGER=0
 export IDF_TARGET=esp32s3
 smoke=n
 diag=n
+ble=y
 case ${1-} in
     interactive) ;;
-    smoke) smoke=y ;;
+    smoke) smoke=y; ble=n ;;
     diagnostics) diag=y ;;
     *) echo "Expected interactive, smoke or diagnostics" >&2; exit 2 ;;
 esac
@@ -19,6 +20,7 @@ cat > "$out/variant.defaults" <<EOF
 CONFIG_BASALT_SD_SMOKE=$smoke
 CONFIG_BASALT_MOCK_NETWORK=$diag
 CONFIG_BASALT_BATTERY_MV=$diag
+CONFIG_BT_ENABLED=$ble
 EOF
 idf.py -B "$out/build" -DSDKCONFIG="$out/sdkconfig" \
     -DSDKCONFIG_DEFAULTS="$PWD/sdkconfig.defaults;$out/variant.defaults" build size
@@ -30,6 +32,18 @@ while IFS='=' read -r key expected; do
     if grep -Fqx "$key=y" "$out/sdkconfig"; then actual=y; fi
     [[ $actual == "$expected" ]] || { echo "Unexpected $key" >&2; exit 1; }
 done < "$out/variant.defaults"
+if [[ $ble == y ]]; then
+    grep -Fx "CONFIG_BT_CTRL_BLE_MAX_ACT=1" "$out/sdkconfig"
+    for key in BT_NIMBLE_ENABLED BT_NIMBLE_ROLE_OBSERVER BT_NIMBLE_LOG_LEVEL_NONE; do
+        grep -Fx "CONFIG_$key=y" "$out/sdkconfig"
+    done
+    for key in BT_NIMBLE_ROLE_CENTRAL BT_NIMBLE_ROLE_PERIPHERAL BT_NIMBLE_ROLE_BROADCASTER BT_NIMBLE_SECURITY_ENABLE; do
+        if grep -Fqx "CONFIG_$key=y" "$out/sdkconfig"; then
+            echo "Unexpected BLE capability: $key" >&2
+            exit 1
+        fi
+    done
+fi
 bin="$out/build/basalt_cardputer_adv.bin"
 test -s "$bin"
 printf '%s esp32s3 application bytes: %s\n' "$1" "$(wc -c < "$bin")"

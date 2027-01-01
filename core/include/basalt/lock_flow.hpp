@@ -10,6 +10,7 @@
 #include "basalt/app_lifecycle.hpp"
 #include "basalt/session_dock.hpp"
 #include "basalt/wifi_inspector.hpp"
+#include "basalt/ble_inspector.hpp"
 #include "basalt/global_search.hpp"
 #include "basalt/notification_center.hpp"
 #include "basalt/audio_control.hpp"
@@ -45,7 +46,7 @@ class LockInput {
 
 bool strong_local_key(std::u16string_view value) noexcept;
 
-enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings };
+enum class LockScreen { lock, menu, settings, system_info, recovery, battery_settings, keyboard_test, terminal_settings, security_settings, change_key, unavailable, terminal, files, editor, viewer, monitor, net_diag, apps, app_tool, wifi_inspector, powered_off, sessions, global_search, notifications, quick_settings, ble_inspector };
 enum class LockKey { backspace, enter, escape, left, right, up, down, help, commands, clear, tab, output_older, output_newer, output_latest,
                      line_home, line_end, word_left, word_right, erase_word_left, erase_word_right, history_search,
                      select_left, select_right, select_up, select_down, editor_mark, editor_copy,
@@ -88,12 +89,17 @@ class LockFlow {
     const AppLifecycle &app_lifecycle() const noexcept { return app_lifecycle_; }
     bool poll_app() noexcept;
     void set_wifi_inspector(WifiInspector &inspector, WifiSurvey &survey) noexcept {
-        wifi_ = &inspector; wifi_survey_ = &survey;
+        wifi_ = &inspector; inspector.configure(survey);
         system_.hardware.wifi_registered();
     }
     bool wifi_from_red() const noexcept { return app_lifecycle_.foreground(AppId::network) && wifi_ != nullptr; }
     const WifiInspector *wifi() const noexcept { return wifi_; }
     bool poll_wifi() noexcept;
+    void set_ble_inspector(BleInspector &inspector) noexcept { ble_ = &inspector; }
+    bool ble_from_red() const noexcept { return ble_ && system_.monotonic_ms && !safe_boot_ &&
+        settings_fault_ == RecoveryFault::none && app_lifecycle_.foreground(AppId::network); }
+    const BleInspector *ble() const noexcept { return ble_; }
+    bool poll_ble() noexcept;
     void set_audio_control(AudioControl &audio) noexcept {
         audio_ = &audio; system_.hardware.set(HardwareCapability::audio, CapabilityState::pending);
     }
@@ -251,6 +257,7 @@ class LockFlow {
     bool storage_control_allowed() const noexcept;
     bool press_net_diag(LockKey key) noexcept;
     bool press_wifi_inspector(LockKey key) noexcept;
+    bool press_ble_inspector(LockKey key) noexcept;
     bool press_recovery(LockKey key) noexcept;
     bool open_session_dock() noexcept;
     bool press_session_dock(LockKey key) noexcept;
@@ -357,7 +364,7 @@ class LockFlow {
     AppOrder app_order_ = AppOrder::original;
     AppFavorites app_favorites_ = 0;
     WifiInspector *wifi_ = nullptr;
-    WifiSurvey *wifi_survey_ = nullptr;
+    BleInspector *ble_ = nullptr;
     AudioControl *audio_ = nullptr;
     LockScreen utility_return_ = LockScreen::terminal;
     LockScreen file_return_ = LockScreen::menu;

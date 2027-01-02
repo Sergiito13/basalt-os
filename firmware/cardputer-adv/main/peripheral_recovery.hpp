@@ -48,7 +48,7 @@ class PeripheralRetry {
     }
 };
 
-enum class PeripheralFault : std::uint8_t { lcd_init, keyboard_init, keyboard_lost, keyboard_io, lcd_transfer };
+enum class PeripheralFault : std::uint8_t { lcd_init, keyboard_init, keyboard_lost, keyboard_io, lcd_transfer, watchdog, storage_timeout };
 struct PeripheralOutcome {
     PeripheralFault fault;
     std::uint64_t healthy_ms = 0;
@@ -61,6 +61,8 @@ constexpr EventCode peripheral_event(PeripheralFault fault) noexcept {
     case PeripheralFault::keyboard_lost: return EventCode::keyboard_lost;
     case PeripheralFault::keyboard_io: return EventCode::keyboard_io;
     case PeripheralFault::lcd_transfer: return EventCode::lcd_transfer;
+    case PeripheralFault::watchdog: return EventCode::cleanup_pending;
+    case PeripheralFault::storage_timeout: return EventCode::nvs_failed;
     }
     return EventCode::cleanup_pending;
 }
@@ -72,6 +74,8 @@ constexpr const char *peripheral_fault_name(PeripheralFault fault) noexcept {
     case PeripheralFault::keyboard_lost: return "Keyboard FIFO desynchronized";
     case PeripheralFault::keyboard_io: return "Keyboard I/O failed";
     case PeripheralFault::lcd_transfer: return "LCD transfer failed";
+    case PeripheralFault::watchdog: return "Watchdog checkpoint failed";
+    case PeripheralFault::storage_timeout: return "NVS deadline exceeded; locked until restart";
     }
     return "Peripheral unavailable";
 }

@@ -471,3 +471,11 @@ if(WIN32)
         -NoProfile -File "${CMAKE_CURRENT_SOURCE_DIR}/ssh_identity_test.ps1")
     set_tests_properties(simulator.ssh_identity_script PROPERTIES LABELS "simulator;windows" TIMEOUT 60)
 endif()
+
+add_executable(basalt_application_watchdog_test application_watchdog_test.cpp)
+target_include_directories(basalt_application_watchdog_test PRIVATE ../firmware/cardputer-adv/main)
+add_test(NAME device.application_watchdog COMMAND basalt_application_watchdog_test)
+
+add_executable(basalt_watchdog_nvs_test watchdog_nvs_test.cpp)
+target_include_directories(basalt_watchdog_nvs_test PRIVATE watchdog_fake ../firmware/cardputer-adv/main ../core/include)
+add_test(NAME device.watchdog_nvs COMMAND basalt_watchdog_nvs_test)

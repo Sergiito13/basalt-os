@@ -10,6 +10,10 @@ static_assert(CONFIG_IDF_TARGET_ESP32S3, "Cardputer ADV requires ESP32-S3");
 #error "BasaltOS requires a single cached DNS address per hostname"
 #endif
 
+#if !CONFIG_ESP_TASK_WDT_EN || !CONFIG_ESP_TASK_WDT_INIT || !CONFIG_ESP_TASK_WDT_PANIC || CONFIG_ESP_TASK_WDT_TIMEOUT_S != 30 || !CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 || !CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1 || !CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT || !CONFIG_ESP_INT_WDT
+#error "BasaltOS requires TWDT panic/reboot with both idle tasks and the interrupt watchdog"
+#endif
+
 #ifdef CONFIG_BASALT_SD_SMOKE
 #include "sd_card.hpp"
 #include "esp_log.h"
@@ -17,7 +21,9 @@ static_assert(CONFIG_IDF_TARGET_ESP32S3, "Cardputer ADV requires ESP32-S3");
 extern "C" void app_main() {
     static basalt::device::SdCard sd;
     basalt::Card::Space space{};
-    const bool ok = sd.mount() == ESP_OK && sd.space(space) == basalt::Card::Error::none;
+    const bool mounted=sd.mount()==ESP_OK;
+    sd.begin_batch();
+    const bool ok=mounted && sd.space(space)==basalt::Card::Error::none;
     sd.unmount();
     ESP_LOGI("Basalt SD smoke", "Metadata check %s", ok ? "OK" : "failed");
 }

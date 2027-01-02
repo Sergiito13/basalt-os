@@ -2265,8 +2265,8 @@ void Shell::execute_search(std::string_view verb, std::string_view args, std::st
         if (result != Card::Error::none) return fail(result);
         if (number) {
             print("Nota guardada en copia nueva");
-            const auto path = Card::copy_path(Card::CopyKind::note, number);
-            std::snprintf(lines_[1].value.data(), columns+1, "%s", path.data());
+            const auto saved_path = Card::copy_path(Card::CopyKind::note, number);
+            std::snprintf(lines_[1].value.data(), columns+1, "%.*s", static_cast<int>(columns), saved_path.data());
             return;
         }
         return print("Nota guardada en /sd/notes.txt");

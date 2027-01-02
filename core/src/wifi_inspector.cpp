@@ -107,6 +107,17 @@ void WifiInspector::install_scan() noexcept {
 bool WifiInspector::poll(std::uint64_t now) noexcept {
     if (!survey_) return false;
     if (view_ == View::connection) return poll_link(now);
+    if (cleanup_fault()) {
+        const bool changed = scanning_ || full_ || !failed_ || !paused_;
+        if (!changed) return false;
+        scanning_ = full_ = false;
+        failed_ = paused_ = true;
+        cancelled_ = measured_ = false;
+        scan_.count = incoming_.count = size_ = 0;
+        signal_ = missing;
+        scores_.fill(0);
+        return changed;
+    }
     if (scanning_) {
         switch (survey_->poll(incoming_)) {
         case WifiSurvey::Result::pending: return false;
@@ -166,6 +177,7 @@ bool WifiInspector::cancel_task() noexcept {
 }
 
 bool WifiInspector::escape() noexcept {
+    if (cleanup_fault()) { close(); return false; }
     if (cancel_task()) return true;
     if (view_ == View::connection) stop_link(Link::disconnected);
     if (view_ == View::networks) { close(); return false; }
@@ -175,7 +187,7 @@ bool WifiInspector::escape() noexcept {
 }
 
 bool WifiInspector::activate(std::uint64_t now) noexcept {
-    if (!survey_) return false;
+    if (!survey_ || cleanup_fault()) return false;
     if (view_ == View::connection) {
         if (link_ == Link::connected) { stop_link(Link::disconnected); return true; }
         if (link_ == Link::connecting) return false;
@@ -220,7 +232,7 @@ bool WifiInspector::activate(std::uint64_t now) noexcept {
 }
 
 bool WifiInspector::secondary() noexcept {
-    if (!survey_) return false;
+    if (!survey_ || cleanup_fault()) return false;
     if (view_ == View::channels || view_ == View::connection) return false;
     if (view_ == View::coverage) {
         size_ = head_ = 0;

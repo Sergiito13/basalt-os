@@ -42,6 +42,7 @@ WifiAuth security(wifi_auth_mode_t mode) noexcept {
 class BoardSurvey final : public WifiSurvey {
 public:
     bool start(int channel, const WifiAccessPoint::Address *bssid) noexcept override {
+        if (cleanup_fault()) return true; // explicit request reports the sticky fault without starting a worker
         if (board_ble_fault() && state_.load(std::memory_order_acquire) == State::idle) {
             state_.store(State::failed, std::memory_order_release);
             return true;
@@ -60,6 +61,7 @@ public:
     Result poll(WifiScan &scan) noexcept override {
         const auto state = state_.load(std::memory_order_acquire);
         if (state == State::running || state == State::discarded) return Result::pending;
+        if (cleanup_fault()) return Result::error;
         if (state == State::complete) scan = result_;
         state_.store(State::idle, std::memory_order_release);
         return state == State::complete ? Result::ready : Result::error;
@@ -67,7 +69,7 @@ public:
 
     void cancel() noexcept override {
         auto state = state_.load(std::memory_order_acquire);
-        while (state != State::idle && state != State::discarded) {
+        while (state != State::idle && state != State::discarded && state != State::fault) {
             const auto next = state == State::running ? State::discarded : State::idle;
             if (state_.compare_exchange_weak(state, next, std::memory_order_acq_rel)) return;
         }
@@ -76,10 +78,13 @@ public:
     bool busy() const noexcept {
         if (link_radio_ || link_disabled_) return true;
         const auto state = state_.load(std::memory_order_acquire);
-        return state == State::running || state == State::discarded;
+        return state == State::running || state == State::discarded || state == State::fault;
     }
 
-    bool connection_available() const noexcept override { return !link_disabled_ && !board_ble_busy(); }
+    bool cleanup_fault() const noexcept override {
+        return link_disabled_ || state_.load(std::memory_order_acquire) == State::fault;
+    }
+    bool connection_available() const noexcept override { return !cleanup_fault() && !board_ble_busy(); }
 
     bool connect(const WifiAccessPoint &point, std::string_view key) noexcept override {
         const bool manual = point.channel == 0 && point.bssid == WifiAccessPoint::Address{};
@@ -92,7 +97,10 @@ public:
         if (!std::all_of(point.name.begin(), end, [](unsigned char ch) { return ch >= 32 && ch <= 126; }) ||
             !std::all_of(key.begin(), key.end(), [](unsigned char ch) { return ch >= 32 && ch <= 126; })) return false;
         wifi_mode_t existing{};
-        if (esp_wifi_get_mode(&existing) != ESP_ERR_WIFI_NOT_INIT) return false; // never take another owner's radio
+        if (esp_wifi_get_mode(&existing) != ESP_ERR_WIFI_NOT_INIT) {
+            link_disabled_ = true; // unknown/foreign owner: do not acquire or release it
+            return false;
+        }
         // Conservative admission guard, not a measured runtime requirement.
         constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
         if (heap_caps_get_free_size(caps) < 96 * 1024 || heap_caps_get_largest_free_block(caps) < 24 * 1024) return false;
@@ -103,7 +111,12 @@ public:
         link_loop_ = loop == ESP_OK;
         wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
         init.nvs_enable = 0;
-        if (esp_wifi_init(&init) != ESP_OK) return link_failure();
+        if (esp_wifi_init(&init) != ESP_OK) {
+            // A failed init can have ambiguous ownership. Do not remove our
+            // event loop under a radio that the SDK cannot prove absent.
+            if (esp_wifi_get_mode(&existing) != ESP_ERR_WIFI_NOT_INIT) link_disabled_ = true;
+            return link_failure();
+        }
         link_radio_ = true;
         if (esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK ||
             esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) return link_failure();
@@ -152,8 +165,9 @@ public:
         // Explicit wipe of our stack copy even when the API fails.
         volatile unsigned char *secret = reinterpret_cast<volatile unsigned char *>(&cfg);
         for (std::size_t i = 0; i < sizeof cfg; ++i) secret[i] = 0;
-        if (configured != ESP_OK || esp_wifi_start() != ESP_OK) return link_failure();
-        link_started_ = true;
+        if (configured != ESP_OK) return link_failure();
+        link_started_ = true; // attempted start: require a confirmed stop even on error
+        if (esp_wifi_start() != ESP_OK) return link_failure();
         link_target_ = point.bssid;
         link_name_ = point.name;
         link_channel_ = point.channel;
@@ -182,22 +196,11 @@ public:
     }
 
     bool disconnect() noexcept override {
-        if (link_handler_) {
-            if (esp_event_handler_instance_unregister(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, link_handler_) != ESP_OK) link_disabled_ = true;
-            link_handler_ = nullptr;
-        }
-        if (link_started_) {
-            esp_wifi_disconnect();
-            if (esp_wifi_stop() != ESP_OK) link_disabled_ = true;
-        }
-        if (netif_) {
-            if (link_attached_ && esp_wifi_clear_default_wifi_driver_and_handlers(netif_) != ESP_OK) link_disabled_ = true;
-            esp_netif_destroy(netif_);
-            netif_ = nullptr;
-        }
-        if (link_radio_ && esp_wifi_deinit() != ESP_OK) link_disabled_ = true;
-        if (link_loop_ && esp_event_loop_delete_default() != ESP_OK) link_disabled_ = true;
-        link_radio_ = link_started_ = link_attached_ = link_loop_ = linked_ = false;
+        if (link_disabled_) return false;
+        // A bounded second attempt resumes only the unreleased stages.
+        // Do not destroy a netif or event loop with an uncertain dependency.
+        link_disabled_ = !(release_link() || release_link());
+        linked_ = false;
         disconnected_.store(false, std::memory_order_release);
         link_target_ = {};
         link_name_ = {};
@@ -205,13 +208,12 @@ public:
         link_auth_ = WifiAuth::unknown;
         return !link_disabled_;
     }
-
     static BoardSurvey &instance() noexcept {
         static BoardSurvey survey;
         return survey;
     }
 private:
-    enum class State { idle, running, complete, failed, discarded };
+    enum class State { idle, running, complete, failed, discarded, fault };
     esp_netif_t *netif_ = nullptr;
     esp_event_handler_instance_t link_handler_ = nullptr;
     std::atomic<bool> disconnected_{false};
@@ -221,6 +223,37 @@ private:
     WifiAuth link_auth_ = WifiAuth::unknown;
     bool link_radio_ = false, link_started_ = false, link_attached_ = false;
     bool link_loop_ = false, linked_ = false, link_disabled_ = false;
+    bool release_link() noexcept {
+        if (link_started_) {
+            // The station may already be disconnected. Confirm stopping the
+            // Wi-Fi driver, rather than treating that advisory call as proof.
+            (void)esp_wifi_disconnect();
+            if (esp_wifi_stop() != ESP_OK) return false;
+            link_started_ = false;
+        }
+        if (link_handler_) {
+            if (esp_event_handler_instance_unregister(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, link_handler_) != ESP_OK)
+                return false;
+            link_handler_ = nullptr;
+        }
+        if (netif_) {
+            if (link_attached_) {
+                if (esp_wifi_clear_default_wifi_driver_and_handlers(netif_) != ESP_OK) return false;
+                link_attached_ = false;
+            }
+            esp_netif_destroy(netif_);
+            netif_ = nullptr;
+        }
+        if (link_radio_) {
+            if (esp_wifi_deinit() != ESP_OK) return false;
+            link_radio_ = false;
+        }
+        if (link_loop_) {
+            if (esp_event_loop_delete_default() != ESP_OK) return false;
+            link_loop_ = false;
+        }
+        return true;
+    }
     bool link_failure() noexcept { disconnect(); return false; }
     static void link_event(void *context, esp_event_base_t, std::int32_t, void *) noexcept {
         static_cast<BoardSurvey *>(context)->disconnected_.store(true, std::memory_order_release);
@@ -241,16 +274,63 @@ private:
     WifiScan result_{};
     std::array<wifi_ap_record_t, limit> records_{};
 
+    // All scan SDK acquisitions and releases belong to the same worker.
+    // Flags remain set until the corresponding call succeeds; never tear down
+    // a parent resource while a dependent resource has an uncertain state.
+    struct ScanLease {
+        bool loop = false, initialized = false, started = false, callback = false, promiscuous = false;
+        bool ownership_uncertain = false;
+        bool release() noexcept {
+            if (ownership_uncertain) return false; // never tear down a foreign/unknown owner
+            if (promiscuous) {
+                if (esp_wifi_set_promiscuous(false) != ESP_OK) return false;
+                promiscuous = false;
+            }
+            if (callback) {
+                if (esp_wifi_set_promiscuous_rx_cb(nullptr) != ESP_OK) return false;
+                callback = false;
+            }
+            if (started) {
+                if (esp_wifi_stop() != ESP_OK) return false;
+                started = false;
+            }
+            if (initialized) {
+                if (esp_wifi_deinit() != ESP_OK) return false;
+                initialized = false;
+            }
+            if (loop) {
+                if (esp_event_loop_delete_default() != ESP_OK) return false;
+                loop = false;
+            }
+            return true;
+        }
+    };
+    void stop_listening() noexcept {
+        portENTER_CRITICAL(&loads_lock_);
+        listen_ = false;
+        portEXIT_CRITICAL(&loads_lock_);
+    }
     static void worker(void *context) noexcept {
         auto &self = *static_cast<BoardSurvey *>(context);
-        const auto ok = self.scan();
-        auto expected = State::running;
-        if (!self.state_.compare_exchange_strong(expected, ok ? State::complete : State::failed,
-                                                 std::memory_order_acq_rel))
-            self.state_.store(State::idle, std::memory_order_release);
+        ScanLease lease;
+        const auto ok = self.state_.load(std::memory_order_acquire) != State::discarded && self.scan(lease);
+        self.stop_listening();
+        // Exactly two complete passes at most. A permanent failure keeps
+        // both radios and standby blocked until deliberate device restart.
+        const bool released = lease.release() || lease.release();
+        if (!released) {
+            self.result_ = {};
+            self.state_.store(State::fault, std::memory_order_release);
+        } else {
+            auto expected = State::running;
+            if (!self.state_.compare_exchange_strong(expected, ok ? State::complete : State::failed,
+                                                     std::memory_order_acq_rel)) {
+                self.result_ = {};
+                self.state_.store(State::idle, std::memory_order_release);
+            }
+        }
         vTaskDelete(nullptr);
     }
-
     static void beacon(void *buffer, wifi_promiscuous_pkt_type_t type) noexcept {
         if (type != WIFI_PKT_MGMT || !buffer) return;
         const auto &packet = *static_cast<const wifi_promiscuous_pkt_t *>(buffer);
@@ -264,7 +344,7 @@ private:
         std::copy_n(frame + 16, bssid.size(), bssid.begin());
         auto &self = instance();
         portENTER_CRITICAL(&self.loads_lock_);
-        if (self.listen_) {
+        if (self.listen_ && self.state_.load(std::memory_order_acquire) == State::running) {
             auto n = std::size_t{0};
             for (; n < self.load_count_; ++n)
                 if (self.loads_[n].bssid == bssid && self.loads_[n].channel == channel) break;
@@ -276,49 +356,46 @@ private:
         portEXIT_CRITICAL(&self.loads_lock_);
     }
 
-    bool scan() noexcept {
+    bool scan(ScanLease &lease) noexcept {
         // Credentials are never loaded or written. No connect API, IP stack or
         // transmit/probe path is used by this provider.
         // Do not reconfigure a radio already owned by another feature.
         wifi_mode_t existing{};
-        if (esp_wifi_get_mode(&existing) == ESP_OK) return false;
+        if (esp_wifi_get_mode(&existing) != ESP_ERR_WIFI_NOT_INIT) {
+            lease.ownership_uncertain = true;
+            return false;
+        }
         const auto event = esp_event_loop_create_default();
         if (event != ESP_OK && event != ESP_ERR_INVALID_STATE) return false;
-        struct EventLoop {
-            bool owned;
-            ~EventLoop() { if (owned) esp_event_loop_delete_default(); }
-        } loop{event == ESP_OK};
+        lease.loop = event == ESP_OK;
         wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
         init.nvs_enable = 0;
-        if (esp_wifi_init(&init) != ESP_OK) return false;
-        struct Radio {
-            bool started = false, observe = false;
-            ~Radio() {
-                if (observe) {
-                    esp_wifi_set_promiscuous(false);
-                    esp_wifi_set_promiscuous_rx_cb(nullptr);
-                }
-                if (started) esp_wifi_stop();
-                esp_wifi_deinit();
-            }
-        } radio;
-        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK) return false;
-        radio.started = true;
+        if (esp_wifi_init(&init) != ESP_OK) {
+            lease.ownership_uncertain = esp_wifi_get_mode(&existing) != ESP_ERR_WIFI_NOT_INIT;
+            return false;
+        }
+        lease.initialized = true;
+        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) return false;
+        lease.started = true; // attempted start: success of stop is required
+        if (esp_wifi_start() != ESP_OK) return false;
         if (state_.load(std::memory_order_acquire) == State::discarded) return false;
         if (channel_ == 0) {
             // Optional advertised channel load. Only inspect the beacon's public
             // BSS Load element. Do not retain frames, traffic or station data.
             const wifi_promiscuous_filter_t filter{WIFI_PROMIS_FILTER_MASK_MGMT};
-            if (esp_wifi_set_promiscuous_filter(&filter) == ESP_OK &&
-                esp_wifi_set_promiscuous_rx_cb(beacon) == ESP_OK) {
+            if (esp_wifi_set_promiscuous_filter(&filter) == ESP_OK) {
+                lease.callback = true; // require removal even after an ambiguous registration failure
+                if (esp_wifi_set_promiscuous_rx_cb(beacon) != ESP_OK) return false;
                 portENTER_CRITICAL(&loads_lock_);
                 load_count_ = 0;
-                listen_ = true;
+                listen_ = state_.load(std::memory_order_acquire) == State::running;
                 portEXIT_CRITICAL(&loads_lock_);
-                radio.observe = true;
-                esp_wifi_set_promiscuous(true);
+                // Even if enabling fails ambiguously, require a confirmed disable.
+                lease.promiscuous = true;
+                if (esp_wifi_set_promiscuous(true) != ESP_OK) return false;
             }
         }
+        if (state_.load(std::memory_order_acquire) == State::discarded) return false;
         wifi_scan_config_t cfg{};
         cfg.bssid = targeted_ ? target_.data() : nullptr;
         cfg.channel = static_cast<std::uint8_t>(channel_);
@@ -326,10 +403,7 @@ private:
         cfg.scan_time.passive = 180;
         cfg.show_hidden = false;
         const auto status = esp_wifi_scan_start(&cfg, true);
-        if (radio.observe) esp_wifi_set_promiscuous(false);
-        portENTER_CRITICAL(&loads_lock_);
-        listen_ = false;
-        portEXIT_CRITICAL(&loads_lock_);
+        stop_listening();
         if (status != ESP_OK) {
             esp_wifi_clear_ap_list();
             load_count_ = 0;
@@ -353,7 +427,7 @@ private:
             out.rssi = record.rssi;
             out.channel = record.primary;
             out.auth = security(record.authmode);
-            if (radio.observe) for (std::size_t j = 0; j < load_count_; ++j) {
+            if (lease.callback) for (std::size_t j = 0; j < load_count_; ++j) {
                 const auto &load = loads_[j];
                 if (load.bssid == out.bssid && load.channel == out.channel) { out.busy = load.busy; break; }
             }

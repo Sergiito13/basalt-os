@@ -54,6 +54,7 @@ public:
     // Explicit, Phase A connection only. A zero BSSID/channel denotes a manual SSID.
     // The provider may retain the key
     // in the driver RAM during this session, never in persistent storage.
+    virtual bool cleanup_fault() const noexcept { return false; }
     virtual bool connection_available() const noexcept { return false; }
     virtual bool connect(const WifiAccessPoint &, std::string_view) noexcept { return false; }
     virtual LinkResult poll_link(IPv4 &) noexcept { return LinkResult::error; }
@@ -113,6 +114,10 @@ public:
     bool cancelled() const noexcept { return cancelled_; }
     bool paused() const noexcept { return paused_; }
     bool failed() const noexcept { return failed_; }
+    bool cleanup_fault() const noexcept {
+        const auto *provider = survey_ ? survey_ : configured_;
+        return provider && provider->cleanup_fault();
+    }
     bool available() const noexcept { return survey_ != nullptr; }
     bool measured() const noexcept { return measured_; }
 

@@ -410,8 +410,13 @@ bool LockFlow::poll_sensors() noexcept {
 }
 
 bool LockFlow::poll_wifi() noexcept {
-    if (screen_ != LockScreen::wifi_inspector || !app_lifecycle_.foreground(AppId::network) || !wifi_ ||
-        !wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0)) return false;
+    if (!wifi_) return false;
+    const bool active = screen_ == LockScreen::wifi_inspector && app_lifecycle_.foreground(AppId::network);
+    const bool changed = active && wifi_->poll(system_.monotonic_ms ? system_.monotonic_ms() : 0);
+    // A background cleanup can finish after the inspector is closed/locked.
+    // Observe the sticky provider fault without starting any operation.
+    if (wifi_->cleanup_fault()) return observe_wifi_health(true) || changed;
+    if (!changed) return false;
     if (wifi_->view() == WifiInspector::View::connection) return true;
     if (wifi_->failed()) observe_wifi_health(true);
     else if (wifi_->measured()) observe_wifi_health(false);

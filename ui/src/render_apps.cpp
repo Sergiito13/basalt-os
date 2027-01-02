@@ -485,11 +485,18 @@ void wifi_screen(const Row &row, const UiState &state) noexcept {
     const char *f2 = state.physical_keyboard ? "Fn+2" : "F2";
     const char *back = state.physical_keyboard ? "Fn+`" : "ESC";
     row.fill(8, 117, 224, 1, row.theme.text);
-    key_hint(row, wifi->cancelable() ? 165 : 179, back, wifi->cancelable() ? "Cancelar" : "Volver",
+    const bool cancelable = !wifi->cleanup_fault() && wifi->cancelable();
+    key_hint(row, cancelable ? 165 : 179, back, cancelable ? "Cancelar" : "Volver",
              row.highlight, row.theme.text, 122, 6);
     if (!wifi->available()) {
         text(row, 8, 17, "Inspector Wi-Fi", row.theme.text, 2);
         text(row, 120, 63, "Wi-Fi no disponible", row.theme.muted, 1, true);
+        return;
+    }
+    if (wifi->cleanup_fault()) {
+        text(row, 8, 17, "Inspector Wi-Fi", row.theme.text, 2);
+        text(row, 120, 55, "Reinicio Wi-Fi requerido", row.theme.text, 1, true);
+        text(row, 120, 72, "Radios bloqueadas", row.theme.muted, 1, true);
         return;
     }
     const auto &scan = wifi->scan();

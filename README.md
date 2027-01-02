@@ -5,7 +5,7 @@ Canary Islands. Its mascot is Peren, a Canarian gecko. Its visual identity draws
 on basalt black, volcanic orange, and the landscapes of Teide.
 
 The initial hardware target is the ESP32-S3-based M5Stack Cardputer ADV.
-The [firmware and bench guide](docs/cardputer-adv.md) covers ESP-IDF 5.5.4,
+The [firmware and bench guide](docs/cardputer-adv.md) covers ESP-IDF 5.5.7,
 FreeRTOS, offline builds and recovery. Hardware validation is pending.
   The [safe boot recovery guide](docs/safe-boot-recovery.md) explains the temporary
   recovery profile and its warm-reset boundary.

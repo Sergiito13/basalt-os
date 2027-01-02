@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "version": "5.5.7",
+  "repository": "espressif/idf",
+  "indexDigest": "sha256:aa17bee083eb2dddc80b9e42303da1b37c2339cec539fcb38ebf32c5c3e5cafe",
+  "linuxAmd64Digest": "sha256:0c586ef0d297a8f38ff30a7e43916173599c185733d1300c32fe4ed3d2078e6b"
+}

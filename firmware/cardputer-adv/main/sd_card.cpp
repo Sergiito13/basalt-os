@@ -295,7 +295,7 @@ Error SdCard::rename_new(const char *from, const char *to) noexcept {
     const auto prior=stat(to,info);
     if (prior==Error::none) return Error::exists;
     if (prior!=Error::absent) return prior;
-    // ESP-IDF 5.5.4 vfs_fat_rename delegates to f_rename, which does not
+    // ESP-IDF 5.5.7 vfs_fat_rename delegates to f_rename, which does not
     // replace an existing target. Do not retry with unlink or another name.
     if (!within_write_budget()) return Error::write_io;
     const int result=std::rename(from,to);

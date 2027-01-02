@@ -6,6 +6,10 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
 
+# Security baseline: compiler stack canaries and a single DNS result per host.
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_LWIP_DNS_MAX_HOST_IP=1
+
 # Passive BLE observer only. No connections, advertising, keys, or host logging.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y

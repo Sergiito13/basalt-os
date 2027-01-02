@@ -1,6 +1,6 @@
 # Cardputer ADV integration
 
-Branch **feature/cardputer-hardware-integration** targets the 8 MB Cardputer ADV. Interactive is the default. All three ESP-IDF 5.5.4 modes produce **basalt_cardputer_adv.bin** in separate build directories. Never identify a smoke image by filename alone.
+Branch **feature/cardputer-hardware-integration** targets the 8 MB Cardputer ADV. Interactive is the default. All three ESP-IDF 5.5.7 modes produce **basalt_cardputer_adv.bin** in separate build directories. Never identify a smoke image by filename alone.
 
 **Previous final build stale.** The previous Windows and Linux test results and three offline IDF builds predate the repeat and redraw changes. Treat sizes, partition margins and final verification as pending until the root reruns the full checks on this exact source tree, including uncommitted files.
 
@@ -14,16 +14,16 @@ Version 1 stores a byte version, 16 random salt bytes, a 32-byte PBKDF2-HMAC-SHA
 
 This is a **UI lock**. The checksum detects damage and supplies no authenticity. Physical access may allow offline guessing, record replacement or complete erasure indistinguishable from first use. Neither the SD nor flash contents are protected by this feature. No secure boot, encrypted storage, tamper resistance or persistent rate limit is assumed. The desktop preview retains its separate credential implementation.
 
-References for review are [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/storage/nvs_flash.html), [RNG entropy sources](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/system/random.html) and [Mbed TLS PKCS5](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.4/include/mbedtls/pkcs5.h).
+References for review are [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html), [RNG entropy sources](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/random.html) and [Mbed TLS PKCS5](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.4/include/mbedtls/pkcs5.h).
 
 ## HW-005/006/008 · Device boundaries
 
-- In the unlocked terminal use brightness 10 through brightness 100. LEDC timer 0 and channel 0 use 5 kHz and 10 bits. GPIO38 starts low until a completed frame, then defaults to full duty. The device skips preview pixel dimming. Dimming also pulses RGB power. RGB data is unused. Check flicker, RGB behavior and supply stability on a board. See [LEDC](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/peripherals/ledc.html).
+- In the unlocked terminal use brightness 10 through brightness 100. LEDC timer 0 and channel 0 use 5 kHz and 10 bits. GPIO38 starts low until a completed frame, then defaults to full duty. The device skips preview pixel dimming. Dimming also pulses RGB power. RGB data is unused. Check flicker, RGB behavior and supply stability on a board. See [LEDC](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/ledc.html).
 - Battery sensing defaults off. Wall clock and sleep support are unavailable. Device poweroff is disabled. There is no verified wake source. No Wi-Fi, SSH or external service is enabled. Desktop SSH constraints are unchanged.
 - Open Archivos or type edit /sd/NOTES.TXT for an existing ASCII file up to 512 bytes. Navigate with Fn+punctuation, insert with normal keys and Enter, delete with Backspace. Changes stay in RAM by default. Fn+2 requests Save; confirmation grants a single new numbered copy (original preserved), unless storage was detached or unavailable. See the [controlled SD writer](sd-safe-write.md). Fn+grave twice discards dirty text. Unrestricted physical mutation and in-place replacement remain denied.
 - Only unlocked interactive sessions attempt to mount SD. Check status and capacity every five seconds, unmount on failure and retry on the next interval. Relocking or losing the session requests unmount. Reopen files after a media change. No formatting, writable file opens or test mounts. The IDF FAT VFS itself is not a hardware write blocker. Keep writes disabled pending expendable-card validation.
 - CONFIG_BASALT_SD_SMOKE=y selects only a one-shot mount, metadata check and unmount. Application serial output reports success/failure only. No shell, listing, enrollment or LCD. Use only in a lab.
-- The fixed ADV ST7789 configuration takes precedence over uncertain SIO dummy-bit readback. RDDID mismatch or read error is advisory. Initialization and transfer errors still fail the session. A callback releases each strip. Timeout requires IO teardown before reuse. Check [ESP LCD](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/peripherals/lcd/index.html).
+- The fixed ADV ST7789 configuration takes precedence over uncertain SIO dummy-bit readback. RDDID mismatch or read error is advisory. Initialization and transfer errors still fail the session. A callback releases each strip. Timeout requires IO teardown before reuse. Check [ESP LCD](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/lcd/index.html).
 
 
 ## Hardware references and translation
@@ -56,22 +56,23 @@ CONFIG_BASALT_MOCK_NETWORK=y supplies the existing NetworkDiagnostics interface 
 
 ## HW-008 · Voltage only
 
-CONFIG_BASALT_BATTERY_MV=y enables a fresh sample on unlocked status. [M5Unified 0.2.21](https://github.com/m5stack/M5Unified/blob/0.2.21/src/utility/Power_Class.cpp#L534-L542) specifies GPIO10, ADC1 and ×2. IDF 5.5.4 maps this to [channel 9](https://github.com/espressif/esp-idf/blob/v5.5.4/components/soc/esp32s3/include/soc/adc_channel.h). Use [oneshot](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_adc/include/esp_adc/adc_oneshot.h) at 12 dB with [curve fitting](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_adc/include/esp_adc/adc_cali_scheme.h) and [calibrated mV](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_adc/include/esp_adc/adc_cali.h). Double only the calibrated pin voltage. No percentage, charging inference, raw fallback, sleep or wake.
+CONFIG_BASALT_BATTERY_MV=y enables a fresh sample on unlocked status. [M5Unified 0.2.21](https://github.com/m5stack/M5Unified/blob/0.2.21/src/utility/Power_Class.cpp#L534-L542) specifies GPIO10, ADC1 and ×2. IDF 5.5.7 maps this to [channel 9](https://github.com/espressif/esp-idf/blob/v5.5.7/components/soc/esp32s3/include/soc/adc_channel.h). Use [oneshot](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_adc/include/esp_adc/adc_oneshot.h) at 12 dB with [curve fitting](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_adc/include/esp_adc/adc_cali_scheme.h) and [calibrated mV](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_adc/include/esp_adc/adc_cali.h). Double only the calibrated pin voltage. No percentage, charging inference, raw fallback, sleep or wake.
 
-Only app_main calls these paths. Enrollment enables temporary entropy, fills the salt and disables entropy synchronously before unlock. No ADC handle exists then. The process-wide phase guard rejects nested access and permanently bars entropy before the first ADC allocation, across relocks and peripheral retries. Each sample releases calibration and unit handles. Initialization, saturation, read, conversion or teardown failure latches unavailable until reboot. The guard is single-task state, not a mutex. Keep this option off if adding another consumer, RF or another task until exclusion is re-established. See the [S3 implementation](https://github.com/espressif/esp-idf/blob/v5.5.4/components/bootloader_support/src/bootloader_random_esp32s3.c) and RNG requirements above.
+Only app_main calls these paths. Enrollment enables temporary entropy, fills the salt and disables entropy synchronously before unlock. No ADC handle exists then. The process-wide phase guard rejects nested access and permanently bars entropy before the first ADC allocation, across relocks and peripheral retries. Each sample releases calibration and unit handles. Initialization, saturation, read, conversion or teardown failure latches unavailable until reboot. The guard is single-task state, not a mutex. Keep this option off if adding another consumer, RF or another task until exclusion is re-established. See the [S3 implementation](https://github.com/espressif/esp-idf/blob/v5.5.7/components/bootloader_support/src/bootloader_random_esp32s3.c) and RNG requirements above.
 
 ## HW-009 · Reproducible build checks
 
-From the repository root with the exact release image already cached, run in Bash. CI pulls the version tag before isolation. The tag is version-pinned and can be republished. Record the resolved digest for bench reproduction.
+From the repository root with the exact release image already cached, run in Bash. CI pulls the verified immutable [SDK index digest](sdk-security-baseline.md) before isolation. The local image must already be cached; this command neither pulls nor flashes.
 
 ```sh
+image="$(python3 tools/read-sdk-pin.py)" || exit 1
 for variant in interactive smoke diagnostics; do
   docker run --rm --pull=never --network none -v "$PWD:/src:ro" -w /src \
-    espressif/idf:v5.5.4 bash tools/check-cardputer.sh "$variant" || exit 1
+    "$image" bash tools/check-cardputer.sh "$variant" || exit 1
 done
 ```
 
-With a preinstalled offline SDK, run `bash tools/check-cardputer.sh <variant>` separately for each mode. The script prints a fresh `/tmp/basalt-adv.XXXXXXXX/` directory containing `sdkconfig`, `variant.defaults` and `build/`. Native temporary files last until cleanup. Docker removes them with the container. The script disables the component manager and checks ESP32-S3, both 8 MB flash settings, the 16384-byte main stack and effective options. main.cpp checks the exact SDK version. CI prints build, size and application byte count. No artifacts, caches, flash dumps or serial captures are uploaded.
+With a preinstalled offline SDK, run `bash tools/check-cardputer.sh <variant>` separately for each mode. The script prints a fresh `/tmp/basalt-adv.XXXXXXXX/` directory containing `sdkconfig`, `variant.defaults` and `build/`. Native temporary files last until cleanup. Docker removes them with the container. The script disables the component manager and checks ESP32-S3, both 8 MB flash settings, the 16384-byte main stack and effective options, including the generated stack protection and DNS cap. main.cpp checks the exact SDK version and security policy. CI prints build, size and application byte count. No artifacts, caches, flash dumps or serial captures are uploaded.
 
 ## HW-010 · Inventory and recovery
 
@@ -96,7 +97,7 @@ Before any separately authorized bench session identify the K132-Adv board and r
 
 ### Flash from source only after separate bench authorization
 
-Rehearse the build with the board disconnected in a native Bash shell with the pinned IDF 5.5.4 environment active. Start at the repository root. Confirm the branch, reviewed source including local changes and approved mode. Replace the placeholders. Use a fresh persistent output directory outside the checkout for each build. This example selects interactive for first boot.
+Rehearse the build with the board disconnected in a native Bash shell with the pinned IDF 5.5.7 environment active. Start at the repository root. Confirm the branch, reviewed source including local changes and approved mode. Replace the placeholders. Use a fresh persistent output directory outside the checkout for each build. This example selects interactive for first boot.
 
 ```bash
 set -euo pipefail

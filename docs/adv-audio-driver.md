@@ -15,7 +15,7 @@ En escritorio desbloqueado: F2 (Fn+2 en teclado físico) → Sonido. Flechas izq
 - [M5Stack Cardputer ADV, pinout y jack](https://docs.m5stack.com/en/core/Cardputer-Adv)
 - [Esquema oficial v1.0, página 3](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1178/Sch_M5CardputerAdv_v1.0_2025_06_20_17_19_58.pdf)
 - [M5Unified, callback específico ADV y pinout](https://github.com/m5stack/M5Unified/blob/master/src/M5Unified.inl), [configuración I2S](https://github.com/m5stack/M5Unified/blob/master/src/utility/Speaker_Class.inl), [licencia MIT](https://github.com/m5stack/M5Unified/blob/master/LICENSE). Usados como evidencia de registros/valores y hardware, no se incorpora código ni dependencia M5Unified.
-- [ESP-IDF 5.5.4 I2S](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/peripherals/i2s.html), [I2C](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/peripherals/i2c.html), [API fuente I2S común](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_driver_i2s/include/driver/i2s_common.h). Usa componentes ya incluidos en ESP-IDF (Apache-2.0 y avisos propios de componentes); sin dependencia nueva externa.
+- [ESP-IDF 5.5.7 I2S](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/i2s.html), [I2C](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/i2c.html), [API fuente I2S común](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_driver_i2s/include/driver/i2s_common.h). Usa componentes ya incluidos en ESP-IDF (Apache-2.0 y avisos propios de componentes); sin dependencia nueva externa.
 
 ## Resultados locales
 

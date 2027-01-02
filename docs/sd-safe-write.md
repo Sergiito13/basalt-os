@@ -100,9 +100,9 @@ crea exclusivamente la copia temporal con O_CREAT|O_EXCL (nunca O_TRUNC),
 escribe los bytes completos, sincroniza, comprueba el cierre, vuelve a abrir
 solo en lectura, compara byte por byte y confirma EOF. Solo entonces invoca
 el rename de FatFs, sin reemplazar destino. Se reconsulta tamaño/tipo del
-archivo final. ESP-IDF 5.5.4 mapea O_CREAT|O_EXCL a FA_CREATE_NEW y
+archivo final. ESP-IDF 5.5.7 mapea O_CREAT|O_EXCL a FA_CREATE_NEW y
 vfs_fat_rename delega en f_rename:
-[implementación oficial del adaptador FAT](https://github.com/espressif/esp-idf/blob/v5.5.4/components/fatfs/vfs/vfs_fat.c).
+[implementación oficial del adaptador FAT](https://github.com/espressif/esp-idf/blob/v5.5.7/components/fatfs/vfs/vfs_fat.c).
 El backend no reintenta una escritura corta o ambigua ni elimina temporales
 automáticamente. Un fallo puede dejar TMP huérfano (o TXT no verificado si
 falló una comprobación final); el siguiente permiso elige otro nombre sin
@@ -140,7 +140,7 @@ cooperativos. Los ensayos host verifican la lógica compartida y la interfaz
 RAM; no simulan latencias ni errores reales de una tarjeta física.
 LockFlow 12.280 B y StorageManager 56 B en host, dentro de los límites existentes. Capturas opcionales del renderer RGB565 via argumento de directorio del ejecutable de prueba, sin datos de una tarjeta física.
 
-El propio proveedor ESP-IDF 5.5.4 requiere compilación en los tres perfiles
+El propio proveedor ESP-IDF 5.5.7 requiere compilación en los tres perfiles
 en CI. La validación de escritura, errores FAT, caso de medio lleno, retorno
 de la caché, latencia, memoria/pila y persistencia real de ADV requiere una
 prueba física independiente y autorizada. No se ha flasheado, conectado ni modificado ninguna microSD.

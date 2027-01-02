@@ -105,7 +105,7 @@ public:
         constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
         if (heap_caps_get_free_size(caps) < 96 * 1024 || heap_caps_get_largest_free_block(caps) < 24 * 1024) return false;
         const auto init_net = esp_netif_init();
-        if (init_net != ESP_OK) return false; // v5.5.4 netif initializer can be called repeatedly
+        if (init_net != ESP_OK) return false; // v5.5.7 netif initializer can be called repeatedly
         const auto loop = esp_event_loop_create_default();
         if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) return false;
         link_loop_ = loop == ESP_OK;

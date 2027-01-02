@@ -111,6 +111,7 @@ bool LockFlow::submit_terminal() noexcept {
         input_.clear();
         invalid_ = false;
         header_notices_.clear();
+        storage_.revoke_write();
         screen_ = LockScreen::lock;
         return true;
     }
@@ -210,6 +211,12 @@ bool LockFlow::press_files(LockKey key) noexcept {
 }
 
 bool LockFlow::press_editor(LockKey key) noexcept {
+    // The second explicit press can grant only this versioned write while
+    // authenticated. A detached draft or recovery mode cannot arm a card.
+    if ((key == LockKey::commands || key == LockKey::enter) &&
+        editor_.mode() == TextEditor::Mode::confirm_save && editor_.may_authorize_copy() &&
+        !editor_.writable() && storage_control_allowed())
+        storage_.authorize_editor_copy();
     switch (key) {
     case LockKey::left:
         return editor_.horizontal(false);

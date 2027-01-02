@@ -1,4 +1,6 @@
 #include "sd_card.hpp"
+#include "basalt/sd_publish.hpp"
+#include "basalt/utf8.hpp"
 
 #include "driver/sdspi_host.h"
 #include "esp_vfs_fat.h"
@@ -8,7 +10,10 @@
 #include <cstring>
 #include <dirent.h>
 #include <limits>
+#include <algorithm>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace basalt::device {
 namespace {
@@ -21,6 +26,49 @@ Error io_error() noexcept {
     if (errno == ENOTDIR) return Error::not_directory;
     return Error::io;
 }
+
+Error mutation_error() noexcept {
+    switch (errno) {
+    case EEXIST: return Error::exists;
+    case ENOSPC: return Error::full;
+    case EACCES: case EROFS: return Error::read_only;
+    case ENOENT: return Error::absent;
+    case ENOTDIR: return Error::not_directory;
+    case EINVAL: case ENAMETOOLONG: return Error::invalid;
+    default: return Error::write_io;
+    }
+}
+
+// The physical provider also checks the normalized boundary. No path outside
+// /sd, ambiguous FAT aliases, unsupported characters or overlong names.
+bool safe_target(const char *path) noexcept {
+    if (!path) return false;
+    std::string_view rest(path);
+    if (rest.size() > Card::path_limit || rest.substr(0,4)!="/sd/") return false;
+    rest.remove_prefix(4);
+    if (rest.empty() || rest.back()=='/') return false;
+    while (!rest.empty()) {
+        const auto slash=rest.find('/');
+        const auto name=rest.substr(0,slash);
+        if (name.empty() || name.size()>Card::name_limit || name.back()=='.' || name.back()==' ') return false;
+        for (const char c:name)
+            if (c<32 || c>126 || std::string_view{":\\\"*?<>|"}.find(c)!=std::string_view::npos) return false;
+        rest.remove_prefix(slash==rest.npos ? rest.size() : slash+1);
+    }
+    return true;
+}
+struct PosixFileIo {
+    int open_exclusive(const char *path, Error &error) noexcept {
+        const int fd=::open(path,O_WRONLY|O_CREAT|O_EXCL,0600);
+        error=fd<0 ? mutation_error() : Error::none;
+        return fd;
+    }
+    int open_read(const char *path) noexcept { return ::open(path,O_RDONLY); }
+    std::ptrdiff_t write(int fd,const char *data,std::size_t n) noexcept { return ::write(fd,data,n); }
+    std::ptrdiff_t read(int fd,char *data,std::size_t n) noexcept { return ::read(fd,data,n); }
+    bool sync(int fd) noexcept { return ::fsync(fd)==0; }
+    bool close(int fd) noexcept { return ::close(fd)==0; }
+};
 } // namespace
 
 esp_err_t SdCard::mount() noexcept {
@@ -63,6 +111,7 @@ esp_err_t SdCard::mount() noexcept {
 }
 
 void SdCard::unmount() noexcept {
+    disarm_safe_write();
     lease_.release([&] {
         if (esp_vfs_fat_sdcard_unmount(mount_path, card_) != ESP_OK) return false;
         card_ = nullptr;
@@ -84,6 +133,7 @@ Error SdCard::eject() noexcept {
 }
 
 Error SdCard::reconnect() noexcept {
+    disarm_safe_write();
     // Never claim a successful eject while a child or bus is still owned.
     if (ejected_ && lease_.pending()) return Error::io;
     ejected_ = false;
@@ -155,6 +205,71 @@ Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_
     std::fclose(file);
     if (result != Error::none) size = 0;
     return track(result);
+}
+
+Error SdCard::arm_safe_write() noexcept {
+    disarm_safe_write();
+    if (!mounted()) return Error::missing;
+    if (io_fault_ || sdmmc_get_status(card_)!=ESP_OK) return track(Error::io);
+    write_armed_=true;
+    return Error::none;
+}
+
+Error SdCard::consume_write() noexcept {
+    const bool authorized=safe_write_armed();
+    disarm_safe_write();
+    if (!mounted()) return Error::missing;
+    if (!authorized) return Error::read_only;
+    if (sdmmc_get_status(card_)!=ESP_OK) return track(Error::io);
+    return Error::none;
+}
+
+Error SdCard::mutate(Card::Write operation, const char *, const char *target) noexcept {
+    const auto allowed=consume_write();
+    if (allowed!=Error::none) return allowed;
+    if (operation!=Card::Write::mkdir && operation!=Card::Write::touch) return Error::read_only;
+    if (!safe_target(target)) return Error::invalid;
+    Card::Info info{};
+    const auto prior=stat(target,info);
+    if (prior==Error::none) return Error::exists;
+    if (prior!=Error::absent) return prior;
+    if (operation==Card::Write::touch) return track(create_verified(target,{}));
+    if (::mkdir(target,0775)!=0) return track(mutation_error());
+    if (stat(target,info)!=Error::none || !info.directory) return track(Error::write_io);
+    return Error::none;
+}
+
+// On error leave any partial, exclusively created file for deliberate manual
+// recovery; never unlink or truncate a path whose identity may have changed.
+Error SdCard::create_verified(const char *target, std::string_view text) noexcept {
+    if (!safe_target(target) || text.size()>Card::editor_limit) return Error::invalid;
+    if (!mounted() || io_fault_ || sdmmc_get_status(card_)!=ESP_OK) return Error::write_io;
+    PosixFileIo io;
+    return create_verified_exclusive(io,target,text);
+}
+
+Error SdCard::rename_new(const char *from, const char *to) noexcept {
+    if (!safe_target(from) || !safe_target(to)) return Error::invalid;
+    if (!mounted() || io_fault_ || sdmmc_get_status(card_)!=ESP_OK) return Error::write_io;
+    Card::Info info{};
+    const auto prior=stat(to,info);
+    if (prior==Error::none) return Error::exists;
+    if (prior!=Error::absent) return prior;
+    // ESP-IDF 5.5.4 vfs_fat_rename delegates to f_rename, which does not
+    // replace an existing target. Do not retry with unlink or another name.
+    return std::rename(from,to)==0 ? Error::none : mutation_error();
+}
+
+Error SdCard::save_new_text(Card::CopyKind kind, std::string_view text,
+                            Card::CopyNumber &number) noexcept {
+    number=0;
+    const auto allowed=consume_write();
+    if (allowed!=Error::none) return allowed;
+    if (!Card::copy_path(kind,1)[0]) return Error::invalid;
+    if (text.size()>Card::editor_limit) return Error::too_large;
+    if (!utf8::text(text,true)) return Error::binary;
+    WriteIo io{*this};
+    return track(publish_new_text(io,kind,text,number));
 }
 
 Error SdCard::space(Card::Space &out) const noexcept {

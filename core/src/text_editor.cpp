@@ -487,6 +487,13 @@ bool TextEditor::enter() noexcept {
     return false;
 }
 
+void TextEditor::cancel_save_confirmation() noexcept {
+    if (mode_ == Mode::confirm_save) {
+        mode_ = Mode::edit;
+        message_ = "Confirmacion cancelada";
+    }
+}
+
 void TextEditor::detach_storage() noexcept {
     storage_detached_ = true;
     if (mode_ == Mode::confirm_save) mode_ = Mode::edit;
@@ -500,7 +507,7 @@ bool TextEditor::save() noexcept {
     if (!dirty()) { message_ = "Sin cambios"; return true; }
     if (storage_detached_) { message_ = "SD retirada: copia en RAM"; return true; }
     mode_ = Mode::confirm_save;
-    message_ = "Enter/F2: guardar  Esc: cancelar";
+    message_ = copy_only() ? "Nueva copia, original intacto" : "Enter/F2: guardar  Esc: cancelar";
     return true;
 }
 
@@ -524,11 +531,16 @@ bool TextEditor::write() noexcept {
         if (cr) encoded[n++] = '\r';
         encoded[n++] = c;
     }
-    const auto result = card_.replace_text(path_, {encoded.data(), n});
+    Card::CopyNumber number{};
+    const auto result = copy_only() ? card_.save_new_text(Card::CopyKind::edit, {encoded.data(), n}, number)
+                                    : card_.replace_text(path_, {encoded.data(), n});
     wipe(encoded.data(), encoded.size());
     if (result != Card::Error::none) { message_ = error_message(result); return true; }
     saved_ = revision_;
-    message_ = "Guardado en la SD";
+    if (copy_only()) {
+        path_ = Card::copy_path(Card::CopyKind::edit, number);
+        message_ = "Copia guardada, original intacto";
+    } else message_ = "Guardado en la SD";
     return true;
 }
 

@@ -52,7 +52,10 @@ class TextEditor {
     Format format() const noexcept { return format_; }
     bool ready() const noexcept { return ready_; }
     void detach_storage() noexcept;
-    bool writable() const noexcept { return !storage_detached_ && card_.writable_editor(); }
+    bool copy_only() const noexcept { return card_.safe_write_supported(); }
+    bool may_authorize_copy() const noexcept { return ready_ && dirty() && !storage_detached_ && copy_only(); }
+    void cancel_save_confirmation() noexcept;
+    bool writable() const noexcept { return !storage_detached_ && (copy_only() ? card_.safe_write_armed() : card_.writable_editor()); }
     bool dirty() const noexcept { return revision_ != saved_; }
 
   private:

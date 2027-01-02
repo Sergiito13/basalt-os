@@ -26,6 +26,7 @@ bool LockFlow::open_session_dock() noexcept {
     if (screen_ == LockScreen::lock || screen_ == LockScreen::powered_off ||
         screen_ == LockScreen::change_key || screen_ == LockScreen::recovery)
         return false;
+    storage_.revoke_write();
     if (screen_ == LockScreen::sessions) return press_session_dock(LockKey::escape);
     if (!safe_boot_ && settings_fault_ == RecoveryFault::none && park_session()) {
         screen_ = LockScreen::sessions;

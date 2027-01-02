@@ -57,6 +57,8 @@ bool LockFlow::lock_and_resume() noexcept {
     monitor_.close_capabilities();
     monitor_.close_report();
     storage_.close();
+    storage_.revoke_write();
+    editor_.cancel_save_confirmation();
     if (settings) {
         apply_settings(settings_at_entry_);
         reset_settings_notice_ = ResetSettingsNotice::none;
@@ -221,6 +223,9 @@ bool LockFlow::observe_wifi_health(bool failed) noexcept {
 
 void LockFlow::storage_changed(bool mounted) noexcept {
     system_.hardware.storage_mounted(mounted);
+    // If an attempted report export triggered recovery, retain its historical
+    // success/failure indicator until this report is closed. No grant survives.
+    storage_.revoke_write(monitor_.report_open());
     storage_.observe({}, false);
     if (screen_ == LockScreen::powered_off) return;
     const bool locked = screen_ == LockScreen::lock;
@@ -285,6 +290,7 @@ bool LockFlow::type(char16_t character) noexcept {
 }
 
 void LockFlow::load_settings(SettingsStore &store, bool safe_boot) noexcept {
+    storage_.revoke_write();
     notifications_.reset();
     settings_store_ = &store;
     SettingsStore::Record record{};
@@ -384,6 +390,7 @@ bool LockFlow::restore_boot_preferences() noexcept {
 }
 
 void LockFlow::open_recovery(RecoveryFault fault, LockScreen return_to) noexcept {
+    storage_.revoke_write();
     if (screen_ == LockScreen::wifi_inspector && wifi_) wifi_->close();
     if (screen_ == LockScreen::ble_inspector && ble_control()) ble_control()->close();
     if (sensor_control()) sensor_control()->close();
@@ -501,6 +508,7 @@ void LockFlow::power_off() noexcept {
     close_app(AppExit::powered_off);
     monitor_.close();
     storage_.close();
+    storage_.revoke_write();
     apps_.reset();
     if (wifi_) wifi_->close();
     if (ble_control()) ble_control()->close();

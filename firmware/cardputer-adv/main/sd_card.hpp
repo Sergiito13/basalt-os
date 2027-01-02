@@ -29,16 +29,31 @@ class SdCard final : public Card::Provider {
     Card::StorageState storage_state() const noexcept override;
     Card::Error eject() noexcept override;
     Card::Error reconnect() noexcept override;
+    bool safe_write_supported() const noexcept override { return true; }
+    bool safe_write_armed() const noexcept override { return write_armed_ && mounted() && !io_fault_; }
+    Card::Error arm_safe_write() noexcept override;
+    void disarm_safe_write() noexcept override { write_armed_ = false; }
+    Card::Error mutate(Card::Write, const char *, const char *) noexcept override;
+    Card::Error save_new_text(Card::CopyKind, std::string_view, Card::CopyNumber &) noexcept override;
     std::uint32_t control_revision() const noexcept { return control_revision_; }
 
   private:
     Card::Error track(Card::Error result) const noexcept {
-        if (result == Card::Error::io) io_fault_ = true;
+        if (result == Card::Error::io || result == Card::Error::write_io) io_fault_ = true;
         return result;
     }
+    Card::Error consume_write() noexcept;
+    Card::Error create_verified(const char *, std::string_view) noexcept;
+    Card::Error rename_new(const char *, const char *) noexcept;
+    struct WriteIo {
+        SdCard &owner;
+        Card::Error stat(const char *p, Card::Info &i) const noexcept { return owner.stat(p,i); }
+        Card::Error create_verified(const char *p, std::string_view s) noexcept { return owner.create_verified(p,s); }
+        Card::Error rename_new(const char *from, const char *to) noexcept { return owner.rename_new(from,to); }
+    };
     PeripheralLease lease_;
     std::uint32_t control_revision_ = 0;
-    bool ejected_ = false;
+    bool ejected_ = false, write_armed_ = false;
     mutable bool io_fault_ = false;
     sdmmc_card_t *card_ = nullptr;
 };

@@ -20,8 +20,13 @@ class Card {
     enum class Error {
         none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary, exists, read_only, full, write_io, not_empty
     };
-    enum class Write { mkdir, touch, copy, move, remove, remove_dir };
+    enum class Write : std::uint8_t { mkdir, touch, copy, move, remove, remove_dir };
     enum class CopyKind : std::uint8_t { note, edit, report };
+    enum class WriteScope : std::uint8_t { any, mkdir, touch, note, report, edit };
+    static constexpr WriteScope copy_scope(CopyKind kind) noexcept {
+        return kind==CopyKind::note ? WriteScope::note : kind==CopyKind::edit ? WriteScope::edit :
+               kind==CopyKind::report ? WriteScope::report : WriteScope::any;
+    }
     using CopyNumber = std::uint16_t;
     static constexpr CopyNumber copy_limit = 64;
     using Path = std::array<char, path_limit + 1>;
@@ -52,9 +57,10 @@ class Card {
         // Controlled physical writes are an independent opt-in. Authorization is
         // volatile and one-shot; replacement, removal and formatting are not implied.
         virtual bool safe_write_supported() const noexcept { return false; }
-        virtual bool safe_write_armed() const noexcept { return false; }
-        virtual Error arm_safe_write() noexcept { return Error::read_only; }
+        virtual bool safe_write_armed(WriteScope = WriteScope::any) const noexcept { return false; }
+        virtual Error arm_safe_write(WriteScope) noexcept { return Error::read_only; }
         virtual void disarm_safe_write() noexcept {}
+        virtual Error bind_safe_write(WriteScope, const Path &) noexcept { return Error::read_only; }
         virtual Error save_new_text(CopyKind, std::string_view, CopyNumber &n) noexcept {
             n = 0; return Error::read_only;
         }
@@ -74,8 +80,8 @@ class Card {
     Error reconnect() const noexcept { return provider_ ? provider_->reconnect() : Error::read_only; }
     Error append_note(std::string_view text, CopyNumber *saved = nullptr) const noexcept;
     bool safe_write_supported() const noexcept { return provider_ && provider_->safe_write_supported(); }
-    bool safe_write_armed() const noexcept { return safe_write_supported() && available() && provider_->safe_write_armed(); }
-    Error arm_safe_write() const noexcept { return safe_write_supported() && available() ? provider_->arm_safe_write() : Error::read_only; }
+    bool safe_write_armed(WriteScope scope = WriteScope::any) const noexcept { return safe_write_supported() && available() && provider_->safe_write_armed(scope); }
+    Error arm_safe_write(WriteScope scope) const noexcept { return safe_write_supported() && available() ? provider_->arm_safe_write(scope) : Error::read_only; }
     void disarm_safe_write() const noexcept { if (safe_write_supported()) provider_->disarm_safe_write(); }
     static Path copy_path(CopyKind, CopyNumber, bool temporary = false) noexcept;
     Error save_new_text(CopyKind, std::string_view, CopyNumber &) const noexcept;
@@ -84,6 +90,8 @@ class Card {
     Error replace_text(const Path &, std::string_view) const noexcept;
     Error empty_directory(const Path &cwd, std::string_view input, Path &result) const noexcept;
     Error mutable_file(const Path &cwd, std::string_view input, Path &result) const noexcept;
+    Error prepare_new_write(Write, const Path &cwd, std::string_view input, Path &target) const noexcept;
+    Error confirm_new_write(Write, const Path &target) const noexcept;
     Error write(Write, const Path &cwd, std::string_view first,
                 std::string_view second = {}) const noexcept;
 
@@ -96,6 +104,7 @@ class Card {
   private:
     bool available() const noexcept { return provider_ ? provider_->mounted() : present_; }
     Error stat(const Path &, Info &) const noexcept;
+    Error new_target(const Path &, std::string_view, Path &) const noexcept;
     Provider *provider_ = nullptr;
     bool present_ = true;
 };

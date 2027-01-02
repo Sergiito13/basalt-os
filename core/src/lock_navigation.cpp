@@ -277,6 +277,8 @@ bool LockFlow::press_storage(LockKey key) noexcept {
     }
     if (!storage_control_allowed()) return false;
     if (key == LockKey::clear) return storage_.toggle_write();
+    if (key == LockKey::up || key == LockKey::left || key == LockKey::down || key == LockKey::right)
+        return storage_.select_scope(key == LockKey::down || key == LockKey::right);
     if (key != LockKey::enter) return false;
     const bool mounted = files_.available();
     const bool changed = storage_.activate();
@@ -290,9 +292,10 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
         switch (key) {
         case LockKey::escape: storage_.reset_report_export(); return monitor_.close_report();
         case LockKey::commands: {
-            if (!storage_control_allowed() || !storage_.write_armed()) return false;
+            if (!storage_control_allowed()) return false;
+            if (!storage_.write_armed(Card::WriteScope::report)) { storage_.revoke_write(); return false; }
             std::array<char, ResourceMonitor::report_capacity> report{};
-            if (!monitor_.copy_report(report.data(), report.size(), &system_.hardware)) return false;
+            if (!monitor_.copy_report(report.data(), report.size(), &system_.hardware)) { storage_.revoke_write(); return false; }
             return storage_.export_report(report.data());
         }
         case LockKey::up: case LockKey::left: return monitor_.select_report(false);

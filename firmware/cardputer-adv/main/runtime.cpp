@@ -191,6 +191,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
         }, &context);
     for (;;) {
         const auto now = xTaskGetTickCount();
+        sd.begin_batch();
         dirty |= flow.poll_auto_lock();
         const bool unlocked = flow.screen() != LockScreen::lock &&
                               flow.screen() != LockScreen::powered_off;

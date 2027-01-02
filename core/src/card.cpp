@@ -240,8 +240,61 @@ Card::Error Card::replace_text(const Path &target, std::string_view text) const 
     return provider_->replace_text(file.data(), text);
 }
 
+Card::Error Card::new_target(const Path &cwd, std::string_view path, Path &target) const noexcept {
+    if (path.empty()) return Error::invalid;
+    if (path.size() > path_limit) return Error::too_long;
+    const auto slash = path.rfind('/');
+    const auto name = path.substr(slash == path.npos ? 0 : slash + 1);
+    if (name.empty() || name == "." || name == ".." ||
+        name.back() == ' ' || name.back() == '.') return Error::invalid;
+    if (name.size() > name_limit) return Error::too_long;
+    for (char c : name) {
+        if (c < 32 || c > 126 || c == ':' || c == '\\' || c == '"' ||
+            c == '*' || c == '?' || c == '<' || c == '>' || c == '|') return Error::invalid;
+    }
+    Info info;
+    auto error = locate(cwd, slash == path.npos ? "." : path.substr(0, slash + 1),
+                        target, info);
+    if (error != Error::none) return error;
+    if (!info.directory) return Error::not_directory;
+    auto length = std::strlen(target.data());
+    if (length == 1) return Error::read_only;
+    if (name.size() + length + 1 > path_limit) return Error::too_long;
+    target[length++] = '/';
+    name.copy(target.data() + length, name.size());
+    target[length + name.size()] = 0;
+    if (!inside_sd(target)) return Error::read_only;
+    error = stat(target, info);
+    if (error == Error::none) return Error::exists;
+    if (error != Error::absent) return error;
+    return Error::none;
+}
+
+Card::Error Card::prepare_new_write(Write operation,const Path &cwd,std::string_view input,Path &target) const noexcept {
+    const auto scope=operation==Write::mkdir ? WriteScope::mkdir : operation==Write::touch ? WriteScope::touch : WriteScope::any;
+    Error result=Error::read_only;
+    if (scope!=WriteScope::any && safe_write_armed(scope)) {
+        result=new_target(cwd,input,target);
+    }
+    if (result!=Error::none) disarm_safe_write();
+    return result;
+}
+
+Card::Error Card::confirm_new_write(Write operation,const Path &target) const noexcept {
+    const auto scope=operation==Write::mkdir ? WriteScope::mkdir : operation==Write::touch ? WriteScope::touch : WriteScope::any;
+    if (scope==WriteScope::any || !safe_write_armed(scope)) {
+        disarm_safe_write(); return Error::read_only;
+    }
+    const auto result=provider_->bind_safe_write(scope,target);
+    if (result!=Error::none) { disarm_safe_write(); return result; }
+    return write(operation,Path{'/'},target.data());
+}
+
 Card::Error Card::write(Write operation, const Path &cwd, std::string_view first,
                         std::string_view second) const noexcept {
+    struct Revoke { const Card &card; ~Revoke() { card.disarm_safe_write(); } } revoke{*this};
+    if (safe_write_supported() && operation != Write::mkdir && operation != Write::touch) return Error::read_only;
+    if (safe_write_supported() && !safe_write_armed(operation == Write::mkdir ? WriteScope::mkdir : WriteScope::touch)) return Error::read_only;
     Path source{}, target{};
     const bool two_paths = operation == Write::copy || operation == Write::move;
     if (two_paths || operation == Write::remove) {
@@ -254,32 +307,8 @@ Card::Error Card::write(Write operation, const Path &cwd, std::string_view first
     }
     if (operation != Write::remove && operation != Write::remove_dir) {
         const auto path = two_paths ? second : first;
-        if (path.empty()) return Error::invalid;
-        if (path.size() > path_limit) return Error::too_long;
-        const auto slash = path.rfind('/');
-        const auto name = path.substr(slash == path.npos ? 0 : slash + 1);
-        if (name.empty() || name == "." || name == ".." ||
-            name.back() == ' ' || name.back() == '.') return Error::invalid;
-        if (name.size() > name_limit) return Error::too_long;
-        for (char c : name) {
-            if (c < 32 || c > 126 || c == ':' || c == '\\' || c == '"' ||
-                c == '*' || c == '?' || c == '<' || c == '>' || c == '|') return Error::invalid;
-        }
-        Info info;
-        auto error = locate(cwd, slash == path.npos ? "." : path.substr(0, slash + 1),
-                            target, info);
-        if (error != Error::none) return error;
-        if (!info.directory) return Error::not_directory;
-        auto length = std::strlen(target.data());
-        if (length == 1) return Error::read_only;
-        if (name.size() + length + 1 > path_limit) return Error::too_long;
-        target[length++] = '/';
-        name.copy(target.data() + length, name.size());
-        target[length + name.size()] = 0;
-        if (!inside_sd(target)) return Error::read_only;
-        error = stat(target, info);
-        if (error == Error::none) return Error::exists;
-        if (error != Error::absent) return error;
+        const auto error=new_target(cwd,path,target);
+        if (error!=Error::none) return error;
     }
     if (!provider_) return Error::read_only;
     return provider_->mutate(operation, source.data(), target.data());
@@ -300,7 +329,8 @@ Card::Path Card::copy_path(CopyKind kind, CopyNumber number, bool temporary) noe
 
 Card::Error Card::save_new_text(CopyKind kind, std::string_view text, CopyNumber &number) const noexcept {
     number = 0;
-    if (!safe_write_armed()) return Error::read_only;
+    struct Revoke { const Card &card; ~Revoke() { card.disarm_safe_write(); } } revoke{*this};
+    if (copy_scope(kind)==WriteScope::any || !safe_write_armed(copy_scope(kind))) return Error::read_only;
     if (!copy_path(kind, 1)[0]) return Error::invalid;
     if (text.size() > editor_limit) return Error::too_large;
     if (!utf8::text(text, true)) return Error::binary;
@@ -312,9 +342,8 @@ Card::Error Card::save_new_text(CopyKind kind, std::string_view text, CopyNumber
 
 Card::Error Card::append_note(std::string_view text, CopyNumber *saved) const noexcept {
     if (saved) *saved = 0;
-    if (text.empty() || text.size() > 48 || text.find_first_not_of(' ') == text.npos)
-        return Error::invalid;
-    for (const char ch : text) if (ch < 32 || ch > 126) return Error::invalid;
+    if (text.empty() || text.size() > 48 || text.find_first_not_of(' ') == text.npos) { disarm_safe_write(); return Error::invalid; }
+    for (const char ch : text) if (ch < 32 || ch > 126) { disarm_safe_write(); return Error::invalid; }
     if (!available()) return Error::missing;
     if (safe_write_supported()) {
         std::array<char, 49> line{};

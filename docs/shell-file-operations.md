@@ -2,7 +2,7 @@
 
 El simulador de Windows usa una microSD en memoria. Los cambios permanecen al
 salir de la terminal y se descartan al cerrar el simulador. No se toca el sistema
-de archivos del PC. El diagnóstico ESP-IDF continúa siendo de solo lectura por defecto. Para la tarjeta física, solo mkdir y touch nuevos están permitidos tras autorización de una sola operación (véase [microSD segura](sd-safe-write.md)); cp, mv, rm y rmdir no están habilitados.
+de archivos del PC. El diagnóstico ESP-IDF continúa siendo de solo lectura por defecto. Para la tarjeta física, solo mkdir y touch nuevos están permitidos tras permiso de acción de 30 s y confirmación de ruta absoluta (véase [microSD segura](sd-safe-write.md)); cp, mv, rm y rmdir no están habilitados.
 
 ```text
 mkdir "/sd/Mis notas"

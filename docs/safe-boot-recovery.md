@@ -16,7 +16,9 @@ y el acceso local no bloqueado por un error de almacenamiento.
 Si la memoria RTC no se conserva, no se puede detectar el intento previo.
 No es un contador persistente, diagnóstico eléctrico ni mecanismo de
 reparación de hardware. No detecta fallos anteriores a la ejecución del
-runtime. La pantalla y teclado siguen usando el reintento acotado existente;
+runtime. El nuevo [watchdog de progreso de aplicación](application-watchdog.md)
+conserva además la última fase de E/S y puede activar modo seguro después
+de una sesión estable, únicamente con causa TASK_WDT y marcador válido. La pantalla y teclado siguen usando el reintento acotado existente;
 no se fuerza un reinicio ni se elimina NVS.
 
 ## Qué hace el modo seguro

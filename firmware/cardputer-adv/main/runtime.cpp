@@ -23,6 +23,10 @@
 #include "runtime_snapshot.hpp"
 #include "boot_probe.hpp"
 #include "basalt/boot_progress.hpp"
+#include "watchdog_runtime.hpp"
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+#include "diagnostic_telemetry.hpp"
+#endif
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -38,9 +42,42 @@ int read_pin_mv() noexcept;
 #endif
 namespace {
 constexpr char tag[] = "Basalt ADV";
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+DiagnosticTelemetry serial_telemetry;
+bsm1::BatteryCache telemetry_battery;
+#endif
 // RTC_NOINIT must not acquire a C++ initialization path.
 static_assert(std::is_trivial_v<BootProgress>);
 RTC_NOINIT_ATTR volatile BootProgress boot_progress;
+static_assert(std::is_trivial_v<WatchdogMarker>);
+RTC_NOINIT_ATTR volatile WatchdogMarker watchdog_marker;
+
+const char *watchdog_phase(WatchdogPhase phase) noexcept {
+    switch (phase) {
+    case WatchdogPhase::runtime: return "runtime";
+    case WatchdogPhase::nvs_init: return "nvs_init";
+    case WatchdogPhase::nvs_read: return "nvs_read";
+    case WatchdogPhase::nvs_write: return "nvs_write_uncertain";
+    case WatchdogPhase::sd_read: return "sd_read_or_mount";
+    case WatchdogPhase::sd_write: return "sd_write_uncertain";
+    }
+    return "unknown";
+}
+
+bool watchdog_checkpoint() noexcept {
+    return runtime_watchdog && runtime_watchdog->checkpoint();
+}
+
+bool retry_wait(std::uint32_t remaining) noexcept {
+    // Deliberate backoff after all cleanup calls return, not an I/O heartbeat.
+    while (remaining) {
+        const auto slice=watchdog_wait_slice(remaining);
+        vTaskDelay(pdMS_TO_TICKS(slice)+1);
+        remaining-=slice;
+        if (!watchdog_checkpoint()) return false;
+    }
+    return true;
+}
 
 bool unexpected_reset() noexcept {
     switch (esp_reset_reason()) {
@@ -95,7 +132,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     AuxiliaryControls auxiliary{&ble,nullptr,nullptr,&idle};
     flow.set_auxiliary(auxiliary);
 #ifdef CONFIG_BASALT_BATTERY_MV
-    flow.set_battery_reader([]() noexcept { return (board_wifi_busy() || board_ble_busy()) ? 0 : analog.battery_mv(read_pin_mv); });
+    flow.set_battery_reader([]() noexcept {
+        const bool quiet=!board_wifi_busy()&&!board_ble_busy();
+        const int mv=quiet ? analog.battery_mv(read_pin_mv) : 0;
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+        telemetry_battery.observe(mv,boot_ms(),quiet);
+#endif
+        return mv;
+    });
 #endif
     flow.disable_power_control();
     // Manual calendar clock is RAM-only and distinct from ESP-IDF deadlines.
@@ -108,6 +152,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
         Access &owner;
         SensorManager &sensors;
         ~Cleanup() {
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+            serial_telemetry.stop(); telemetry_battery.clear();
+#endif
             sensors.close();
             inspector.close();
             ble.close();
@@ -116,6 +163,8 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
             sd.unmount();
         }
     } cleanup{gate,sensors};
+    if (nvs_quarantined() && !gate.blocked()) return {PeripheralFault::storage_timeout};
+    if (!watchdog_checkpoint()) return {PeripheralFault::watchdog};
     const bool keyboard_ready = controller.start();
     diagnostics.keyboard_started(keyboard_ready);
     if (keyboard_ready) {
@@ -140,6 +189,7 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
             diagnostics.display_transferred(painted);
             if (!painted) return {PeripheralFault::lcd_transfer};
             vTaskDelay(pdMS_TO_TICKS(190) + 1);
+            if (!watchdog_checkpoint()) return {PeripheralFault::watchdog};
             if (keyboard_ready && !controller.discard_pending()) {
                 diagnostics.keyboard_started(false);
                 return {PeripheralFault::keyboard_io};
@@ -153,6 +203,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     }
     Keyboard keys;
     SessionInput input(gate, flow);
+    // Do not dispatch remaining queued keys after a returned NVS timeout.
+    // Leave the normal session cleanup immediately after the validated batch.
+    struct GuardedInput {
+        SessionInput<LocalStore> &input;
+        LockScreen screen() const { return input.screen(); }
+        bool type(char16_t c) { return !nvs_quarantined() && input.type(c); }
+        bool press(LockKey key) { return !nvs_quarantined() && input.press(key); }
+    } guarded{input};
     bool waiting = gate.waiting();
     Refresh refresh;
     int light = -1;
@@ -209,11 +267,12 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
             dirty |= flow.observe_memory_margin(heap_caps_get_largest_free_block(caps));
         }
         idle.update(ms, flow.effective_display_timeout(), flow.dim_before_off());
-        const auto result = drain(controller, keys, input, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
+        const auto result = drain(controller, keys, guarded, now * portTICK_PERIOD_MS, &idle, ms, flow.key_repeat_mode());
         if (result == Poll::lost || result == Poll::fault) {
             diagnostics.keyboard_started(false);
             return fail(result == Poll::lost ? PeripheralFault::keyboard_lost : PeripheralFault::keyboard_io);
         }
+        if (nvs_quarantined() && (!gate.blocked() || flow.screen()!=LockScreen::lock)) return fail(PeripheralFault::storage_timeout);
         dirty |= result == Poll::changed;
         // Keep a deliberate return to original preferences across peripheral retries.
         if (safe_boot && !flow.safe_boot() && flow.settings_integrity() != ConfigurationIntegrity::invalid &&
@@ -270,13 +329,30 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
             boot_progress.ready();
             boot_stable = true;
         }
+        bool storage_quiescent=sd.quiescent();
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+        const bool eligible=gate.ready()&&!safe_boot&&!flow.safe_boot()&&!nvs_quarantined()&&
+            flow.screen()!=LockScreen::lock&&flow.screen()!=LockScreen::powered_off&&!idle.off();
+        const bool wifi_busy=board_wifi_busy(),ble_busy=board_ble_busy();
+        const auto wifi=inspector.cleanup_fault()?bsm1::Radio::fault:!wifi_busy?bsm1::Radio::idle:
+            inspector.link()==WifiInspector::Link::connected?bsm1::Radio::connected:
+            inspector.scanning()?bsm1::Radio::scanning:bsm1::Radio::busy;
+        const auto ble_state=board_ble_fault()?bsm1::Radio::fault:!ble_busy?bsm1::Radio::idle:
+            ble.status()==BleInspector::Status::scanning?bsm1::Radio::scanning:bsm1::Radio::busy;
+        if(!eligible||wifi_busy||ble_busy) telemetry_battery.clear();
+        const auto telemetry_now=boot_ms();
+        serial_telemetry.poll(eligible,telemetry_now,wifi,ble_state,telemetry_battery.get(telemetry_now,!wifi_busy&&!ble_busy));
+        storage_quiescent &= serial_telemetry.quiescent();
+#endif
         const auto delay = standby_delay_ms({
             idle.off() && light==0, flow.screen()==LockScreen::lock,
             boot_stable && gate.ready() && !flow.safe_boot() && flow.password_length()==0,
             keys.quiescent(), !board_wifi_busy() && !board_ble_busy(),
             audio.quiescent() && flow.audio_status()!=AudioStatus::failed,
-            motion.quiescent(), sd.quiescent()
+            motion.quiescent(), storage_quiescent
         });
+        if (nvs_quarantined() && (!gate.blocked() || flow.screen()!=LockScreen::lock)) return fail(PeripheralFault::storage_timeout);
+        if (!watchdog_checkpoint()) return fail(PeripheralFault::watchdog);
         vTaskDelay(pdMS_TO_TICKS(delay) + 1);
     }
 }
@@ -285,12 +361,39 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
 void run() {
     static EventLog journal;
     record_reset(journal);
-    bool safe_boot = boot_progress.begin(unexpected_reset());
+    const auto recovery=watchdog_marker.recover(esp_reset_reason()==ESP_RST_TASK_WDT);
+    bool safe_boot = boot_progress.begin(unexpected_reset()) || recovery.qualified;
     bool boot_stable = false;
     if (safe_boot) journal.record(EventCode::boot_interrupted, boot_ms());
+    if (recovery.qualified) {
+        // The last phase was observed, not necessarily the task that triggered TWDT.
+        ESP_LOGW(tag, "Task watchdog reset; previous phase=%s; recovery=%s", watchdog_phase(recovery.phase), recovery.halt ? "halt" : "safe");
+        if (recovery.nvs_blocked) journal.record(EventCode::nvs_failed,boot_ms());
+        if (recovery.sd_blocked) journal.record(EventCode::sd_unavailable,boot_ms());
+    }
+    if (recovery.halt) {
+        // Do not repeatedly initialize suspect peripherals after another TWDT
+        // in a recovery boot. Wait for deliberate power cycle/reset; no app task
+        // subscription, file/flash access or automatic restart.
+        ESP_LOGE(tag,"Repeated task watchdog in recovery; runtime stopped, manual restart required");
+        watchdog_marker.clear();
+        return;
+    }
+    TaskWatchdogBackend backend;
+    RuntimeWatchdog watchdog(backend,watchdog_marker,recovery);
+    if (!watchdog.start()) {
+        ESP_LOGE(tag,"Application watchdog unavailable; runtime stopped before storage access");
+        return;
+    }
+    runtime_watchdog=&watchdog;
     LocalStore store;
     Access gate(store);
-    const bool nvs_ready = nvs_flash_init() == ESP_OK;
+    const bool nvs_ready = [&] {
+        NvsOperation operation(WatchdogPhase::nvs_init);
+        if (!operation.allowed()) return false;
+        const auto result=nvs_flash_init();
+        return operation.completed() && result==ESP_OK;
+    }();
     if (nvs_ready) gate.start();
     else {
         ESP_LOGW(tag, "Access storage unavailable; locked (no erase)");
@@ -302,8 +405,9 @@ void run() {
     PeripheralRetry retry;
     bool show_boot = true;
     BootDiagnostics diagnostics{};
-    diagnostics.nvs = nvs_ready ? CheckState::ok : CheckState::failed;
+    diagnostics.nvs = nvs_ready && !nvs_quarantined() ? CheckState::ok : CheckState::failed;
     for (;;) {
+        if (!watchdog_checkpoint()) break;
         const bool display_ready = open_display();
         diagnostics.display_opened(display_ready);
         // A retained sensor child must be released before keyboard startup can
@@ -320,10 +424,20 @@ void run() {
         const auto now = boot_ms();
         journal.record(peripheral_event(outcome.fault), now);
         if (!keyboard_closed || !display_closed || !motion_closed) journal.record(EventCode::cleanup_pending, now);
+        if (outcome.fault==PeripheralFault::watchdog) break;
+        if (outcome.fault==PeripheralFault::storage_timeout) {
+            // LocalStore returns fault from quarantine without reopening NVS.
+            gate.start();
+            safe_boot=true;
+            diagnostics.nvs=CheckState::failed;
+        }
         const auto delay = retry.next(outcome.healthy_ms);
         ESP_LOGW(tag, "%s; retry in %u ms%s", peripheral_fault_name(outcome.fault),
                  static_cast<unsigned>(delay), keyboard_closed && display_closed && motion_closed ? "" : " (cleanup pending)");
-        vTaskDelay(pdMS_TO_TICKS(delay));
+        if (!retry_wait(delay)) break;
     }
+    ESP_LOGE(tag,"Application watchdog checkpoint failed; runtime stopped");
+    runtime_watchdog=nullptr;
+    if (!watchdog.finish()) ESP_LOGE(tag,"Application watchdog release uncertain");
 }
 } // namespace basalt::device

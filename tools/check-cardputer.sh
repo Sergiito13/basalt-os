@@ -22,11 +22,25 @@ CONFIG_BASALT_MOCK_NETWORK=$diag
 CONFIG_BASALT_BATTERY_MV=$diag
 CONFIG_BT_ENABLED=$ble
 EOF
+# Only the explicit diagnostics profile owns the USB telemetry channel.
+if [[ $diag == y ]]; then
+    cat >> "$out/variant.defaults" <<EOF
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU0=y
+EOF
+fi
 idf.py -B "$out/build" -DSDKCONFIG="$out/sdkconfig" \
     -DSDKCONFIG_DEFAULTS="$PWD/sdkconfig.defaults;$out/variant.defaults" build size
 grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' "$out/sdkconfig"
 grep -Fx 'CONFIG_IDF_TARGET_ESP32S3=y' "$out/sdkconfig"
 grep -Fx 'CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384' "$out/sdkconfig"
+for key in ESP_TASK_WDT_EN ESP_TASK_WDT_INIT ESP_TASK_WDT_PANIC ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1 ESP_SYSTEM_PANIC_PRINT_REBOOT ESP_INT_WDT; do
+    grep -Fx "CONFIG_$key=y" "$out/sdkconfig"
+done
+grep -Fx 'CONFIG_ESP_TASK_WDT_TIMEOUT_S=30' "$out/sdkconfig"
 # Validate the generated configuration, not just the requested defaults.
 python ../../tools/check-sdk-security.py "$out/sdkconfig"
 while IFS='=' read -r key expected; do

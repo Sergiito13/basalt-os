@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "prefix": "BSM1 ",
+  "maxLineBytes": 1024,
+  "cadenceMs": 2000,
+  "maxMs": 9007199254740991,
+  "maxUint32": 4294967295,
+  "tempDeciCRange": [
+    -400,
+    1250
+  ],
+  "batteryMvRange": [
+    1,
+    10000
+  ],
+  "maxTasks": 8,
+  "radioStates": [
+    "idle",
+    "busy",
+    "scanning",
+    "connected",
+    "fault",
+    "unavailable"
+  ],
+  "resetReasons": [
+    "power_on",
+    "software",
+    "task_wdt",
+    "int_wdt",
+    "watchdog",
+    "panic",
+    "brownout",
+    "other"
+  ],
+  "taskNames": [
+    "app_main",
+    "idle0",
+    "idle1",
+    "wifi_survey",
+    "wifi_link",
+    "ble_survey"
+  ],
+  "validLines": [
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":4000,\"heap\":120000,\"heapMin\":90000,\"tempDeciC\":421,\"batteryMv\":3980,\"wifi\":\"connected\",\"ble\":\"unavailable\",\"tasks\":[[1,\"app_main\",7500],[2,\"task-2\",1024]],\"tasksComplete\":true,\"reset\":\"task_wdt\"}\n"
+  ],
+  "invalidLines": [
+    "BSM1 {\"ms\":-1,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":9007199254740992,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":128001,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":0,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":1251,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"unknown\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"secret\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",12],[1,\"idle0\",20]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",12],[2,\"app_main\",20]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"user-supplied\",12]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[],\"tasksComplete\":true,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\",\"extra\":\"x\"}\n",
+    "BSM1 {\"ms\":2000,\"ms\":2001,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM2 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"\u00eddle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}\n",
+    "BSM1 {\"ms\":2000,\"heap\":128000,\"heapMin\":100000,\"tempDeciC\":null,\"batteryMv\":null,\"wifi\":\"idle\",\"ble\":\"idle\",\"tasks\":[[1,\"app_main\",8192]],\"tasksComplete\":false,\"reset\":\"power_on\"}",
+    "BSM1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+    "BSM1 {\"ms\":4000,\"heap\":120000,\"heapMin\":90000,\"tempDeciC\":421,\"batteryMv\":3980,\"wifi\":\"connected\",\"ble\":\"unavailable\",\"tasks\":[[1,\"app_main\",7500],[2,\"task-3\",1024]],\"tasksComplete\":true,\"reset\":\"task_wdt\"}\n"
+  ],
+  "taskNamePattern": "^task-[1-9][0-9]{0,9}$"
+}

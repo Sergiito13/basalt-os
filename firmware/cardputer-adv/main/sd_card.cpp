@@ -1,4 +1,5 @@
 #include "sd_card.hpp"
+#include "watchdog_runtime.hpp"
 #include "basalt/sd_publish.hpp"
 #include "basalt/utf8.hpp"
 
@@ -77,7 +78,8 @@ struct PosixFileIo {
 } // namespace
 
 esp_err_t SdCard::mount() noexcept {
-    if (ejected_) return ESP_ERR_INVALID_STATE;
+    WatchdogActivity activity(WatchdogPhase::sd_read);
+    if (ejected_ || sd_quarantined()) return ESP_ERR_INVALID_STATE;
     if (mounted()) return ESP_OK;
     if (lease_.pending()) {
         unmount();
@@ -117,6 +119,7 @@ esp_err_t SdCard::mount() noexcept {
 }
 
 void SdCard::unmount() noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_read);
     disarm_safe_write(); ++generation_;
     lease_.release([&] {
         if (esp_vfs_fat_sdcard_unmount(mount_path, card_) != ESP_OK) return false;
@@ -127,7 +130,7 @@ void SdCard::unmount() noexcept {
 
 Card::StorageState SdCard::storage_state() const noexcept {
     using State = Card::StorageState;
-    if (ejected_) return lease_.pending() ? State::cleanup_pending : State::ejected;
+    if (ejected_ || sd_quarantined()) return lease_.pending() ? State::cleanup_pending : State::ejected;
     return mounted() ? State::mounted : State::unavailable;
 }
 
@@ -140,6 +143,7 @@ Error SdCard::eject() noexcept {
 
 Error SdCard::reconnect() noexcept {
     disarm_safe_write();
+    if (sd_quarantined()) return Error::io;
     // Never claim a successful eject while a child or bus is still owned.
     if (ejected_ && lease_.pending()) return Error::io;
     ejected_ = false;
@@ -150,6 +154,7 @@ Error SdCard::reconnect() noexcept {
 void SdCard::begin_batch() noexcept { batch_.begin(monotonic_ms()); }
 
 Error SdCard::stat(const char *path, Card::Info &info) const noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_read);
     if (!mounted()) return Error::missing;
     struct stat value{};
     if (io_fault_) return Error::io;
@@ -164,6 +169,7 @@ Error SdCard::stat(const char *path, Card::Info &info) const noexcept {
 }
 
 Error SdCard::list(const char *path, Card::Visit visit, void *ctx) const noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_read);
     if (!mounted()) return Error::missing;
     if (!healthy()) return Error::io;
     if (!batch_.step(monotonic_ms())) { permit_.revoke(); return Error::too_large; }
@@ -206,6 +212,7 @@ Error SdCard::list(const char *path, Card::Visit visit, void *ctx) const noexcep
 
 Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_t capacity,
                    std::size_t &size) const noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_read);
     size = 0;
     if (!mounted()) return Error::missing;
     if (offset > static_cast<std::uint64_t>(std::numeric_limits<long>::max())) { permit_.revoke(); return Error::too_large; }
@@ -228,6 +235,7 @@ Error SdCard::read(const char *path, std::uint64_t offset, char *out, std::size_
 }
 
 bool SdCard::healthy() const noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_read);
     if (!mounted() || io_fault_) { permit_.revoke(); return false; }
     if (sdmmc_get_status(card_)!=ESP_OK) { track(Error::io); return false; }
     return true;
@@ -262,6 +270,7 @@ bool SdCard::within_write_budget() const noexcept {
 }
 
 Error SdCard::mutate(Card::Write operation, const char *, const char *target) noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_write);
     const auto allowed=consume_write(operation==Card::Write::mkdir ? Card::WriteScope::mkdir :
         operation==Card::Write::touch ? Card::WriteScope::touch : Card::WriteScope::any,target);
     if (allowed!=Error::none) return allowed;
@@ -305,6 +314,7 @@ Error SdCard::rename_new(const char *from, const char *to) noexcept {
 
 Error SdCard::save_new_text(Card::CopyKind kind, std::string_view text,
                             Card::CopyNumber &number) noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_write);
     number=0;
     const auto allowed=consume_write(Card::copy_scope(kind));
     if (allowed!=Error::none) return allowed;
@@ -318,10 +328,14 @@ Error SdCard::save_new_text(Card::CopyKind kind, std::string_view text,
 }
 
 Error SdCard::space(Card::Space &out) const noexcept {
+    WatchdogActivity activity(WatchdogPhase::sd_read);
     if (!mounted()) return Error::missing;
     // FAT capacity can be cached even after removal.
+    if (!batch_.step(monotonic_ms())) { permit_.revoke(); return Error::too_large; }
     if (!healthy()) return Error::io;
-    return track(esp_vfs_fat_info(mount_path, &out.total, &out.free) == ESP_OK ? Error::none : Error::io);
+    const auto result=esp_vfs_fat_info(mount_path, &out.total, &out.free);
+    if (!batch_.alive(monotonic_ms())) { permit_.revoke(); out={}; return Error::too_large; }
+    return track(result == ESP_OK ? Error::none : Error::io);
 }
 
 } // namespace basalt::device

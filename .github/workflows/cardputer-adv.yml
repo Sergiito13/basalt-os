@@ -26,13 +26,15 @@ jobs:
         with:
           persist-credentials: false
           set-safe-directory: false
-      - name: Test application budget guard
+      - name: Test application budget and SDK security guards
         if: matrix.variant == 'interactive'
-        run: python3 tools/test-app-budget.py
+        run: |
+          python3 tools/test-app-budget.py
+          python3 tools/test-sdk-security.py
       - name: Build and measure offline
         run: |
-          # ESP-IDF v5.5.4: identical pull digest verified by all three jobs of PR #50.
-          image="espressif/idf@sha256:b9f2d6ea1c19e0c9f7959bdb74a9e3c775642f9d0f3b841937c5fa3363db892b"
+          # ESP-IDF v5.5.7: official OCI index verified against Docker Registry; see docs/sdk-security-baseline.md.
+          image="$(python3 tools/read-sdk-pin.py)" || exit 1
           docker pull "$image"
           echo "ESP-IDF pinned image: $image"
           docker run --rm --pull=never --network none \

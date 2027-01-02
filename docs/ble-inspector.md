@@ -13,9 +13,9 @@ The **Red** application, F3 (physical Fn+3), opens a BLE observer. Nothing scans
 
 ## Verification
 
-Host regression tests cover malformed length/UUID boundaries, name sanitation, 16/32/128-bit formatting, result count and UUID caps, explicit start, cancellation, timeout, lock privacy, existing Wi-Fi navigation, and actual RGB565 rendering. Firmware builds use the pinned ESP-IDF 5.5.4 CI image. Hardware validation (Cardputer ADV: nearby passive legacy advertisements, no scan-request traffic, result/cancellation/lock teardown, heap before and after repeated scans, RF/Wi-Fi mutual exclusion) remains pending until a physical device is available. The admission thresholds are conservative guards, not measurements of runtime BLE heap.
+Host regression tests cover malformed length/UUID boundaries, name sanitation, 16/32/128-bit formatting, result count and UUID caps, explicit start, cancellation, timeout, lock privacy, existing Wi-Fi navigation, and actual RGB565 rendering. Firmware builds use the pinned ESP-IDF 5.5.7 CI image. Hardware validation (Cardputer ADV: nearby passive legacy advertisements, no scan-request traffic, result/cancellation/lock teardown, heap before and after repeated scans, RF/Wi-Fi mutual exclusion) remains pending until a physical device is available. The admission thresholds are conservative guards, not measurements of runtime BLE heap.
 
 Official SDK references:
-- https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/bluetooth/nimble/index.html
-- https://github.com/espressif/esp-idf/blob/v5.5.4/components/bt/host/nimble/Kconfig.in
-- https://github.com/espressif/esp-idf/blob/v5.5.4/examples/bluetooth/nimble/blecent/main/main.c
+- https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/bluetooth/nimble/index.html
+- https://github.com/espressif/esp-idf/blob/v5.5.7/components/bt/host/nimble/Kconfig.in
+- https://github.com/espressif/esp-idf/blob/v5.5.7/examples/bluetooth/nimble/blecent/main/main.c

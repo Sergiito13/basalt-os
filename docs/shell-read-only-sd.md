@@ -16,7 +16,7 @@ El proveedor físico se conecta mediante `Card{provider}` a la misma Shell.
 El proveedor para el Cardputer ADV abre los archivos para leer por defecto y no formatea una tarjeta si falla el montaje. Existe una [escritura controlada de una sola operación](sd-safe-write.md), sin habilitar la sustitución, el borrado ni el formateo.
 Se ha seguido el [mapa SPI oficial de M5Stack](https://docs.m5stack.com/en/arduino/m5cardputer/sdcard):
 CS 12, MOSI 14, SCK 40, MISO 39. La integración usa el
-[módulo FAT de ESP-IDF 5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/storage/fatfs.html).
+[módulo FAT de ESP-IDF 5.5.7](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/fatfs.html).
 
 ## Prueba física pendiente
 

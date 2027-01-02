@@ -27,6 +27,8 @@ idf.py -B "$out/build" -DSDKCONFIG="$out/sdkconfig" \
 grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' "$out/sdkconfig"
 grep -Fx 'CONFIG_IDF_TARGET_ESP32S3=y' "$out/sdkconfig"
 grep -Fx 'CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384' "$out/sdkconfig"
+# Validate the generated configuration, not just the requested defaults.
+python ../../tools/check-sdk-security.py "$out/sdkconfig"
 while IFS='=' read -r key expected; do
     actual=n
     if grep -Fqx "$key=y" "$out/sdkconfig"; then actual=y; fi

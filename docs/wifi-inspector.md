@@ -88,7 +88,7 @@ No se ofrece aún conectividad persistente para el resto de aplicaciones. Nunca
 se conecta automáticamente o reintenta sin confirmación y, en redes personales,
 una nueva entrada de la clave.
 
-El proveedor ADV usa ESP-IDF 5.5.4 STA, `nvs_enable = 0`, `WIFI_STORAGE_RAM`,
+El proveedor ADV usa ESP-IDF 5.5.7 STA, `nvs_enable = 0`, `WIFI_STORAGE_RAM`,
 un único `esp_wifi_connect()`, umbral de seguridad según modo y cero reintentos.
 Antes de iniciar la pila se exige una reserva conservadora de heap interno de
 96 KiB y un bloque máximo de 24 KiB; no son mediciones de consumo de la placa.
@@ -124,11 +124,11 @@ muestra necesidad de reinicio y no se permiten nuevas asociaciones.
   sin autorización. WPS/DPP (aprovisionamiento) y WAPI quedan fuera de esta fase.
   No se habilita WEP/WPA-TKIP; no se promete 5/6 GHz en ESP32-S3.
 
-Fuentes oficiales de la versión fijada: [Wi-Fi Security ESP32-S3 5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-guides/wifi-security.html),
-[Wi-Fi API](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/network/esp_wifi.html),
-[ESP-NETIF](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/api-reference/network/esp_netif.html),
-[Kconfig del SDK](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_wifi/Kconfig)
-y [gestión de interfaces](https://github.com/espressif/esp-idf/blob/v5.5.4/components/esp_wifi/src/wifi_default.c).
+Fuentes oficiales de la versión fijada: [Wi-Fi Security ESP32-S3 5.5.7](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/wifi-security.html),
+[Wi-Fi API](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_wifi.html),
+[ESP-NETIF](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_netif.html),
+[Kconfig del SDK](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/Kconfig)
+y [gestión de interfaces](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/src/wifi_default.c).
 Las APIs del SDK no implican que las modalidades pendientes estén implementadas
 ni probadas en nuestra placa. No se agregan bibliotecas externas; revisar notices
 SDK antes de distribuir firmware con componentes adicionales.

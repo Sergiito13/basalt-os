@@ -13,6 +13,9 @@ case ${1-} in
     diagnostics) diag=y ;;
     *) echo "Expected interactive, smoke or diagnostics" >&2; exit 2 ;;
 esac
+if [[ $# != 1 && ( $# != 3 || ${2-} != --candidate || ! ${3-} =~ ^[0-9a-f]{40}$ ) ]]; then
+    echo "Expected profile or profile --candidate CHECKOUT_COMMIT" >&2; exit 2
+fi
 # Disposable per-run paths. Docker --rm drops them with the container.
 out=$(mktemp -d /tmp/basalt-adv.XXXXXXXX)
 printf 'Temporary config %s/sdkconfig, defaults %s/variant.defaults, build %s/build\n' "$out" "$out" "$out"
@@ -53,3 +56,7 @@ printf '%s esp32s3 application bytes: %s\n' "$1" "$(wc -c < "$bin")"
 python "$IDF_PATH/components/partition_table/gen_esp32part.py" \
     "$out/build/partition_table/partition-table.bin" "$out/partitions.csv"
 python ../../tools/check-app-budget.py "$out/partitions.csv" "$bin" "$out/sdkconfig"
+# CI-only candidate export after all existing build/profile/SDK/budget gates.
+if [[ $# == 3 ]]; then
+    python ../../tools/export-adv-candidate.py "$out/build" /candidate "$1" "$3"
+fi

@@ -1,8 +1,8 @@
 # Cardputer ADV integration
 
-Branch **feature/cardputer-hardware-integration** targets the 8 MB Cardputer ADV. Interactive is the default. All three ESP-IDF 5.5.7 modes produce **basalt_cardputer_adv.bin** in separate build directories. Never identify a smoke image by filename alone.
+BasaltOS `develop` targets the 8 MB Cardputer ADV (K132-Adv). Interactive is the default. All three ESP-IDF 5.5.7 modes produce **basalt_cardputer_adv.bin** in separate build directories. Never identify a smoke image by filename alone.
 
-**Previous final build stale.** The previous Windows and Linux test results and three offline IDF builds predate the repeat and redraw changes. Treat sizes, partition margins and final verification as pending until the root reruns the full checks on this exact source tree, including uncommitted files.
+**Firmware builds are not board validation.** The SDK baseline merged at `fc197645026edf2d71843c027772d8423d496150` passed Windows/Linux, instrumented host and all three ESP-IDF profiles (8/8 CI checks). Interactive app 1,392,320 B, free factory 1,229,120 B, linked DIRAM margin 163,625 B; diagnostics 1,404,416 B / 1,217,024 B / 163,385 B; smoke 338,272 B / 2,283,168 B / 267,629 B. These are historical CI measurements, not live heap, stack or current. Confirm the exact candidate build and its hash before a separately approved bench session. No board has been tested or flashed.
 
 ## HW-004 · First owner
 
@@ -19,9 +19,9 @@ References for review are [NVS](https://docs.espressif.com/projects/esp-idf/en/v
 ## HW-005/006/008 · Device boundaries
 
 - In the unlocked terminal use brightness 10 through brightness 100. LEDC timer 0 and channel 0 use 5 kHz and 10 bits. GPIO38 starts low until a completed frame, then defaults to full duty. The device skips preview pixel dimming. Dimming also pulses RGB power. RGB data is unused. Check flicker, RGB behavior and supply stability on a board. See [LEDC](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/ledc.html).
-- Battery sensing defaults off. Wall clock and sleep support are unavailable. Device poweroff is disabled. There is no verified wake source. No Wi-Fi, SSH or external service is enabled. Desktop SSH constraints are unchanged.
-- Open Archivos or type edit /sd/NOTES.TXT for an existing ASCII file up to 512 bytes. Navigate with Fn+punctuation, insert with normal keys and Enter, delete with Backspace. Changes stay in RAM by default. Fn+2 requests Save; confirmation grants a single new numbered copy (original preserved), unless storage was detached or unavailable. See the [controlled SD writer](sd-safe-write.md). Fn+grave twice discards dirty text. Unrestricted physical mutation and in-place replacement remain denied.
-- Only unlocked interactive sessions attempt to mount SD. Check status and capacity every five seconds, unmount on failure and retry on the next interval. Relocking or losing the session requests unmount. Reopen files after a media change. No formatting, writable file opens or test mounts. The IDF FAT VFS itself is not a hardware write blocker. Keep writes disabled pending expendable-card validation.
+- Battery voltage sensing defaults off; validated percentage and charge state remain unavailable. Manual civil clock, local Wi-Fi inspector/connection, passive BLE, test audio, IMU and display safe standby are implemented in interactive/diagnostics; physical poweroff, ESP light/deep sleep, SSH and external services remain unavailable. See the feature boundaries below.
+- Open Archivos or type edit /sd/NOTES.TXT for an existing UTF-8 text file up to 1536 bytes. Navigate with Fn+punctuation, insert with normal keys and Enter, delete with Backspace. Changes stay in RAM by default. Fn+2 requests Save; confirmation grants a single new numbered copy (original preserved), unless storage was detached or unavailable. See the [controlled SD writer](sd-safe-write.md). Fn+grave twice discards dirty text. Unrestricted physical mutation and in-place replacement remain denied.
+- Only unlocked interactive sessions attempt to mount SD. Check status and capacity every five seconds, unmount on failure and retry on the next interval. Relocking or losing the session requests unmount. Reopen files after a media change. Read-only by default, with a one-shot explicit permission only for supported new objects/copies. No formatting, arbitrary mutation, replacement or deletion. The FAT VFS is not a hardware write blocker; before any physical write test use separately approved expendable media.
 - CONFIG_BASALT_SD_SMOKE=y selects only a one-shot mount, metadata check and unmount. Application serial output reports success/failure only. No shell, listing, enrollment or LCD. Use only in a lab.
 - The fixed ADV ST7789 configuration takes precedence over uncertain SIO dummy-bit readback. RDDID mismatch or read error is advisory. Initialization and transfer errors still fail the session. A callback releases each strip. Timeout requires IO teardown before reuse. Check [ESP LCD](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/lcd/index.html).
 
@@ -48,11 +48,20 @@ foreach ($mode in 'Debug','Release') {
 }
 ```
 
-## HW-007 · Offline interface diagnostics
+## HW-007 · Local radio and interface diagnostics
 
-Review of feature/basalt-cardputer-ssh-client at d9b7c7f found a station prototype. Its example only queries state. Calling start configures a RAM profile and initiates association. It lacks an integrated owner-only credential flow, verified lifecycle teardown and coordination with the entropy source. It is excluded. No credentials in defaults, source, shell, logs or SD. No scanning, association, sockets, real ping or SSH. Device SSH remains blocked pending a pinned authenticated backend, enforced host-key verification and protected credential handling.
+- **Wi-Fi:** Apps > Red > Fn+2; passive 2.4 GHz scans only, bounded 24 results. Explicit Fn+1 station association permits WPA2/WPA3/transition with WPA3 required, OWE and open with warnings; hidden/manual SSID via Fn+3. 20-second association/DHCP bound, RAM-only credentials, no automatic association or downgrade. IPv4 assigned is not Internet or portal authorization. Enterprise, WEP/WPA-TKIP, WPS, DPP, captive portals, remote services and SSH are outside this phase. See [Wi-Fi inspector and connection](wifi-inspector.md).
+- **BLE:** Apps > Red > Fn+3, OK starts a single five-second passive legacy advertising scan (no connections, pairing, active requests or persistent addresses). Up to 8 reports and 3 advertised UUIDs per report; simulated on host. See [BLE inspector](ble-inspector.md).
+- Both radios are disabled at boot and mutually exclusive. Cancel, leaving the view, lock and recovery discard session data and require verified shutdown; a second bounded cleanup pass is allowed, persistent uncertainty blocks both radios and quiescent standby until explicit restart. No automatic reboot. The provider has conservative heap admission guards, not board measurements.
+- `CONFIG_BASALT_MOCK_NETWORK=y` in diagnostics supplies only simulated interface status (`ifconfig`, `ifconfig -a`, `ifconfig if1`, documentation address 192.0.2.1/24). Ping always fails. This is separate from the explicit Wi-Fi connection screen, which may actually associate on ADV. No automatic Internet probes. Any RF or connection test requires a separately approved owned network.
 
-CONFIG_BASALT_MOCK_NETWORK=y supplies the existing NetworkDiagnostics interface after unlock. Try ifconfig, ifconfig -a and ifconfig if1 in the terminal. Expect SIMULACION and the documentation address 192.0.2.1/24. Ping always fails. The normal image has a null provider. Any future live validation requires a separately approved owned network.
+## Local peripherals and civil time
+
+- **Audio:** unlocked desktop > Fn+2 > Sonido. Explicit Enter plays an original 750 Hz, 120 ms tone, default 10%, limited 0–30%; zero does not initialize codec. ES8311 shares keyboard I2C; I2S TX only, no microphone, recording, automatic sound or general player. Failures latch unavailable; shared bus teardown remains ordered. The host provider is synthetic. [Audio detail](adv-audio-driver.md).
+- **BMI270:** Monitor > diagnostics hardware page > Fn+3. OK starts/stops a bounded 30-second six-axis measurement; pitch/roll approximate gravity only. No compass, calibration, persistence or background sampling. Verify identity before configuration and cleanup on shared I2C; unresolved stop remains unavailable. [Sensor manager](sensor-manager.md).
+- **Clock:** unlocked terminal `date`, `date status`, `date zone canarias|madrid|utc` and `date set YYYY-MM-DD HH:MM:SS confirm`; date/time manual UTC, RAM-only, not host or SDK wall-clock modification. No persistent RTC assumption, automatic NTP or trusted time for TLS. Reboot loses manual time; monotonic deadlines are separate. [System clock](system-clock.md).
+- **Safe standby:** Settings > Battery, save idle timeout with Fn+2; select Reposo seguro, OK or Fn+3. Screen off and lock; wake consumes first key (including repeats/modifiers), then normal authentication. Reduced idle polling only when all peripherals are confirmed inactive. No ESP light/deep sleep, physical poweroff or measured battery saving. [Standby](adv-standby.md).
+- **microSD:** Monitor > second page > Fn+2, one action-specific permission, 30 s maximum, bound to observed mount and normalized path. New directory/empty file or numbered note/support/editor copy only; never overwrite. Path and permission checked at commit; failures, lock or media change revoke, no automatic retries; bounded traversal/time are cooperative between SDK calls. Original preservation and uncertain or orphaned outputs are handled explicitly, not guaranteed atomic against power loss. [Controlled SD writer](sd-safe-write.md).
 
 ## HW-008 · Voltage only
 
@@ -72,26 +81,24 @@ for variant in interactive smoke diagnostics; do
 done
 ```
 
-With a preinstalled offline SDK, run `bash tools/check-cardputer.sh <variant>` separately for each mode. The script prints a fresh `/tmp/basalt-adv.XXXXXXXX/` directory containing `sdkconfig`, `variant.defaults` and `build/`. Native temporary files last until cleanup. Docker removes them with the container. The script disables the component manager and checks ESP32-S3, both 8 MB flash settings, the 16384-byte main stack and effective options, including the generated stack protection and DNS cap. main.cpp checks the exact SDK version and security policy. CI prints build, size and application byte count. No artifacts, caches, flash dumps or serial captures are uploaded.
+With a preinstalled offline SDK, run `bash tools/check-cardputer.sh <variant>` separately for each mode. The script prints a fresh `/tmp/basalt-adv.XXXXXXXX/` directory containing `sdkconfig`, `variant.defaults` and `build/`. Native temporary files last until cleanup. Docker removes them with the container. The script disables the component manager and checks ESP32-S3, both 8 MB flash settings, the 16384-byte main stack and effective options, including the generated stack protection and DNS cap. main.cpp checks the exact SDK version and security policy. CI prints build, size and application byte count. Candidate artifacts are described in [candidate bundle](#candidate-bundle-for-review); no caches, source/config dumps, flash dumps, serial logs or credentials are uploaded.
 
 ## HW-010 · Inventory and recovery
 
-The compile column records the previous IDF pass only. I means interactive, D diagnostics and S smoke. Every current device build awaits a rerun.
+I = interactive, D = diagnostics, S = smoke. The last cited SDK CI compiled all three profiles; the rows below describe enabled components, not successful on-device tests. All physical status remains pending.
 
-| Feature | ADV implementation | Simulator or host mock evidence | Previously compiled | Physical status |
+| Feature | ADV implementation | Simulator or host evidence | Profile | Physical status |
 | --- | --- | --- | --- | --- |
-| LCD | ST7789, strip DMA, idle suppression, cursor band | Pixel rows and mock transfers including failure | I/D before redraw change | Pending orientation, color, idle traffic and timing |
-| Keyboard | TCA8418 mapping, FIFO validation, arrow holds | Fake bus, duplicate presses, wrap and cancellation | I/D before repeat change | Pending matrix, cadence and overflow |
-| Owner | Enrollment, NVS verifier and retry delay | Deterministic store and clock, separate desktop credentials | I/D | Pending NVS, entropy, latency and reboot |
-| Launcher and terminal | Shared navigation and shell | Desktop preview and core tests | I/D | Pending on-device input and rendering |
-| Files and editor | Read-only SD, RAM edits | In-memory media and editor tests | I/D | Pending protected media, removal and relock |
-| SD smoke | Single metadata probe | Build check only for hardware path | S | Pending absent and protected media |
-| Brightness | LEDC backlight | Duty arithmetic, desktop pixel dimming | I/D | Pending PWM and RGB supply checks |
-| Battery | Optional calibrated mV | Mock conversion and exclusion guard | D | Pending meter comparison |
-| Interface status | Optional simulated ifconfig | Mock provider | D | Pending device display of simulation label |
-| Live radio and SSH | Disabled | Simulation supplies no live transport | Excluded | Blocked |
-| SD writes | One-shot authorized new files/folders; versioned copies; no overwrite | Controlled RAM provider and fault-injected publish protocol | Current CI pending | Physical validation pending |
-| Clock and power | No wall clock, sleep, wake or shutdown | Desktop behavior separate | Disabled | Blocked |
+| LCD / keyboard | ST7789 strip DMA / TCA8418 validated FIFO | RGB565, fake bus, repeat, transfer fault | I/D | Pending |
+| Owner / launcher / terminal | NVS verifier, local session | Synthetic store and UI policy | I/D | Pending |
+| Files / safe SD write | Read-only default; one-shot new copies only | RAM provider and fault injection | I/D | Pending |
+| SD smoke | Single metadata probe, no UI | Build check | S | Pending |
+| Battery | Optional calibrated mV, no percentage | Mock conversion and exclusion | D | Pending |
+| Simulated network diagnostic | Mock ifconfig labels | Mock provider | D | Pending |
+| Wi-Fi / BLE | Explicit STA / passive observer, exclusive teardown | Synthetic SDK calls and parser | I/D | Pending |
+| Audio / sensors | Test TX tone / BMI270 six axes | Synthetic bus and transport | I/D | Pending |
+| Clock / standby | Volatile civil time / panel off, authenticated wake | Deterministic clock and BSF1 | I/D | Pending |
+| SSH, Enterprise, portal, deep sleep, poweroff | Not implemented | No live provider | Excluded | Blocked |
 
 Before any separately authorized bench session identify the K132-Adv board and revision, USB data cable, stable supply, isolated test owner, suitable meter and optional write-blocked expendable FAT media. Remove personal media. Keep the official [Cardputer-Adv M5Burner factory restoration guide](https://docs.m5stack.com/en/guide/cardputer_adv/restore_factory) available. Verify the ADV image and port before recovery. Restoration may destroy owner data and requires separate approval. Stop on model mismatch, uncertain port or repeated resets. No automatic erase or recovery.
 
@@ -115,6 +122,7 @@ python "$IDF_PATH/components/partition_table/gen_esp32part.py" \
     "$out/build/partition_table/partition-table.bin" "$out/partitions.csv"
 python ../../tools/check-app-budget.py "$out/partitions.csv" \
     "$out/build/basalt_cardputer_adv.bin" "$out/sdkconfig"
+python ../../tools/check-sdk-security.py "$out/sdkconfig"
 if grep -E '^CONFIG_BASALT_(SD_SMOKE|MOCK_NETWORK|BATTERY_MV)=y$' "$out/sdkconfig"; then exit 1; fi
 sha256sum "$out/build/basalt_cardputer_adv.bin"
 ```
@@ -131,31 +139,24 @@ Exit the monitor with Ctrl+]. Check for a stable lock or first-owner prompt befo
 
 ## HW-011 · Physical checklist (all pending)
 
-- [ ] Record revision, source snapshot, SDK digest, variant, image hash, app bytes, partition headroom and stack high-water mark. Keep secrets and personal identifiers out of results.
-- [ ] Start without SD. Check cold boot, all LCD corners, red/blue order, inversion, flicker, RGB power and brightness limits. Check key mapping, repeats, FIFO overflow, peripheral loss and return to lock.
-- [ ] On a disposable unit check enrollment mismatch, cancel, retry deadlines, reboot, interrupted enrollment, damaged records and watchdog margin. Stop if access opens unexpectedly.
-- [ ] Compare default unavailable status with diagnostic mV against an independent meter at verified safe test points. Record supply condition and deviation. Repeat after relock. Check simulated interface label and absence of radio activity.
-- [ ] Check smoke failure without media. Only with verified write blocking and expendable media, check metadata, read, removal, reinsertion and relock unmount. Confirm unchanged media independently. Exercise mutation denials in mocks only.
-- [ ] Record pass, fail or blocked per check with sanitized observations. Stop on unexpected writes, unstable power, overheating or loss of lock.
+- [ ] Record model/revision, approved candidate review commit, SDK digest, profile, each segment hash and size, flash slot headroom and physical stack high-water mark. Confirm the source and artifact identity independently. Never record secrets or personal identifiers.
+- [ ] Start without SD. Check cold boot, all LCD corners, red/blue order, inversion, flicker, RGB power and brightness limits; key mapping, repeats, FIFO overflow, peripheral loss and return to lock.
+- [ ] On a disposable unit, check enrollment mismatch, cancel, retry deadlines, reboot, interrupted enrollment, damaged records and watchdog margin. Stop if access opens unexpectedly.
+- [ ] Compare diagnostic mV with independent meter; default percentage unavailable. Confirm diagnostic mock interface label and no automatic radio activity.
+- [ ] On separately approved owned 2.4 GHz network: passive survey; WPA2, WPA3, OWE and open warnings; reject wrong key or unavailable DHCP, cancel/lock and repeated close; measure free heap/stack and verify no automatic connection or fallback. Do not expose keys or AP identifiers in reports.
+- [ ] On separately approved BLE test emitter: passive five-second discovery, announced UUIDs, cancellation/lock, Wi-Fi exclusion, bounded cleanup, baseline and post-test heap. No pairing or tracking.
+- [ ] Audio: explicit low-volume tone, zero silence, headphone cutover and keyboard shared I2C; stop on unexpected continuous audio or heat.
+- [ ] IMU: idle no measurement, six axes, approximate tilt, 30 s stop and shared bus behavior. Compare stationary orientation; no calibration claim.
+- [ ] Clock: unset, manual UTC/zones, monotonic deadlines unchanged, reboot loses manual time; no TLS authority.
+- [ ] Safe standby: 30 wake cycles, first key consumed, normal unlock; check panel order, FIFO/latency and current at controlled brightness/radio conditions, no deep-sleep claim.
+- [ ] SD: without media and with separately approved expendable backed-up FAT card; read-only first, mount/remove/reinsert/lock; physical writes only after separately approved bounded one-shot copy/new directory tests, original file comparison, full-card/error/power interruption recovery. No destructive tests on personal media.
+- [ ] Record pass, fail or blocked for each item with sanitized observations. Stop for unexpected writes, unstable power, overheating, unexpected radio state or loss of lock. No automatic reset/erase/retry.
 
-## Future writable-media gate (not enabled)
+## Candidate bundle for review
 
-The shared Card interface already exposes explicit mutation and replace-text
-operations. Simulator tests exercise them; the physical SdCard provider does
-not override the read-only denials. None of the three firmware build profiles
-bypasses this safeguard. This is not a hardware write blocker.
+The Cardputer ADV CI stages a candidate only after successful build, generated configuration and flash-budget checks. Each profile archive `basalt-adv-candidate-<variant>-<checkout-commit>` contains the three validated factory-layout segments, `manifest.json` and the BMI270 redistribution notice. For the initial readiness PR, only a same-repository `feature/adv-board-readiness` PR may produce a candidate automatically; other PRs use normal merge-checkout build gates without artifacts. Pushes to develop and explicit workflow dispatch may also export. The ADV candidate workflow checks out the exact approved PR head (or push/dispatch commit), verifies `git rev-parse HEAD` against that expected SHA and uses it in the manifest and artifact name. Host CI retains its normal PR merge-checkout policy; do not confuse that synthetic merge SHA with the candidate. Confirm the candidate SHA against the workflow and approved review. No OTA data is expected in the current factory-only layout, and unexpected offsets, files, partitions or image hashes block export.
 
-Keep a writable adapter as a separate review after the read-only bench passes.
-Use expendable, backed-up FAT media. Require explicit enablement, reset to
-read-only on remount or restart, and retain confirmation for deletion and
-overwrite. Confine operations to the mounted card and invalidate writes after
-removal, relock or any I/O failure. Check both device errors and original-file
-preservation. For editor Save, write a temporary sibling and replace only
-after successful write, flush and close, with rollback/recovery defined for
-the FAT rename sequence. Do not promise atomicity across power loss.
-Bench the adapter separately with interrupted writes, removed/reinserted cards,
-full media, existing destinations, media errors and reboot. Compare contents
-and directory integrity independently before considering enabling any writes.
+The manifest records the pinned SDK version/index/platform digests, chip, flash mode/frequency, flash capacity, factory capacity, and every segment filename, byte count, SHA-256 and offset. These are build provenance and integrity claims, not a signature, physical board identification or flashing authorization. The bundle is NOT a merged whole-flash image. Existing NVS and PHY data are not included. Candidate retention is seven days; no release or hardware actions are performed by CI. Use Studio's read-only candidate validation before any separately authorized physical test.
 
 ### Barra de estado y ahorro manual
 

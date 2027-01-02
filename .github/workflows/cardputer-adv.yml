@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/adv-board-readiness' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           set-safe-directory: false
       - name: Test application budget and SDK security guards
@@ -31,12 +32,38 @@ jobs:
         run: |
           python3 tools/test-app-budget.py
           python3 tools/test-sdk-security.py
+          python3 tools/test-adv-candidate.py
       - name: Build and measure offline
+        env:
+          EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/adv-board-readiness' && github.event.pull_request.head.sha || github.sha }}
+          EXPORT_CANDIDATE: ${{ github.event_name != 'pull_request' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/adv-board-readiness') }}
         run: |
           # ESP-IDF v5.5.7: official OCI index verified against Docker Registry; see docs/sdk-security-baseline.md.
           image="$(python3 tools/read-sdk-pin.py)" || exit 1
+          commit="$(git rev-parse HEAD)"
+          test "$commit" = "$EXPECTED_COMMIT"
           docker pull "$image"
           echo "ESP-IDF pinned image: $image"
-          docker run --rm --pull=never --network none \
-            -v "$GITHUB_WORKSPACE:/src:ro" -w /src "$image" \
-            bash tools/check-cardputer.sh "${{ matrix.variant }}"
+          if [[ "$EXPORT_CANDIDATE" == true ]]; then
+            mkdir "$RUNNER_TEMP/adv-candidate"
+            docker run --rm --pull=never --network none \
+              -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/adv-candidate:/candidate" -w /src "$image" \
+              bash tools/check-cardputer.sh "${{ matrix.variant }}" --candidate "$commit"
+          else
+            docker run --rm --pull=never --network none \
+              -v "$GITHUB_WORKSPACE:/src:ro" -w /src "$image" \
+              bash tools/check-cardputer.sh "${{ matrix.variant }}"
+          fi
+      - name: Upload verified candidate build set (not a release)
+        if: ${{ github.event_name != 'pull_request' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/adv-board-readiness') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: basalt-adv-candidate-${{ matrix.variant }}-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/adv-board-readiness' && github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/adv-candidate/bootloader.bin
+            ${{ runner.temp }}/adv-candidate/partition-table.bin
+            ${{ runner.temp }}/adv-candidate/application.bin
+            ${{ runner.temp }}/adv-candidate/manifest.json
+            ${{ runner.temp }}/adv-candidate/BMI270-config-LICENSE.txt
+          if-no-files-found: error
+          retention-days: 7

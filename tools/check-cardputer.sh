@@ -22,6 +22,16 @@ CONFIG_BASALT_MOCK_NETWORK=$diag
 CONFIG_BASALT_BATTERY_MV=$diag
 CONFIG_BT_ENABLED=$ble
 EOF
+# Only the explicit diagnostics profile owns the USB telemetry channel.
+if [[ $diag == y ]]; then
+    cat >> "$out/variant.defaults" <<EOF
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU0=y
+EOF
+fi
 idf.py -B "$out/build" -DSDKCONFIG="$out/sdkconfig" \
     -DSDKCONFIG_DEFAULTS="$PWD/sdkconfig.defaults;$out/variant.defaults" build size
 grep -Fx 'CONFIG_IDF_TARGET="esp32s3"' "$out/sdkconfig"

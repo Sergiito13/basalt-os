@@ -24,6 +24,9 @@
 #include "boot_probe.hpp"
 #include "basalt/boot_progress.hpp"
 #include "watchdog_runtime.hpp"
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+#include "diagnostic_telemetry.hpp"
+#endif
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -39,6 +42,10 @@ int read_pin_mv() noexcept;
 #endif
 namespace {
 constexpr char tag[] = "Basalt ADV";
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+DiagnosticTelemetry serial_telemetry;
+bsm1::BatteryCache telemetry_battery;
+#endif
 // RTC_NOINIT must not acquire a C++ initialization path.
 static_assert(std::is_trivial_v<BootProgress>);
 RTC_NOINIT_ATTR volatile BootProgress boot_progress;
@@ -125,7 +132,14 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
     AuxiliaryControls auxiliary{&ble,nullptr,nullptr,&idle};
     flow.set_auxiliary(auxiliary);
 #ifdef CONFIG_BASALT_BATTERY_MV
-    flow.set_battery_reader([]() noexcept { return (board_wifi_busy() || board_ble_busy()) ? 0 : analog.battery_mv(read_pin_mv); });
+    flow.set_battery_reader([]() noexcept {
+        const bool quiet=!board_wifi_busy()&&!board_ble_busy();
+        const int mv=quiet ? analog.battery_mv(read_pin_mv) : 0;
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+        telemetry_battery.observe(mv,boot_ms(),quiet);
+#endif
+        return mv;
+    });
 #endif
     flow.disable_power_control();
     // Manual calendar clock is RAM-only and distinct from ESP-IDF deadlines.
@@ -138,6 +152,9 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
         Access &owner;
         SensorManager &sensors;
         ~Cleanup() {
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+            serial_telemetry.stop(); telemetry_battery.clear();
+#endif
             sensors.close();
             inspector.close();
             ble.close();
@@ -312,12 +329,27 @@ PeripheralOutcome session(Access &gate, KeyboardController &controller, BoardAud
             boot_progress.ready();
             boot_stable = true;
         }
+        bool storage_quiescent=sd.quiescent();
+#ifdef BASALT_DIAGNOSTIC_TELEMETRY
+        const bool eligible=gate.ready()&&!safe_boot&&!flow.safe_boot()&&!nvs_quarantined()&&
+            flow.screen()!=LockScreen::lock&&flow.screen()!=LockScreen::powered_off&&!idle.off();
+        const bool wifi_busy=board_wifi_busy(),ble_busy=board_ble_busy();
+        const auto wifi=inspector.cleanup_fault()?bsm1::Radio::fault:!wifi_busy?bsm1::Radio::idle:
+            inspector.link()==WifiInspector::Link::connected?bsm1::Radio::connected:
+            inspector.scanning()?bsm1::Radio::scanning:bsm1::Radio::busy;
+        const auto ble_state=board_ble_fault()?bsm1::Radio::fault:!ble_busy?bsm1::Radio::idle:
+            ble.status()==BleInspector::Status::scanning?bsm1::Radio::scanning:bsm1::Radio::busy;
+        if(!eligible||wifi_busy||ble_busy) telemetry_battery.clear();
+        const auto telemetry_now=boot_ms();
+        serial_telemetry.poll(eligible,telemetry_now,wifi,ble_state,telemetry_battery.get(telemetry_now,!wifi_busy&&!ble_busy));
+        storage_quiescent &= serial_telemetry.quiescent();
+#endif
         const auto delay = standby_delay_ms({
             idle.off() && light==0, flow.screen()==LockScreen::lock,
             boot_stable && gate.ready() && !flow.safe_boot() && flow.password_length()==0,
             keys.quiescent(), !board_wifi_busy() && !board_ble_busy(),
             audio.quiescent() && flow.audio_status()!=AudioStatus::failed,
-            motion.quiescent(), sd.quiescent()
+            motion.quiescent(), storage_quiescent
         });
         if (nvs_quarantined() && (!gate.blocked() || flow.screen()!=LockScreen::lock)) return fail(PeripheralFault::storage_timeout);
         if (!watchdog_checkpoint()) return fail(PeripheralFault::watchdog);

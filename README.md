@@ -25,7 +25,7 @@ Windows preview exercise the shared session and renderer. See the
 The ADV firmware defaults to an interactive local lock and read-only SD access.
 Calibrated millivolts and simulated interface diagnostics are opt-in. The
 [Wi-Fi Inspector](docs/wifi-inspector.md) offers passive 2.4 GHz scans,
-coverage readings and a channel view from Apps → Red. The inspector also offers an explicit, temporary WPA2/WPA3-Personal, open or OWE connection (including manual SSID) (see its limits and pending physical validation). The [Bluetooth BLE Inspector](docs/ble-inspector.md) offers a single explicit passive scan from Apps / Red (F3), with temporary advertisement details, no pairing or connections, and physical validation pending. [Safe display standby](docs/adv-standby.md) adds explicit lock-and-display-standby and bounded idle polling; physical validation is pending. SSH on the device, actual ESP light/deep sleep and physical SD mutations remain unavailable.
+coverage readings and a channel view from Apps → Red. The inspector also offers an explicit, temporary WPA2/WPA3-Personal, open or OWE connection (including manual SSID) (see its limits and pending physical validation). The [Bluetooth BLE Inspector](docs/ble-inspector.md) offers a single explicit passive scan from Apps / Red (F3), with temporary advertisement details, no pairing or connections, and physical validation pending. [Safe display standby](docs/adv-standby.md) adds explicit lock-and-display-standby and bounded idle polling; physical validation is pending. SSH on the device, actual ESP light/deep sleep and unrestricted physical SD mutations remain unavailable. The [controlled microSD writer](docs/sd-safe-write.md) supports a single explicitly authorized new folder, empty file, note, editor copy or support report; physical validation is pending.
 
 ## Build and test
 
@@ -173,8 +173,7 @@ Consulta los tamaños, cuotas y fuentes de reloj en
 muestra los atajos. El editor incluye selección, portapapeles de sesión,
 deshacer y rehacer, búsqueda y reemplazo confirmado, y resaltado básico
 para TXT, LOG, JSON, INI, CSV y Markdown. F2 (Fn+2) propone guardar; Enter
-confirma. En Cardputer los cambios solo viven en RAM, sin escritura nueva
-a microSD. Consulta los [controles y límites](docs/shell-v2-roadmap.md#fase-5-editor-de-texto-20).
+confirma. En Cardputer los cambios viven en RAM por defecto. La [confirmación de una sola escritura](docs/sd-safe-write.md) permite guardar una copia nueva sin sustituir el original. Consulta los [controles y límites](docs/shell-v2-roadmap.md#fase-5-editor-de-texto-20).
 
 
 #### Monitor del sistema

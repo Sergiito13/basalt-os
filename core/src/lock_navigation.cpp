@@ -15,6 +15,7 @@ bool LockFlow::press_menu(LockKey key) noexcept {
         last_terminal_dir_ = {'/'};
         header_notices_.clear();
         notifications_.reset();
+        storage_.revoke_write();
         screen_ = LockScreen::lock;
         return true;
     case LockKey::enter:
@@ -274,7 +275,9 @@ bool LockFlow::press_storage(LockKey key) noexcept {
         storage_.close();
         return true;
     }
-    if (key != LockKey::enter || !storage_control_allowed()) return false;
+    if (!storage_control_allowed()) return false;
+    if (key == LockKey::clear) return storage_.toggle_write();
+    if (key != LockKey::enter) return false;
     const bool mounted = files_.available();
     const bool changed = storage_.activate();
     if (mounted != files_.available()) storage_changed(files_.available());
@@ -285,7 +288,13 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
     if (storage_.active()) return press_storage(key);
     if (monitor_.report_open()) {
         switch (key) {
-        case LockKey::escape: return monitor_.close_report();
+        case LockKey::escape: storage_.reset_report_export(); return monitor_.close_report();
+        case LockKey::commands: {
+            if (!storage_control_allowed() || !storage_.write_armed()) return false;
+            std::array<char, ResourceMonitor::report_capacity> report{};
+            if (!monitor_.copy_report(report.data(), report.size(), &system_.hardware)) return false;
+            return storage_.export_report(report.data());
+        }
         case LockKey::up: case LockKey::left: return monitor_.select_report(false);
         case LockKey::down: case LockKey::right: case LockKey::enter: return monitor_.select_report(true);
         default: return false;
@@ -314,7 +323,10 @@ bool LockFlow::press_monitor(LockKey key) noexcept {
         return monitor_.page() == 1 && !safe_boot_ && settings_fault_ == RecoveryFault::none &&
             recovery_fault_ == RecoveryFault::none && storage_.open(system_.simulated, storage_control_allowed());
     case LockKey::help:
-        if (monitor_.page() == 0) return monitor_.open_report(system_.simulated);
+        if (monitor_.page() == 0) {
+            storage_.reset_report_export();
+            return monitor_.open_report(system_.simulated);
+        }
         return !safe_boot_ && settings_fault_ == RecoveryFault::none && recovery_fault_ == RecoveryFault::none &&
                monitor_.start_hardware();
     case LockKey::escape:

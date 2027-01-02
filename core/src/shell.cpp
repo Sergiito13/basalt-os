@@ -2260,8 +2260,15 @@ void Shell::execute_search(std::string_view verb, std::string_view args, std::st
                      content ? "Usa grep texto archivo" : "Usa find nombre [ruta]");
     }
     if (verb == "note") {
-        const auto result = card_.append_note(text);
+        Card::CopyNumber number{};
+        const auto result = card_.append_note(text, &number);
         if (result != Card::Error::none) return fail(result);
+        if (number) {
+            print("Nota guardada en copia nueva");
+            const auto path = Card::copy_path(Card::CopyKind::note, number);
+            std::snprintf(lines_[1].value.data(), columns+1, "%s", path.data());
+            return;
+        }
         return print("Nota guardada en /sd/notes.txt");
     }
     if (path.empty()) path = "/sd";

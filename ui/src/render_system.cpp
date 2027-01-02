@@ -154,15 +154,16 @@ void storage_rows(const Row &row, const StorageManager &storage) noexcept {
             ResourceMonitor::format_bytes(number, amount);
             value = number.data();
         } else if (i == 4) {
-            value = storage.simulated() ? "RAM demo" : "Solo lectura";
+            value = storage.simulated() ? "RAM demo" : storage.write_armed() ? "1 escritura armada" : "Solo lectura";
         } else if (i == 5 && storage.allowed()) {
-            value = storage.confirming() ? "OK para expulsar" : state == State::mounted ? "OK expulsar" :
+            value = storage.arming() ? "F3 conf. escritura" : storage.confirming() ? "OK para expulsar" : state == State::mounted ? "OK expulsar" :
                 state == State::cleanup_pending ? "OK reintentar" : "OK conectar";
         } else if (i == 5) {
             value = "Cierra espacio trabajo";
         } else if (i == 6) {
             value = state == State::cleanup_pending ? "NO extraer tarjeta" : state == State::ejected ? "Extraccion permitida" :
-                storage.result() != Card::Error::none ? "Operacion fallida" : storage.confirming() ? "ESC cancelar" : "-";
+                storage.result() != Card::Error::none ? "Operacion fallida" : storage.confirming() || storage.arming() ? "ESC cancelar" :
+                storage.write_armed() ? "Solo nuevas copias" : "-";
         }
         text(row, 102, y, value, state == State::cleanup_pending ? row.theme.danger : row.theme.text);
     }
@@ -173,7 +174,8 @@ void storage_screen(const Row &row, const UiState &state, const StorageManager &
     storage_rows(row, storage);
     row.fill(4, 117, 232, 1, row.theme.border);
     key_hint(row, 8, "OK", "Accion");
-    key_hint(row, 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
+    if (storage.write_supported()) key_hint(row, 80, state.physical_keyboard ? "Fn+3" : "F3", storage.write_armed() ? "Desarmar" : "Armar");
+    key_hint(row, storage.write_supported() ? 166 : 145, state.physical_keyboard ? "Fn+`" : "ESC", "Volver");
 }
 } // namespace
 
@@ -210,7 +212,13 @@ void support_screen(const Row &row, const UiState &state, const ResourceMonitor 
     }
     row.fill(4, 117, 232, 1, row.theme.border);
     key_hint(row, 8, state.physical_keyboard ? "Fn+^v" : "^v", "Pagina");
-    key_hint(row, 145, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
+    if (state.storage && state.storage->write_supported()) {
+        if (state.storage->report_attempted()) {
+            const auto name = Card::copy_path(Card::CopyKind::report, state.storage->report_number());
+            text(row, 8, 18, state.storage->report_number() ? name.data() : "Fallo: copia no validada", row.theme.muted);
+        } else key_hint(row, 90, state.physical_keyboard ? "Fn+2" : "F2", state.storage->write_armed() ? "Exportar" : "SD RO");
+    }
+    key_hint(row, state.storage && state.storage->write_supported() ? 166 : 145, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
 }
 } // namespace
 void sensor_screen(const Row &row,const UiState &state) noexcept {

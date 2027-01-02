@@ -16,6 +16,33 @@ class StorageManager {
     bool confirming() const noexcept { return confirming_; }
     bool valid() const noexcept { return valid_; }
     bool allowed() const noexcept { return allowed_; }
+    bool write_supported() const noexcept { return card_.safe_write_supported(); }
+    bool write_armed() const noexcept { return card_.safe_write_armed(); }
+    bool arming() const noexcept { return arming_; }
+    bool report_attempted() const noexcept { return report_attempted_; }
+    Card::CopyNumber report_number() const noexcept { return report_number_; }
+    void reset_report_export() noexcept { report_attempted_ = false; report_number_ = 0; }
+    void revoke_write(bool retain_report_result = false) noexcept {
+        card_.disarm_safe_write(); arming_ = false;
+        if (!retain_report_result) reset_report_export();
+    }
+    void authorize_editor_copy() noexcept { result_ = card_.arm_safe_write(); }
+    bool toggle_write() noexcept {
+        if (!active_ || !allowed_ || !write_supported() || card_.storage_state() != State::mounted) return false;
+        confirming_ = false;
+        result_ = Card::Error::none;
+        if (write_armed()) { revoke_write(); return true; }
+        if (!arming_) { arming_ = true; return true; }
+        arming_ = false;
+        result_ = card_.arm_safe_write();
+        return true;
+    }
+    bool export_report(std::string_view text) noexcept {
+        if (!write_supported() || !write_armed()) return false;
+        report_attempted_ = true;
+        result_ = card_.save_new_text(Card::CopyKind::report, text, report_number_);
+        return true;
+    }
     State state() const noexcept { return state_; }
     Card::Error result() const noexcept { return result_; }
     Card::Space space() const noexcept { return space_; }
@@ -27,10 +54,10 @@ class StorageManager {
         state_ = card_.storage_state();
         invalidate();
         result_ = Card::Error::none;
-        confirming_ = false;
+        confirming_ = arming_ = false;
         return true;
     }
-    void close() noexcept { active_ = confirming_ = false; invalidate(); }
+    void close() noexcept { active_ = confirming_ = arming_ = false; invalidate(); }
     void invalidate() noexcept { valid_ = false; space_ = {}; }
     bool observe(Card::Space value, bool known) noexcept {
         if (!active_) return false;
@@ -40,6 +67,7 @@ class StorageManager {
         const bool changed = next != state_ || known != valid_ || value.total != space_.total || value.free != space_.free;
         if (next != state_) {
             confirming_ = false;
+            revoke_write();
             if (next == State::mounted) result_ = Card::Error::none;
         }
         state_ = next;
@@ -50,6 +78,7 @@ class StorageManager {
     // Two key presses before ejecting. Recheck current state before any operation.
     bool activate() noexcept {
         if (!active_ || !allowed_) return false;
+        if (arming_) { arming_ = false; return true; }
         const auto current = card_.storage_state();
         if (state_ != current) {
             observe({}, false);
@@ -61,6 +90,7 @@ class StorageManager {
             return true;
         }
         confirming_ = false;
+        revoke_write();
         result_ = current == State::mounted || current == State::cleanup_pending ? card_.eject() : card_.reconnect();
         observe({}, false);
         return true;
@@ -72,6 +102,8 @@ class StorageManager {
     State state_ = State::unsupported;
     Card::Error result_ = Card::Error::none;
     bool active_ = false, confirming_ = false, valid_ = false, allowed_ = false, simulated_ = false;
+    bool arming_ = false, report_attempted_ = false;
+    Card::CopyNumber report_number_ = 0;
 };
 
 static_assert(sizeof(StorageManager) <= 64);

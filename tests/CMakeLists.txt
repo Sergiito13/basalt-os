@@ -424,6 +424,13 @@ if(TARGET basalt_pixel_ui)
     target_link_libraries(basalt_advanced_power_test PRIVATE basalt_pixel_ui)
     add_test(NAME device.advanced_power COMMAND basalt_advanced_power_test)
 endif()
+
+if(TARGET basalt_pixel_ui)
+    add_executable(basalt_safe_sd_write_test safe_sd_write_test.cpp)
+    target_include_directories(basalt_safe_sd_write_test PRIVATE ../simulator/src)
+    target_link_libraries(basalt_safe_sd_write_test PRIVATE basalt_pixel_ui basalt_sim_card)
+    add_test(NAME core.safe_sd_write COMMAND basalt_safe_sd_write_test)
+endif()
 # Label tests by subsystem. Keep existing stricter timeouts (e.g. soak).
 get_property(basalt_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS basalt_tests)

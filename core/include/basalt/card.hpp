@@ -21,13 +21,16 @@ class Card {
         none, missing, absent, not_directory, is_directory, invalid, too_long, too_large, io, binary, exists, read_only, full, write_io, not_empty
     };
     enum class Write { mkdir, touch, copy, move, remove, remove_dir };
+    enum class CopyKind : std::uint8_t { note, edit, report };
+    using CopyNumber = std::uint16_t;
+    static constexpr CopyNumber copy_limit = 64;
     using Path = std::array<char, path_limit + 1>;
     struct Info { bool directory = false; std::uint64_t bytes = 0; };
     struct Space { std::uint64_t total = 0, free = 0; };
     enum class StorageState : std::uint8_t { unsupported, mounted, unavailable, ejected, cleanup_pending };
     using Visit = bool (*)(void *, std::string_view, Info) noexcept;
     // A provider receives normalized absolute paths rooted at /sd. It outlives Card and Shell.
-    // Indexing, opening for write and formatting are not part of this interface.
+    // Indexing, unrestricted writes and formatting are not part of this interface.
     class Provider {
       public:
         virtual bool mounted() const noexcept = 0;
@@ -46,6 +49,15 @@ class Card {
         // On any error, an opting-in provider must leave the previous text intact.
         virtual bool writable_editor() const noexcept { return false; }
         virtual Error replace_text(const char *, std::string_view) noexcept { return Error::read_only; }
+        // Controlled physical writes are an independent opt-in. Authorization is
+        // volatile and one-shot; replacement, removal and formatting are not implied.
+        virtual bool safe_write_supported() const noexcept { return false; }
+        virtual bool safe_write_armed() const noexcept { return false; }
+        virtual Error arm_safe_write() noexcept { return Error::read_only; }
+        virtual void disarm_safe_write() noexcept {}
+        virtual Error save_new_text(CopyKind, std::string_view, CopyNumber &n) noexcept {
+            n = 0; return Error::read_only;
+        }
       protected:
         ~Provider() = default;
     };
@@ -60,7 +72,13 @@ class Card {
     StorageState storage_state() const noexcept { return provider_ ? provider_->storage_state() : StorageState::unsupported; }
     Error eject() const noexcept { return provider_ ? provider_->eject() : Error::read_only; }
     Error reconnect() const noexcept { return provider_ ? provider_->reconnect() : Error::read_only; }
-    Error append_note(std::string_view text) const noexcept;
+    Error append_note(std::string_view text, CopyNumber *saved = nullptr) const noexcept;
+    bool safe_write_supported() const noexcept { return provider_ && provider_->safe_write_supported(); }
+    bool safe_write_armed() const noexcept { return safe_write_supported() && available() && provider_->safe_write_armed(); }
+    Error arm_safe_write() const noexcept { return safe_write_supported() && available() ? provider_->arm_safe_write() : Error::read_only; }
+    void disarm_safe_write() const noexcept { if (safe_write_supported()) provider_->disarm_safe_write(); }
+    static Path copy_path(CopyKind, CopyNumber, bool temporary = false) noexcept;
+    Error save_new_text(CopyKind, std::string_view, CopyNumber &) const noexcept;
     bool mounted() const noexcept { return available(); }
     bool writable_editor() const noexcept { return provider_ && provider_->writable_editor(); }
     Error replace_text(const Path &, std::string_view) const noexcept;

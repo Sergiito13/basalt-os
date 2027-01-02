@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cstdio>
 
 namespace basalt {
 namespace {
@@ -283,11 +284,49 @@ Card::Error Card::write(Write operation, const Path &cwd, std::string_view first
     if (!provider_) return Error::read_only;
     return provider_->mutate(operation, source.data(), target.data());
 }
-Card::Error Card::append_note(std::string_view text) const noexcept {
+Card::Path Card::copy_path(CopyKind kind, CopyNumber number, bool temporary) noexcept {
+    Path result{};
+    if (!number || number > copy_limit) return result;
+    const char *prefix = nullptr;
+    switch (kind) {
+    case CopyKind::note: prefix = "NOTE"; break;
+    case CopyKind::edit: prefix = "EDIT"; break;
+    case CopyKind::report: prefix = "DIAG"; break;
+    }
+    if (prefix) std::snprintf(result.data(), result.size(), "/sd/%s%04u.%s", prefix,
+                             static_cast<unsigned>(number), temporary ? "TMP" : "TXT");
+    return result;
+}
+
+Card::Error Card::save_new_text(CopyKind kind, std::string_view text, CopyNumber &number) const noexcept {
+    number = 0;
+    if (!safe_write_armed()) return Error::read_only;
+    if (!copy_path(kind, 1)[0]) return Error::invalid;
+    if (text.size() > editor_limit) return Error::too_large;
+    if (!utf8::text(text, true)) return Error::binary;
+    const auto error = provider_->save_new_text(kind, text, number);
+    if (error != Error::none) { number = 0; return error; }
+    if (!number || number > copy_limit) { number = 0; return Error::write_io; }
+    return Error::none;
+}
+
+Card::Error Card::append_note(std::string_view text, CopyNumber *saved) const noexcept {
+    if (saved) *saved = 0;
     if (text.empty() || text.size() > 48 || text.find_first_not_of(' ') == text.npos)
         return Error::invalid;
     for (const char ch : text) if (ch < 32 || ch > 126) return Error::invalid;
     if (!available()) return Error::missing;
+    if (safe_write_supported()) {
+        std::array<char, 49> line{};
+        text.copy(line.data(), text.size());
+        line[text.size()] = '\n';
+        CopyNumber number{};
+        const auto result = save_new_text(CopyKind::note, {line.data(), text.size()+1}, number);
+        volatile char *wipe=line.data();
+        for (std::size_t i=0;i<line.size();++i) wipe[i]=0;
+        if (saved) *saved = number;
+        return result;
+    }
     return provider_ ? provider_->append_note(text) : Error::read_only;
 }
 } // namespace basalt

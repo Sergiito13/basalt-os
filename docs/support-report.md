@@ -34,13 +34,10 @@ Contenido permitido:
 
 No se incluyen PIN, comandos, historial, rutas, IP, SSID, MAC, credenciales,
 contenido de archivos, datos personales ni texto suministrado por proveedores.
-No se transmite el informe, no se escribe SD o NVS y no se inicia una prueba
-de periféricos. El informe es texto RAM-only, sin portapapeles/archivo físico
-automático. La API explícita ResourceMonitor::copy_report requiere el informe
+No se transmite el informe ni se escribe SD o NVS al abrirlo, y no se inicia una prueba de periféricos. El informe es texto RAM por defecto, sin portapapeles/archivo físico automático. En ADV se puede solicitar un archivo DIAG numerado solo con una autorización explícita de una escritura y Fn+2 en el informe (véase [microSD segura](sd-safe-write.md)). La API explícita ResourceMonitor::copy_report requiere el informe
 abierto y un buffer de al menos report_capacity (1065 bytes incluido NUL); si
 no hay informe o capacidad suficiente devuelve false y un string vacío.
-Un futuro exportador deberá usar esa API solo con acción explícita revisada,
-sin introducir transporte o almacenamiento implícito.
+El exportador controlado utiliza esa misma API solo tras la acción explícita, sin introducir transporte o almacenamiento implícito.
 
 La vista y la copia reutilizan el mismo formateador por fila de 37 caracteres,
 sin asignación dinámica. Se mantiene el límite previo de ResourceMonitor de

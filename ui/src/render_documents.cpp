@@ -100,7 +100,8 @@ void editor_dialog(const Row &row, const TerminalColors &colors, const TextEdito
                    bool cursor) noexcept {
     const auto mode = editor.mode();
     if (mode == Mode::confirm_save) {
-        text(row, 8, 42, "Confirmar guardado", colors.prompt);
+        text(row, 8, 42, editor.copy_only() ? "Confirmar copia nueva" : "Confirmar guardado", colors.prompt);
+        if (editor.copy_only()) text(row, 8, 59, "ENTER autoriza una copia", colors.text_color);
     } else if (mode == Mode::confirm_all) {
         char count[28]{};
         std::snprintf(count, sizeof count, "%u coincidencias", editor.match_count());
@@ -131,6 +132,7 @@ void editor_status(const Row &row, const TerminalColors &colors,
         text(row, 8, 101, position, row.theme.muted);
         text(row, 168, 101,
              editor.dirty()      ? "Modificado"
+             : editor.copy_only() ? (editor.writable() ? "Copia permitida" : "Solo lectura")
              : editor.writable() ? "Sin cambios"
                                  : "Solo RAM",
              editor.dirty() ? colors.prompt : row.theme.muted);

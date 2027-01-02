@@ -142,3 +142,33 @@ pendiente compilar firmware en CI ESP-IDF y la prueba física en ADV de cada mod
 incluidas autenticación fallida, AP desaparecido, ausencia de DHCP, salida,
 bloqueo, presupuesto del binario y heap/pila de inicio y cierre. No se ha
 encendido la radio de ninguna placa ni se ha flasheado desde esta entrega.
+
+## Cierre seguro de radio
+
+El worker de escaneo conserva la propiedad del controlador hasta confirmar,
+en orden, la desactivacion del modo promiscuo, la retirada de su callback,
+la parada y desinicializacion de Wi-Fi y la retirada del bucle de eventos
+solo si lo creo el worker. La desconexion explicita confirma primero la
+parada de la estacion, retira su handler, desacopla y libera su netif,
+desinicializa Wi-Fi y retira su propio bucle. No se destruyen objetos
+dependientes si una etapa anterior devuelve error.
+
+Cada cierre permite una segunda pasada acotada; las etapas ya confirmadas
+no se repiten. Si el SDK sigue devolviendo error, se conserva un estado de
+fallo hasta un reinicio explicito: no hay nuevos trabajos Wi-Fi/BLE, no hay
+resultado exitoso ni reposo quiescente. La interfaz indica "Reinicio Wi-Fi
+requerido". Salir, cancelar, bloquear o volver a entrar no borra el fallo.
+El worker deja de aceptar datos de balizas cuando se descarta la solicitud.
+No hay reinicio automatico, escritura de claves ni intento incesante.
+Si el driver no confirma que la radio esta sin inicializar al admitir una
+operacion (o despues de un init fallido), se conserva el fallo sin asumir
+propiedad de un recurso ajeno. Todo intento de start exige confirmar stop
+aunque start devuelva error. El estado degrada la salud Wi-Fi incluso si
+el cierre de fondo termina despues de salir o bloquear.
+
+Prueba de host: el adaptador Wi-Fi real se enlaza con llamadas ESP-IDF
+sinteticas para inyectar fallo transitorio y persistente por etapa y verificar
+orden, dos intentos maximos, cancelacion, bloqueo de otra operacion,
+cierre de conexion y el requisito de radio inactiva para reposo. Este
+resultado no demuestra que la radio fisica se haya apagado ni el tiempo
+real de cada llamada. El ensayo con tarjeta ADV y el consumo siguen pendientes.

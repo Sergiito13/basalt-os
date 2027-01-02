@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
+#include <fstream>
 
 using namespace basalt;
 
@@ -13,6 +14,7 @@ namespace {
 #define CHECK(expr) do { if (!(expr)) { std::cerr << __LINE__ << ": " #expr << '\n'; return false; } } while (false)
 constexpr auto accent = rgb565(255, 133, 0);
 std::uint64_t clock_ms = 0;
+const char *capture_path = nullptr;
 std::uint64_t now() noexcept { return clock_ms; }
 bool verify(const void *, std::u16string_view pin) noexcept { return pin == u"ok"; }
 int raw_for(int pos, bool down) {
@@ -36,6 +38,8 @@ public:
         return response;
     }
     void cancel() noexcept override { ++cancels; }
+    bool cleanup_fault() const noexcept override { return fault; }
+    bool fault = false;
     WifiScan scan{};
     Result response = Result::ready;
     int requested = -1, target = 0, cancels = 0, starts = 0, polls = 0;
@@ -156,6 +160,69 @@ bool cancellation() {
     return true;
 }
 
+bool capture_fault_frame(const WifiInspector &wifi) {
+    if (!capture_path) return true;
+    UiState ui{};
+    ui.screen = Screen::wifi_inspector;
+    ui.wifi = &wifi;
+    ui.menu_demo_status = true; // synthetic failure, actual native renderer
+    std::ofstream out(capture_path, std::ios::binary);
+    out << "P6\n" << screen_width << " " << screen_height << "\n255\n";
+    std::array<std::uint16_t, screen_width + 2> row{};
+    for (int y = 0; y < screen_height; ++y) {
+        row.fill(0x5a5a);
+        render_row(ui, y, row.data()+1);
+        CHECK(row.front()==0x5a5a && row.back()==0x5a5a);
+        for (int x=1; x<=screen_width; ++x) {
+            const auto v=row[x];
+            const unsigned char rgb[]={static_cast<unsigned char>(((v>>11)&31)*255/31),
+                static_cast<unsigned char>(((v>>5)&63)*255/63),static_cast<unsigned char>((v&31)*255/31)};
+            out.write(reinterpret_cast<const char*>(rgb),sizeof rgb);
+        }
+    }
+    return static_cast<bool>(out);
+}
+
+bool sticky_cleanup_fault() {
+    using K = LockKey;
+    using S = LockScreen;
+    Settings settings;
+    LockFlow flow(verify, nullptr);
+    WifiInspector wifi;
+    Survey radio;
+    flow.set_wifi_inspector(wifi, radio);
+    flow.set_clocks(now, nullptr);
+    flow.load_settings(settings);
+    CHECK(flow.type(u'o') && flow.type(u'k') && flow.press(K::enter));
+    CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::down) && flow.press(K::down) && flow.press(K::enter));
+    CHECK(flow.press(K::commands) && flow.screen() == S::wifi_inspector);
+    CHECK(flow.poll_wifi() && wifi.scanning());
+    radio.scan.count = 1;
+    radio.scan.points[0] = ap(1, 6, -52);
+    CHECK(flow.poll_wifi() && wifi.measured());
+    CHECK(flow.press(K::enter) && flow.poll_wifi() && wifi.scanning());
+    CHECK(flow.press(K::quick_lock) && flow.screen() == S::lock && !flow.poll_wifi());
+    radio.fault = true; // background worker finishes cleanup after lock
+    CHECK(flow.poll_wifi() && flow.degraded_mode().has(DegradedCause::wifi));
+    CHECK(!flow.poll_wifi() && flow.screen() == S::lock);
+    CHECK(flow.type(u'o') && flow.type(u'k') && flow.press(K::enter));
+    CHECK(flow.poll_wifi() && flow.screen() == S::wifi_inspector);
+    CHECK(wifi.cleanup_fault() && wifi.failed() && wifi.paused() && !wifi.scanning());
+    CHECK(!wifi.scan().count && !wifi.reading_count());
+    const auto starts = radio.starts;
+    clock_ms += 60000;
+    CHECK(!flow.poll_wifi() && radio.starts == starts);
+    CHECK(!flow.press(K::enter) && !flow.press(K::commands));
+    CHECK(capture_fault_frame(wifi));
+    CHECK(flow.press(K::quick_lock) && flow.screen() == S::lock && !flow.poll_wifi());
+    CHECK(flow.type(u'o') && flow.type(u'k') && flow.press(K::enter));
+    CHECK(flow.screen() == S::wifi_inspector && wifi.cleanup_fault());
+    CHECK(flow.press(K::escape) && flow.screen() == S::net_diag);
+    CHECK(flow.press(K::commands) && flow.poll_wifi() && flow.screen() == S::wifi_inspector);
+    CHECK(wifi.cleanup_fault() && radio.starts == starts);
+    return true;
+}
 bool beacon_metadata() {
     std::array<std::uint8_t, 24> b{};
     b[12] = 3; b[13] = 1; b[14] = 6;
@@ -515,4 +582,4 @@ bool simulated_link_and_pixels() {
     return true;
 }
 }
-int main() { return model() && cancellation() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() && connection_lifecycle() && phase_a_modes() && simulated_link_and_pixels() ? 0 : 1; }
+int main(int argc, char **argv) { if (argc>1) capture_path=argv[1]; return model() && cancellation() && sticky_cleanup_fault() && beacon_metadata() && wifi_launch_recovery() && launcher_and_pixels() && connection_lifecycle() && phase_a_modes() && simulated_link_and_pixels() ? 0 : 1; }

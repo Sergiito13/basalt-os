@@ -435,6 +435,7 @@ add_executable(basalt_wifi_lifecycle_test wifi_lifecycle_test.cpp ../firmware/ca
 target_include_directories(basalt_wifi_lifecycle_test PRIVATE wifi_fake ../firmware/cardputer-adv/main)
 target_link_libraries(basalt_wifi_lifecycle_test PRIVATE basalt_core)
 add_test(NAME device.wifi_lifecycle_clean COMMAND basalt_wifi_lifecycle_test scan none clean)
+add_test(NAME device.wifi_lifecycle_link_nominal COMMAND basalt_wifi_lifecycle_test link-nominal none clean)
 foreach(stage promiscuous callback stop deinit loop)
     foreach(outcome retry persistent)
         add_test(NAME device.wifi_lifecycle_scan_${stage}_${outcome} COMMAND basalt_wifi_lifecycle_test scan ${stage} ${outcome})

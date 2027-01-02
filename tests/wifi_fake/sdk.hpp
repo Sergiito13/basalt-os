@@ -20,7 +20,7 @@ struct wifi_config_t { struct { std::uint8_t ssid[32]{}, bssid[6]{}, channel{}, 
     int sae_pwe_h2e{}, transition_disable{}, failure_retry_cnt{}; } sta; };
 constexpr int WPA3_SAE_PWE_BOTH=1, WIFI_PKT_MGMT=1, WIFI_PROMIS_FILTER_MASK_MGMT=1, WIFI_SCAN_TYPE_PASSIVE=1;
 using wifi_promiscuous_pkt_type_t=int;
-struct wifi_promiscuous_pkt_t { struct { int sig_len{}, channel{}; } rx_ctrl; std::uint8_t payload[2304]{}; };
+struct wifi_promiscuous_pkt_t { struct { std::uint16_t sig_len{}; int channel{}; } rx_ctrl; std::uint8_t payload[2304]{}; };
 struct wifi_promiscuous_filter_t { int filter_mask{}; };
 using wifi_promiscuous_cb_t=void(*)(void *, wifi_promiscuous_pkt_type_t);
 struct wifi_scan_config_t { std::uint8_t *bssid=nullptr; std::uint8_t channel{}; int scan_type{};

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "frameHeaderBytes": 8,
+  "width": 240,
+  "height": 135,
+  "pixelBytes": 64800,
+  "bootTicks": 9,
+  "diagnosticsBytes": 168,
+  "eventRecordBytes": 5,
+  "eventCapacity": 32,
+  "baseRequestRanges": [[1, 1], [8, 9], [13, 13], [27, 27], [32, 126], [128, 134]],
+  "modes": [
+    {"version": 1, "args": [], "frameBytes": 64808, "extensionBytes": 0, "requestRange": null, "eventMax": null},
+    {"version": 2, "args": ["--diagnostics"], "frameBytes": 64976, "extensionBytes": 0, "requestRange": [135, 140], "eventMax": 30},
+    {"version": 3, "args": ["--hardware-check"], "frameBytes": 64981, "extensionBytes": 5, "requestRange": [135, 140], "eventMax": 38},
+    {"version": 4, "args": ["--energy-lab"], "frameBytes": 65016, "extensionBytes": 40, "requestRange": [141, 147], "eventMax": 38},
+    {"version": 5, "args": ["--storage-lab"], "frameBytes": 64996, "extensionBytes": 20, "requestRange": [148, 158], "eventMax": 38},
+    {"version": 6, "args": ["--capabilities-lab"], "frameBytes": 64983, "extensionBytes": 7, "requestRange": [135, 140], "eventMax": 38},
+    {"version": 7, "args": ["--performance-lab"], "frameBytes": 64988, "extensionBytes": 12, "requestRange": null, "eventMax": 38}
+  ]
+}

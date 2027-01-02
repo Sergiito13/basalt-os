@@ -48,3 +48,15 @@ RTC hardware, NVS or electrical behavior is tested.
 ### BSF6 capability laboratory (BSST-017)
 
 Opt-in --capabilities-lab retains BSF2 diagnostics and the extended event vocabulary, followed by seven capability-state bytes (display, keyboard, storage, battery, Wi-Fi, Bluetooth, audio). Values 0–6 match the native capability enumeration. On boot completion it opens Monitor → Diagnostics → Fn+2; existing failure/restore commands 135–140 exercise the RAM-only adapters. The trailer reports last observations made by the real core, not physical measurements. Outside Monitor, evidence may be stale until the next sample. No new hardware access or writes.
+
+## Shared values-only wire fixture
+
+`protocol/bsf-contract.json` records BSF1–7 header, geometry, byte lengths,
+diagnostic/event limits and legal request ranges. Studio keeps an identical
+fixture; this is a versioned regression contract, not executable configuration.
+After building the bridge, run `python3 tools/test-bsf-contract.py <bridge>`.
+The test uses the real local child, checks every legal byte during boot, boot
+completion, frame lengths, header and observed journal bounds, and rejects
+reserved boundary bytes. It does not assert deterministic pixel/timing hashes,
+physical behavior, or live transport. The existing per-lab tests cover richer
+state transitions. CI executes the contract independently on native Linux.

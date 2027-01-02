@@ -154,7 +154,7 @@ void storage_rows(const Row &row, const StorageManager &storage) noexcept {
             ResourceMonitor::format_bytes(number, amount);
             value = number.data();
         } else if (i == 4) {
-            value = storage.simulated() ? "RAM demo" : storage.write_armed() ? "1 escritura armada" : "Solo lectura";
+            value = storage.simulated() ? "RAM demo" : storage.write_armed() ? "1 permiso / 30s max" : "Solo lectura";
         } else if (i == 5 && storage.allowed()) {
             value = storage.arming() ? "F3 conf. escritura" : storage.confirming() ? "OK para expulsar" : state == State::mounted ? "OK expulsar" :
                 state == State::cleanup_pending ? "OK reintentar" : "OK conectar";
@@ -163,7 +163,16 @@ void storage_rows(const Row &row, const StorageManager &storage) noexcept {
         } else if (i == 6) {
             value = state == State::cleanup_pending ? "NO extraer tarjeta" : state == State::ejected ? "Extraccion permitida" :
                 storage.result() != Card::Error::none ? "Operacion fallida" : storage.confirming() || storage.arming() ? "ESC cancelar" :
-                storage.write_armed() ? "Solo nuevas copias" : "-";
+                storage.write_armed() ? "Solo accion elegida" : "-";
+            if (storage.write_supported() && !storage.confirming() && storage.result()==Card::Error::none) {
+                switch (storage.scope()) {
+                case Card::WriteScope::mkdir: value = "< Carpeta >"; break;
+                case Card::WriteScope::touch: value = "< Archivo vacio >"; break;
+                case Card::WriteScope::note: value = "< Nota nueva >"; break;
+                case Card::WriteScope::report: value = "< Informe >"; break;
+                default: break;
+                }
+            }
         }
         text(row, 102, y, value, state == State::cleanup_pending ? row.theme.danger : row.theme.text);
     }
@@ -216,7 +225,7 @@ void support_screen(const Row &row, const UiState &state, const ResourceMonitor 
         if (state.storage->report_attempted()) {
             const auto name = Card::copy_path(Card::CopyKind::report, state.storage->report_number());
             text(row, 8, 18, state.storage->report_number() ? name.data() : "Fallo: copia no validada", row.theme.muted);
-        } else key_hint(row, 90, state.physical_keyboard ? "Fn+2" : "F2", state.storage->write_armed() ? "Exportar" : "SD RO");
+        } else key_hint(row, 90, state.physical_keyboard ? "Fn+2" : "F2", state.storage->write_armed(Card::WriteScope::report) ? "Exportar" : "SD RO");
     }
     key_hint(row, state.storage && state.storage->write_supported() ? 166 : 145, state.physical_keyboard ? "Fn+\x60" : "ESC", "Volver");
 }

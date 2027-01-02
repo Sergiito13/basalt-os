@@ -524,6 +524,7 @@ bool TextEditor::write() noexcept {
     for (const char c : content()) {
         const bool cr = crlf_ && c == '\n';
         if (n + 1 + cr > encoded.size()) {
+            card_.disarm_safe_write();
             wipe(encoded.data(), encoded.size());
             message_ = error_message(Card::Error::too_large);
             return true;

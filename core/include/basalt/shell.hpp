@@ -114,6 +114,9 @@ class Shell {
     bool poll_ssh() noexcept;
     void cancel_ssh() noexcept;
     bool confirming_remove() const noexcept { return remove_path_[0] != 0; }
+    bool confirming_create() const noexcept {
+        return confirming_remove() && (pending_write_==Card::Write::mkdir || pending_write_==Card::Write::touch);
+    }
     const Card::Path &edit_path() const noexcept { return modal_path_; }
     const Card::Path &view_path() const noexcept { return modal_path_; }
     void cancel_remove() noexcept;
@@ -267,7 +270,7 @@ class Shell {
     std::uint16_t ping_timeout_ = 750;
     std::uint8_t ping_count_ = 1, ping_sent_ = 0, ping_received_ = 0;
     Card::Path cwd_{'/'}, page_path_{}, remove_path_{}, modal_path_{};
-    bool remove_dir_ = false;
+    Card::Write pending_write_ = Card::Write::remove;
     std::uint64_t next_offset_ = 0;
     bool paging_ = false, hex_page_ = false, power_pending_ = false;
     static constexpr unsigned local_name = 12, local_value_limit = 24;

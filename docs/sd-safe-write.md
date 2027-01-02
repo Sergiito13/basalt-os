@@ -1,7 +1,8 @@
 # microSD: escritura segura (fase controlada ADV)
 
 La tarjeta física conserva **solo lectura por defecto**. La autorización es
-volátil, para la siguiente operación que llegue al proveedor; no se guarda en
+volátil, para una acción concreta durante un máximo de 30 segundos del reloj
+monotónico, vinculada a la generación de montaje observada; no se guarda en
 NVS ni se rearma al despertar, desbloquear, recuperar o montar otro medio.
 No es un modo de escritura general. El simulador ordinario mantiene su volumen
 aislado en RAM y no cambia su semántica. El nuevo flujo ADV se prueba con un
@@ -11,20 +12,25 @@ proveedor de laboratorio RAM controlado, sin abrir rutas del sistema anfitrión.
 
 1. Abrir Monitor (desde Apps o el comando monitor), pasar a la segunda página y
    pulsar Fn+2 (F2 en un teclado de escritorio) para Almacenamiento microSD.
-2. Con la tarjeta montada y sin espacios de trabajo aparcados, Fn+3 solicita
-   autorización de una única escritura. Una segunda pulsación Fn+3 confirma.
+2. Con la tarjeta montada y sin espacios de trabajo aparcados, elegir con
+   las flechas la acción: carpeta, archivo vacío, nota o informe. Fn+3 solicita
+   autorización de dicha acción, una segunda pulsación Fn+3 confirma.
    Esc antes de confirmar cancela; Fn+3 cuando ya está armada la desarma.
-   El acceso muestra "1 escritura armada".
+   El acceso muestra "1 permiso / 30s max"; cambiar la selección revoca.
 3. Volver de Almacenamiento y abrir la herramienta correspondiente. Cada nueva
    operación física requiere volver a armar (el editor ofrece su propia confirmación explícita). No se conceden permisos en el modo
    seguro, recuperación o con la sesión bloqueada. El bloqueo, apagado,
    cambio/reconexión/expulsión detectada del medio y aparcado de sesiones revocan.
-   Las validaciones previas de argumentos no consumen necesariamente el permiso;
-   el intento que llega al proveedor sí lo consume, aunque falle.
+   Un intento de escritura incompatible, una validación de ruta fallida,
+   un error de E/S o la expiración revoca. No se rearma automáticamente.
 4. Operaciones admitidas:
    - **Crear carpeta**: mkdir /sd/Proyecto. **Crear archivo vacío**:
      touch /sd/Proyecto/nota.txt. Sin sobrescribir, sin cambio de fecha, sin
      creación recursiva. Se comprueba nombre, límite de ruta, tipo y existencia.
+     Se muestra la ruta absoluta normalizada completa y se pide escribir
+     `si` y pulsar Enter; Esc cancela. Solo entonces se vincula el permiso
+     a esa ruta exacta y el proveedor vuelve a validar antes de crear.
+     Si caduca, cambia el medio o se bloquea, se requiere una autorización nueva.
    - **Notas**: note "Revisar el arranque". Se crea un archivo NOTE0001.TXT,
      NOTE0002.TXT, etc. en /sd, de hasta 48 caracteres ASCII más LF.
      No se abre notes.txt preexistente para añadir o truncar.
@@ -41,7 +47,7 @@ proveedor de laboratorio RAM controlado, sin abrir rutas del sistema anfitrión.
      tras el bloqueo permanece en RAM. La confirmación anterior se cancela;
      si el medio no se ha perdido, el usuario puede volver a confirmar F2/Enter.
      No se guarda automáticamente.
-   - **Informe de soporte**: tras armar, en la primera página del Monitor,
+   - **Informe de soporte**: tras armar específicamente Informe, en la primera página del Monitor,
      Fn+1 abre el informe y Fn+2 lo exporta a DIAG0001.TXT, etc. El informe
      sigue siendo RAM por defecto. Se muestran nombre de copia o fallo;
      no se exportan rutas, nombres de usuario, secretos ni contenido privado,
@@ -64,7 +70,30 @@ El proveedor vuelve a validar el estado SD antes de armar y ejecutar y
 comprueba las rutas absolutas normalizadas dentro de /sd, sin componentes
 vacíos, ambiguos o caracteres rechazados. El permiso desaparece antes de
 comenzar la operación física. Quedan acotadas las copias a 1536 bytes, 64
-nombres por categoría, cuatro dígitos y extensión TMP/TXT.
+nombres por categoría, cuatro dígitos y extensión TMP/TXT. Un límite de
+tiempo o de llamadas puede exigir una intervención antes de recorrer los 64
+nombres. El permiso de nota, informe y editor restringe el tipo de copia
+numerada; los nombres se eligen únicamente dentro de su prefijo permitido.
+
+### Presupuesto cooperativo de acceso
+
+En el proveedor ADV se cuentan hasta 256 entradas devueltas por readdir,
+incluso las que se descartan por nombre/tamaño. Un recorrido tiene 1500 ms
+para completarse; una lectura admite hasta 1536 bytes y el mismo presupuesto
+de tiempo. El lote del runtime tiene como máximo 128 llamadas de stat/list/read
+y 3000 ms entre comprobaciones. Una escritura tiene como máximo 3000 ms
+entre comprobaciones y también respeta el presupuesto restante del lote.
+Al sobrepasar un límite se devuelve error, no EOF ni listado completo. La
+salida voluntaria de un visitante paginado conserva su semántica. Los
+errores de E/S revocan el permiso y el runtime conserva el procedimiento
+existente de desmontar y observar el estado antes de un nuevo montaje.
+
+Estos límites son cooperativos **entre llamadas**: no hay hilo de cancelación
+ni garantía de tiempo máximo de una llamada FAT/SD ya iniciada. No se cuentan
+las ranuras eliminadas que el propio driver salta internamente. El cierre
+necesario de descriptores no se omite aunque expire el presupuesto. La
+generación cambia al desmontar/remontar el medio observado; no identifica
+físicamente una tarjeta cambiada en caliente sin detección.
 
 La publicación reserva primero un nombre libre de destino **y temporal**,
 crea exclusivamente la copia temporal con O_CREAT|O_EXCL (nunca O_TRUNC),
@@ -105,7 +134,11 @@ ctest --preset desktop-debug -R '^core[.]safe_sd_write$' -V
 ctest --preset desktop-release -R '^core[.]safe_sd_write$' -V
 ~~~
 
-Evidencia host Windows LLVM-MinGW Clang 23.1.7: Debug 185/185, Release 185/185. Microsoft/ESP no se extrapolan: LockFlow 12.280 B y StorageManager 56 B en host, dentro de los límites existentes. Capturas opcionales del renderer RGB565 via argumento de directorio del ejecutable de prueba, sin datos de una tarjeta física.
+El refuerzo añade regresiones de ámbito, ruta confirmada, caducidad,
+generación observada, prevalidación, cancelación, bloqueo y presupuestos
+cooperativos. Los ensayos host verifican la lógica compartida y la interfaz
+RAM; no simulan latencias ni errores reales de una tarjeta física.
+LockFlow 12.280 B y StorageManager 56 B en host, dentro de los límites existentes. Capturas opcionales del renderer RGB565 via argumento de directorio del ejecutable de prueba, sin datos de una tarjeta física.
 
 El propio proveedor ESP-IDF 5.5.4 requiere compilación en los tres perfiles
 en CI. La validación de escritura, errores FAT, caso de medio lleno, retorno

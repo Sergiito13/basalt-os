@@ -55,7 +55,7 @@ class TextEditor {
     bool copy_only() const noexcept { return card_.safe_write_supported(); }
     bool may_authorize_copy() const noexcept { return ready_ && dirty() && !storage_detached_ && copy_only(); }
     void cancel_save_confirmation() noexcept;
-    bool writable() const noexcept { return !storage_detached_ && (copy_only() ? card_.safe_write_armed() : card_.writable_editor()); }
+    bool writable() const noexcept { return !storage_detached_ && (copy_only() ? card_.safe_write_armed(Card::WriteScope::edit) : card_.writable_editor()); }
     bool dirty() const noexcept { return revision_ != saved_; }
 
   private:

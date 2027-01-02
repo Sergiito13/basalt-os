@@ -1023,6 +1023,7 @@ void Shell::show(ShellOutput output) noexcept {
     tools_.cancel();
     sleeping_ = utility_more_ = false;
     search_.cancel();
+    if (confirming_create()) card_.disarm_safe_write();
     remove_path_ = {};
     submitted_ = {};
     recorded_command_ = false;
@@ -1081,16 +1082,17 @@ Shell::Result Shell::submit() noexcept {
     if (confirming_remove()) {
         const auto target = remove_path_;
         const bool confirmed = command == "si";
-        cancel_remove();
-        lines_ = {};
+        const auto operation = pending_write_;
         if (confirmed) {
-            const auto operation = remove_dir_ ? Card::Write::remove_dir : Card::Write::remove;
-            const auto result = card_.write(operation, cwd_, target.data());
+            const auto result = confirming_create() ? card_.confirm_new_write(operation,target)
+                                                     : card_.write(operation, cwd_, target.data());
+            cancel_remove();
+            lines_ = {};
             if (result != Card::Error::none) fail(result);
-            else print(remove_dir_ ? "Carpeta borrada" : "Archivo borrado");
-        } else {
-            print("Borrado cancelado");
-        }
+            else print(operation==Card::Write::mkdir ? "Directorio creado" :
+                       operation==Card::Write::touch ? "Archivo creado" :
+                       operation==Card::Write::remove_dir ? "Carpeta borrada" : "Archivo borrado");
+        } else cancel_remove();
         return Result::redraw;
     }
     if (confirming_poweroff()) {
@@ -1163,6 +1165,7 @@ Shell::Result Shell::submit() noexcept {
             open_viewer = verb == "less" && modal_path_[0];
         }
         else {
+            card_.disarm_safe_write(); // malformed pipeline invalidates a prior physical grant
             output_ = ShellOutput::error;
             print("Usa cat ruta | grep ... o wc -l");
         }
@@ -1291,12 +1294,14 @@ void Shell::cancel_page() noexcept {
 }
 
 void Shell::cancel_remove() noexcept {
+    const bool creating = pending_write_==Card::Write::mkdir || pending_write_==Card::Write::touch;
+    if (creating) card_.disarm_safe_write();
     remove_path_ = {};
     input_ = {};
     length_ = cursor_ = first_visible_ = offset_ = 0;
     lines_ = {};
     output_ = ShellOutput::text;
-    print("Borrado cancelado");
+    print(creating ? "Creacion cancelada" : "Borrado cancelado");
 }
 
 void Shell::cancel_poweroff() noexcept {
@@ -2255,6 +2260,7 @@ void Shell::execute_search(std::string_view verb, std::string_view args, std::st
          !take_argument(rest, path)) ||
         !rest.empty()) {
         output_ = ShellOutput::error;
+        if (verb == "note") card_.disarm_safe_write();
         if (!source.empty()) return print("Usa cat ruta | grep [-in] texto");
         return print(verb == "note" ? "Usa note \"texto\"" :
                      content ? "Usa grep texto archivo" : "Usa find nombre [ruta]");
@@ -2282,10 +2288,12 @@ void Shell::execute_file_change(std::string_view verb, std::string_view args) no
     std::string_view first, second;
     const bool pair = verb == "cp" || verb == "mv" || verb == "rename";
     if (!take_argument(rest, first) || (pair && !take_argument(rest, second)) || !rest.empty()) {
+        card_.disarm_safe_write();
         output_ = ShellOutput::error;
         return print(pair ? "Usa origen y destino, sin flags" : "Usa una ruta, sin flags");
     }
     if (verb == "edit") {
+        card_.disarm_safe_write(); // editor has its own confirmation, never inherits another scope
         Card::Path target;
         const auto result = card_.mutable_file(cwd_, first, target);
         if (result != Card::Error::none) return fail(result);
@@ -2293,6 +2301,7 @@ void Shell::execute_file_change(std::string_view verb, std::string_view args) no
         return;
     }
     if (verb == "rm" || verb == "rmdir") {
+        if (card_.safe_write_supported()) { card_.disarm_safe_write(); return fail(Card::Error::read_only); }
         Card::Path target;
         const auto result = verb == "rmdir" ? card_.empty_directory(cwd_, first, target)
                                              : card_.mutable_file(cwd_, first, target);
@@ -2307,7 +2316,7 @@ void Shell::execute_file_change(std::string_view verb, std::string_view args) no
                 return print("Sal primero de esa carpeta");
             }
         }
-        remove_dir_ = verb == "rmdir";
+        pending_write_ = verb == "rmdir" ? Card::Write::remove_dir : Card::Write::remove;
         remove_path_ = target;
         print(target.data());
         lines_[3] = {"Escribe si y pulsa Enter"};
@@ -2317,6 +2326,17 @@ void Shell::execute_file_change(std::string_view verb, std::string_view args) no
     using Write = Card::Write;
     const auto operation = verb == "mkdir" ? Write::mkdir : verb == "touch" ? Write::touch
                          : verb == "cp" ? Write::copy : Write::move;
+    if (card_.safe_write_supported() && (operation==Write::mkdir || operation==Write::touch)) {
+        Card::Path target{};
+        const auto result=card_.prepare_new_write(operation,cwd_,first,target);
+        if (result!=Card::Error::none) return fail(result);
+        pending_write_=operation; remove_path_=target;
+        print(target.data());
+        std::snprintf(lines_[2].value.data(),columns+1,"%s",operation==Write::mkdir ? "Crear carpeta nueva" : "Crear archivo nuevo");
+        lines_[3] = {"Escribe si y pulsa Enter"};
+        lines_[4] = {"ESC: cancelar creacion"};
+        return;
+    }
     const auto result = card_.write(operation, cwd_, first, second);
     if (result != Card::Error::none) return fail(result);
     return print(verb == "mkdir" ? "Directorio creado" : verb == "touch" ? "Archivo creado"

@@ -17,7 +17,15 @@ class StorageManager {
     bool valid() const noexcept { return valid_; }
     bool allowed() const noexcept { return allowed_; }
     bool write_supported() const noexcept { return card_.safe_write_supported(); }
-    bool write_armed() const noexcept { return card_.safe_write_armed(); }
+    bool write_armed(Card::WriteScope scope = Card::WriteScope::any) const noexcept { return card_.safe_write_armed(scope); }
+    Card::WriteScope scope() const noexcept { return scope_; }
+    bool select_scope(bool next) noexcept {
+        if (!active_ || !allowed_ || !write_supported() || state_ != State::mounted) return false;
+        revoke_write(); confirming_=false; result_=Card::Error::none;
+        unsigned n=static_cast<unsigned>(scope_);
+        n=next ? (n==4 ? 1 : n+1) : (n==1 ? 4 : n-1);
+        scope_=static_cast<Card::WriteScope>(n); return true;
+    }
     bool arming() const noexcept { return arming_; }
     bool report_attempted() const noexcept { return report_attempted_; }
     Card::CopyNumber report_number() const noexcept { return report_number_; }
@@ -26,7 +34,7 @@ class StorageManager {
         card_.disarm_safe_write(); arming_ = false;
         if (!retain_report_result) reset_report_export();
     }
-    void authorize_editor_copy() noexcept { result_ = card_.arm_safe_write(); }
+    void authorize_editor_copy() noexcept { result_ = card_.arm_safe_write(Card::WriteScope::edit); }
     bool toggle_write() noexcept {
         if (!active_ || !allowed_ || !write_supported() || card_.storage_state() != State::mounted) return false;
         confirming_ = false;
@@ -34,11 +42,11 @@ class StorageManager {
         if (write_armed()) { revoke_write(); return true; }
         if (!arming_) { arming_ = true; return true; }
         arming_ = false;
-        result_ = card_.arm_safe_write();
+        result_ = card_.arm_safe_write(scope_);
         return true;
     }
     bool export_report(std::string_view text) noexcept {
-        if (!write_supported() || !write_armed()) return false;
+        if (!write_supported() || !write_armed(Card::WriteScope::report)) { revoke_write(); return false; }
         report_attempted_ = true;
         result_ = card_.save_new_text(Card::CopyKind::report, text, report_number_);
         return true;
@@ -86,6 +94,7 @@ class StorageManager {
         }
         if (current == State::unsupported) return false;
         if (current == State::mounted && !confirming_) {
+            revoke_write();
             confirming_ = true;
             return true;
         }
@@ -103,6 +112,7 @@ class StorageManager {
     Card::Error result_ = Card::Error::none;
     bool active_ = false, confirming_ = false, valid_ = false, allowed_ = false, simulated_ = false;
     bool arming_ = false, report_attempted_ = false;
+    Card::WriteScope scope_ = Card::WriteScope::mkdir;
     Card::CopyNumber report_number_ = 0;
 };
 

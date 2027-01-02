@@ -59,6 +59,7 @@ bool LockFlow::lock_and_resume() noexcept {
     storage_.close();
     storage_.revoke_write();
     editor_.cancel_save_confirmation();
+    if (shell_.confirming_create()) shell_.cancel_remove();
     if (settings) {
         apply_settings(settings_at_entry_);
         reset_settings_notice_ = ResetSettingsNotice::none;
